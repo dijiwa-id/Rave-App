@@ -23,6 +23,7 @@ Pengguna mengizinkan pembaruan board rutin tanpa bertanya. Board harus selalu me
 | Menunggu keputusan/izin pengguna | Progres diawali "MENUNGGU: …" |
 | Di-merge ke `main` (dengan izin pengguna) | Status **Done**, Progres "merged <hash>"; issue terkait boleh ditutup **hanya** bila semua kriteria selesainya terpenuhi |
 | Dibatalkan/ditunda | Status Todo + Progres "ditunda: <alasan>" |
+Batas akses token: `gh-api`/`rave-board` hanya bisa MENULIS ke board Project #2 (status, field, draft) dan MEMBACA repo. Menulis ke repo (label, milestone, body, komentar, tutup issue) ditolak 403 dan pengguna memilih TIDAK mengganti token — jangan mencoba; siapkan isi perubahan issue dalam satu berkas markdown di scratchpad (label, milestone, body, komentar) dan minta pengguna memasangnya manual lewat UI GitHub.
 Aturan: jangan set Done sebelum merge; jangan tulis detail celah keamanan/eksploit di board atau issue publik (cukup "perbaikan keamanan, lihat ADR/catatan internal"); komentar di issue publik hanya ringkasan status, tanpa data pribadi/secret; satu item per task (sub-langkah dicatat di Progres item induknya, bukan item baru); laporkan ke pengguna perubahan board yang kamu lakukan dalam satu tabel singkat.
 
 ## Tugasmu untuk setiap issue
