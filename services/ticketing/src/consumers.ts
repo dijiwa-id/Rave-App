@@ -1,6 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { publish, settings, uuidv7, type Client, type Consumers, type Job, type ServiceContext } from '@rave/service-kit';
-import { refundCancelledOrders, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, type Q } from './shared.js';
+import { publish, settings, type Client, type Consumers, type Job, type ServiceContext } from '@rave/service-kit';
+import { issueTickets, refundCancelledOrders, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, type Q } from './shared.js';
 
 export function consumers({ log }: ServiceContext): Consumers {
   return {
@@ -36,15 +35,7 @@ export function consumers({ log }: ServiceContext): Consumers {
         }
         await tx.query('RELEASE SAVEPOINT late_quota');
       }
-      let n = 0;
-      for (const it of items)
-        for (let i = 0; i < it.quantity; i++, n++)
-          await tx.query(
-            `INSERT INTO tickets (id, order_id, event_id, ticket_type_id, user_id, holder_name, secret) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-            [uuidv7(), o.id, o.event_id, it.ticket_type_id, o.user_id, o.holder_name, randomBytes(20).toString('hex')],
-          );
-      await tx.query(`UPDATE orders SET status = 'PAID', paid_at = now() WHERE id = $1`, [o.id]);
-      await publish(tx, 'ticketing.order.paid', o.id, { orderId: o.id, eventId: o.event_id, userId: o.user_id, quantity: n, amount: Number(o.total) });
+      await issueTickets(tx, o, items);
     },
 
     // Dana sudah kembali ke pembeli (nominal pasti dari finance).

@@ -306,7 +306,7 @@ export function consumers(ctx: ServiceContext): Consumers {
       await notifyUsers(tx, [p.userId], e.id, {
         category: 'payment',
         title: 'Tiket kamu sudah terbit',
-        body: `${p.quantity} tiket (${rupiah(p.amount)}) siap ditunjukkan di pintu masuk.`,
+        body: `${p.quantity} tiket (${p.amount > 0 ? rupiah(p.amount) : 'gratis'}) siap ditunjukkan di pintu masuk.`,
         link: '/app/tickets',
       });
     },

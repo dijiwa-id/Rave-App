@@ -400,7 +400,7 @@ Aturan: pihak split tanpa email → org artis; email terdaftar → akun pengguna
 | `POST /v1/ticketing/events` | promotor | `{ org_id, booking_id?, title, description, city, venue_name, venue_address, starts_at, ends_at, poster_url?, artist_ids, rules?, ticket_types: { name, price, quota, max_per_account, sale_starts_at?, presale?: bool }[] }` | `EventDetail` (DRAFT) |
 | `PATCH /v1/ticketing/events/:id` | promotor | subset body `POST` tanpa `org_id`; `ticket_types` hanya saat DRAFT (diganti seluruhnya) | `EventDetail` |
 | `POST /v1/ticketing/events/:id/publish` | promotor | | `EventDetail` (PUBLISHED, event `ticketing.event.published`) |
-| `POST /v1/ticketing/orders` | ✓ **Idempotency-Key** | `{ event_id, items: { ticket_type_id, quantity }[] }` | `{ order: Order, invoice: Invoice }` — kuota ditahan 10 menit, atomik (tanpa oversell) |
+| `POST /v1/ticketing/orders` | ✓ **Idempotency-Key** | `{ event_id, items: { ticket_type_id, quantity }[] }` | `{ order: Order, invoice: Invoice \| null }` — kuota ditahan 10 menit, atomik (tanpa oversell). Order **gratis** (total Rp 0): `order.status = "PAID"`, tiket langsung terbit, `invoice: null` (tanpa pembayaran) |
 | `GET /v1/ticketing/orders/:id` | pemilik | | `Order` |
 | `GET /v1/ticketing/tickets/mine` | ✓ | | `{ data: Ticket[] }` |
 | `GET /v1/ticketing/tickets/:id/qr` | pemilik | | `{ payload: "RAVE1.<ticket_id>.<code>", expires_in }` (berputar 15 dtk) |
@@ -427,6 +427,8 @@ Aturan: pihak split tanpa email → org artis; email terdaftar → akun pengguna
 | `POST /v1/admin/finance/refunds/:referenceId/complete-manual` | admin | `{ transfer_ref, note }` | `Refund` `COMPLETED` (`settled_by: manual:<admin>`) — bila dana dikembalikan lewat transfer bank manual |
 
 **Order dua fase** (`POST /v1/ticketing/orders`, kontrak klien tetap): (1) transaksi pendek memvalidasi & mereservasi kuota → order `RESERVED` (`invoice_id` belum terisi), (2) invoice dibuat di finance **di luar transaksi** (idempoten per `TICKET_ORDER` + `reference_id = order.id`), (3) transaksi pendek menempelkan `invoice_id` dan menyimpan respons. Retry dengan `Idempotency-Key` sama memutar ulang respons `201` yang sama (`Idempotent-Replayed: true`) atau melanjutkan order yang sama — tidak pernah reservasi ganda. Finance gagal/timeout → reservasi dilepas (order `CANCELLED`) dan klien menerima `503` (atau `502` bila finance menolak) dengan `order_id`; retry dengan key sama membuat order baru. Order yatim (proses mati di antara fase) dipulihkan job reservasi: invoice dicoba ulang setelah ±60 dtk, dilepas (`EXPIRED`) bila tetap gagal.
+
+**Order gratis** (semua kategori yang dipesan berharga Rp 0): fase 1 langsung mengubah reservasi menjadi terjual, menerbitkan tiket, menandai order `PAID`, menerbitkan `ticketing.order.paid` (`amount: 0`), dan menyimpan respons idempoten — tanpa invoice, payment gateway, atau jurnal ledger (tidak ada uang berpindah). Kuota dan `max_per_account` berlaku sama seperti berbayar. Refund/pembatalan event untuk order gratis selesai lokal (`refund.status = COMPLETED`, `amount = 0`, tiket dibatalkan, kuota kembali) tanpa `ticketing.order.refund_requested`. Order campuran (ada kategori berbayar) tetap lewat alur dua fase.
 
 ```ts
 EventSummary = { id, slug, title, poster_url, city, venue_name, starts_at, min_price, status, artists: { id, name }[] }

@@ -24,7 +24,7 @@ import {
   isSuperAdmin,
   patchOf,
 } from '@rave/service-kit';
-import { detailOut, orderOut, refundCancelledOrders, refundOut, refundPolicy, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, summaryOut, SUMMARY_SQL, type Q } from './shared.js';
+import { detailOut, issueTickets, orderOut, refundCancelledOrders, refundOut, refundPolicy, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, summaryOut, SUMMARY_SQL, type Q } from './shared.js';
 
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
@@ -333,9 +333,6 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           total += Number(t.price) * qty;
           lines.push({ id: typeId, quantity: qty, price: Number(t.price) });
         }
-        // Finance hanya menerbitkan tagihan bernominal positif: order Rp 0 (kategori gratis saja) ditolak jelas di sini
-        // (transaksi dibatalkan → reservasi tidak tersangkut), bukan gagal 502 setelah kuota dipesan.
-        if (total <= 0) throw unprocessable('Pemesanan tiket gratis belum didukung — hubungi promotor event ini');
         const o = (
           await tx.query(
             `INSERT INTO orders (id, event_id, user_id, holder_name, total, reserved_until, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
@@ -344,9 +341,23 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         ).rows[0];
         for (const l of lines)
           await tx.query(`INSERT INTO order_items (order_id, ticket_type_id, quantity, price) VALUES ($1,$2,$3,$4)`, [orderId, l.id, l.quantity, l.price]);
+        // Order gratis (semua kategori Rp 0): tidak ada uang berpindah → tanpa invoice/payment gateway/jurnal ledger.
+        // Kuota & batas per akun sudah ditegakkan di atas (sama seperti berbayar); tiket langsung terbit dalam transaksi ini
+        // dan respons disimpan untuk replay Idempotency-Key.
+        if (total === 0) {
+          for (const l of lines) await tx.query(`UPDATE ticket_types SET reserved = greatest(reserved - $2, 0), sold = sold + $2 WHERE id = $1`, [l.id, l.quantity]);
+          const paid = await issueTickets(tx, o, lines.map((l) => ({ ticket_type_id: l.id, quantity: l.quantity })));
+          const body = { order: await orderOut(tx, paid), invoice: null };
+          await tx.query(`INSERT INTO idempotency_keys (scope, key, status_code, response) VALUES ($1,$2,201,$3) ON CONFLICT DO NOTHING`, [scope, key, JSON.stringify(body)]);
+          return { free: body };
+        }
         return { order: o, fresh: true };
       });
       if ('replay' in p1) return replay(p1.replay);
+      if ('free' in p1) {
+        reply.status(201);
+        return p1.free;
+      }
       const o = p1.order;
       // Order lama yang sudah dilepas tanpa invoice tidak boleh dibuatkan tagihan baru.
       if (!o.invoice_id && o.status !== 'RESERVED') throw conflict('Reservasi order ini sudah tidak berlaku, silakan buat order baru');
