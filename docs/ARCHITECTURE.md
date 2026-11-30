@@ -56,6 +56,8 @@ Komunikasi sinkron antar-service dibatasi (`callService`, token role `service`, 
 
 Unduhan offline Premium (P-7): perangkat di iam, artefak terenkripsi `RAVEOFL1` di catalog (job `offline-artifacts`, konkurensi 1), lisensi Ed25519 di playback; pencabutan lewat `iam.user.member_changed` (termasuk masa Premium berakhir alami — job iam `member-expiry`), `iam.user.suspended`, `iam.user.deleted`, `iam.device.revoked`, `catalog.offline.revoked` (+ watermark `offline_revocations` agar pencabutan bersamaan dengan penerbitan tidak lolos) + recheck. Detail & batas keamanan: `docs/adr/0004-unduhan-offline.md`.
 
+Retensi log putar mentah (`playback.play_events`): royalti membaca `qualified_streams`, analitik membaca `agg_*` — log mentah hanya jejak audit. Job playback `play-events-retention` meringkas baris lama ke `play_events_daily` (view bulanan `play_events_monthly`) lalu menghapusnya, dengan batas min(akhir periode royalti tertutup, now() − `streaming.play_events_retention_days`). Batas periode tertutup datang dari event `finance.royalty.period_published` (read model `playback.royalty_closed`), bukan dari schema finance.
+
 ## 4. Saga booking (TDD §7.1, §10.6)
 
 ```
