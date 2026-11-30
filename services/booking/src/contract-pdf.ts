@@ -99,7 +99,7 @@ function clearIdle() {
 function leaseBrowser(): Slot {
   clearIdle();
   let slot = current;
-  if (slot && (slot.retired || (slot.instance && !slot.instance.isConnected()))) {
+  if (slot && (slot.retired || (slot.instance && !slot.instance.connected))) {
     slot.retired = true;
     if (slot.active === 0) void closeSlot(slot); // sisanya ditutup releaseBrowser saat render terakhir selesai
     else if (current === slot) current = null;

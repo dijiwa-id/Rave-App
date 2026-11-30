@@ -35,9 +35,6 @@ class FakeBrowser {
   maxRendering = 0;
   private listeners: Listener[] = [];
   constructor(private readonly gate: () => Promise<void>) {}
-  isConnected() {
-    return this.connected;
-  }
   on(ev: string, cb: Listener) {
     if (ev === 'disconnected') this.listeners.push(cb);
   }
@@ -167,7 +164,7 @@ describe('contract-pdf: siklus hidup Chromium', () => {
     expect(h.browsers).toHaveLength(2);
   });
 
-  it('isConnected() false tanpa event → tetap diganti browser baru', async () => {
+  it('connected false tanpa event → tetap diganti browser baru', async () => {
     await mod.renderPdf('<p>x</p>', footer);
     h.browsers[0].connected = false; // putus tanpa event disconnected
     await mod.renderPdf('<p>x</p>', footer);

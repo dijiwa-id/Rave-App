@@ -454,7 +454,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
   // ---------- Rating dua arah double-blind (REQ-B2B-06) ----------
   app.post('/v1/booking/bookings/:id/ratings', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const p = z.object({ scores: z.record(z.number().int().min(1).max(5)).refine((s) => Object.keys(s).length >= 1), comment: z.string().max(2000).optional() }).parse(req.body);
+    const p = z.object({ scores: z.record(z.string(), z.number().int().min(1).max(5)).refine((s) => Object.keys(s).length >= 1), comment: z.string().max(2000).optional() }).parse(req.body);
     const b = await db.tx((c) => loadBooking(c, id));
     const party = requireParty(req.user, b, false);
     if (!['COMPLETED', 'SETTLED'].includes(b.status)) throw conflict('Rating hanya untuk booking yang telah selesai');

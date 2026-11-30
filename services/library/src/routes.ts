@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { badRequest, forbidden, hasPermission, notFound, publish, requireAuth, requireService, unprocessable, uuidv7, z, type ServiceContext } from '@rave/service-kit';
+import { badRequest, forbidden, hasPermission, notFound, publish, requireAuth, requireService, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
 import { hydrateTracks } from './hydrate.js';
 
 const MAX_ITEMS = 10_000;
@@ -203,7 +203,7 @@ export async function routes(app: FastifyInstance, { db, log }: ServiceContext) 
       const { id } = req.params as { id: string };
       const p = await loadPlaylist(uuid.parse(id));
       if (!(await canEdit(p, req))) throw forbidden('Hanya pemilik playlist');
-      const b = plBody.partial().parse(req.body);
+      const b = patchOf(plBody).parse(req.body);
       await db.query(
         `UPDATE playlists SET title = coalesce($2, title), description = CASE WHEN $3 THEN $4 ELSE description END,
            visibility = coalesce($5, visibility), cover_url = CASE WHEN $6 THEN $7 ELSE cover_url END, updated_at = now() WHERE id = $1`,

@@ -25,6 +25,7 @@ import {
   MEDIA_PREFIX,
   wakeJob,
   HttpError,
+  patchOf,
 } from '@rave/service-kit';
 import { isUuid, releaseFull, releasesFull } from './queries.js';
 import { publishOfflineRevoked } from './offline.js';
@@ -441,7 +442,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       const { id } = req.params as { id: string };
       const r = await loadRelease(req, id);
       if (!EDITABLE.includes(r.status)) throw conflict(`Rilis berstatus ${r.status} tidak dapat diubah`);
-      const b = releaseInput.omit({ artist_id: true, tracks: true }).partial().parse(req.body);
+      const b = patchOf(releaseInput.omit({ artist_id: true, tracks: true })).parse(req.body);
       if (b.cover_url !== undefined && b.cover_url !== r.cover_url) await assertOwnArtworkUpload(db, req.user!.sub, b.cover_url);
       return db.tx(async (tx) => {
         const sets: string[] = [];
@@ -656,8 +657,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         return out;
       }
       if (!EDITABLE.includes(t.release_status)) throw conflict('Lagu pada rilis yang sudah diajukan tidak dapat diubah');
-      const { offline_allowed, ...b } = trackInput
-        .partial()
+      const { offline_allowed, ...b } = patchOf(trackInput)
         .extend({ track_number: z.number().int().min(1).optional(), offline_allowed: z.boolean().optional() })
         .parse(req.body);
       const sets: string[] = [];

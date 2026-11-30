@@ -22,6 +22,7 @@ import {
   type Client,
   type ServiceContext,
   isSuperAdmin,
+  patchOf,
 } from '@rave/service-kit';
 import { detailOut, orderOut, refundCancelledOrders, refundOut, refundPolicy, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, summaryOut, SUMMARY_SQL, type Q } from './shared.js';
 
@@ -173,7 +174,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const e = await findEvent((req.params as any).id);
       if (!e) throw notFound('Event');
       assertEditor(req, e);
-      const b = eventBody.omit({ org_id: true, ticket_types: true }).partial().extend({ ticket_types: z.array(ticketTypeBody).max(20).optional() }).parse(req.body);
+      const b = patchOf(eventBody.omit({ org_id: true, ticket_types: true })).extend({ ticket_types: z.array(ticketTypeBody).max(20).optional() }).parse(req.body);
       if (e.status === 'CANCELLED' || e.status === 'COMPLETED') throw conflict(`Event berstatus ${e.status} tidak dapat diubah`);
       const startsAt = new Date(b.starts_at ?? e.starts_at);
       const endsAt = new Date(b.ends_at ?? e.ends_at);

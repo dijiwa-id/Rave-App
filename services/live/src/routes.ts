@@ -24,6 +24,7 @@ import {
   type Db,
   type ServiceContext,
   hasPermission,
+  patchOf,
 } from '@rave/service-kit';
 import { keyHash, ME, newStreamKey, type LiveManager } from './manager.js';
 import { RTMP_PUBLIC_URL, streamDir } from './media.js';
@@ -389,7 +390,7 @@ export async function routes(app: FastifyInstance, ctx: ServiceContext, mgr: Liv
     s.patch('/v1/live/studio/streams/:id', async (req) => {
       const r = await loadOwned(req);
       if (r.status === 'ENDED') throw conflict('Siaran sudah berakhir');
-      const b = createBody.omit({ org_id: true, artist_id: true }).partial().parse(req.body ?? {});
+      const b = patchOf(createBody.omit({ org_id: true, artist_id: true })).parse(req.body ?? {});
       const accessNext = b.access ?? r.access;
       if (accessNext === 'TICKET' && r.access !== 'TICKET' && !settings.bool('live.ticketed_enabled')) throw forbidden('Siaran bertiket sedang dinonaktifkan admin');
       const eventId = b.event_id === undefined ? r.event_id : b.event_id;

@@ -13,7 +13,7 @@
     "@rave/domain": "*",
     "@rave/service-kit": "*",
     "handlebars": "^4.7.10",
-    "puppeteer-core": "^24.43.1",
+    "puppeteer-core": "^25.19.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {

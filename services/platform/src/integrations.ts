@@ -110,8 +110,8 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
       const b = z
         .object({
           provider: z.string().min(2).max(40),
-          config: z.record(z.string().max(500)).default({}),
-          secrets: z.record(z.string().max(2000).nullable()).default({}),
+          config: z.record(z.string(), z.string().max(500)).default({}),
+          secrets: z.record(z.string(), z.string().max(2000).nullable()).default({}),
           reason: z.string().trim().min(5, 'Alasan minimal 5 karakter').max(500),
         })
         .parse(req.body);

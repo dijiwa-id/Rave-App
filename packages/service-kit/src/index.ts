@@ -9,6 +9,7 @@ export * from './ids.js';
 export * from './service.js';
 export * from './settings.js';
 export { z } from 'zod';
+export * from './patch-schema.js';
 export * from './crypto.js';
 export * from './version.js';
 export * from './media-sign.js';
