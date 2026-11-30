@@ -13,7 +13,7 @@
 #   sudo scripts/prod.sh monitor-test                  # kirim SATU alert uji (email/webhook) dengan env unit
 #        scripts/prod.sh monitor-status                # timer, hasil terakhir, log
 #
-# Env: ENV_FILE (default .env.production), PROFILES="tls kafka" untuk mengaktifkan profil compose.
+# Env: ENV_FILE (default .env.production), SMOKE_URL (default dari WEB_BIND), PROFILES="tls kafka" untuk mengaktifkan profil compose.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -38,21 +38,104 @@ web_url() {
   [[ "$bind" == *:* ]] && echo "http://$bind" || echo "http://127.0.0.1:$bind"
 }
 
+# Penjalan JS untuk memeriksa JSON: node host, atau node di container gateway (host VPS cukup Docker, tanpa Node).
+js_run() {
+  if command -v node >/dev/null 2>&1; then node "$@"
+  else docker compose -f docker-compose.prod.yml --env-file "$ENV_FILE" exec -T gateway node "$@"; fi
+}
+
+# Satu pemanggilan curl (`--next`) = satu koneksi yang dipakai ulang. Cetak "<label> <kode> <num_connects> <content-type>"
+# per request. Pemakaian: curl_seq <label> <out> <url> [<label> <out> <url> ...]
+curl_seq() {
+  local args=() first=1
+  while [ $# -ge 3 ]; do
+    [ $first -eq 1 ] || args+=(--next)
+    first=0
+    args+=(-sS -m 30 -H 'Accept: image/webp,*/*' -o "$2" -w "$1 %{http_code} %{num_connects} %{content_type}\n" "$3")
+    shift 3
+  done
+  curl "${args[@]}"
+}
+
+# Fitur v0.5.0 (issue #6): /s/t/<id> lalu /v1 di KONEKSI YANG SAMA (regresi keepalive 2026-11-21, 81f552b: request /v1
+# setelah /s/t/ mendapat 400), og.jpg = image/jpeg, varian `?w=` = image/webp, /downloads/manifest.json JSON valid.
+smoke_v050() {
+  local base="$1" tmp rc=0
+  tmp="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'" RETURN
+
+  # ID lagu tayang nyata: rilis di beranda publik → lagu pertama rilis itu.
+  curl -fsS -m 10 -o "$tmp/home.json" "$base/v1/catalog/home" || { echo "✗ /v1/catalog/home gagal"; return 1; }
+  local tid="" rid
+  for rid in $(grep -oE '"/app/album/[0-9a-fA-F-]{36}"' "$tmp/home.json" | tr -d '"' | sed 's#/app/album/##' | awk '!s[$0]++' | head -5); do
+    curl -fsS -m 10 -o "$tmp/rel.json" "$base/v1/catalog/releases/$rid" 2>/dev/null || continue
+    tid="$(grep -oE '"tracks":\[\{"id":"[0-9a-fA-F-]{36}"' "$tmp/rel.json" | head -1 | grep -oE '[0-9a-fA-F-]{36}' || true)"
+    [ -n "$tid" ] && break
+  done
+
+  if [ -z "$tid" ]; then
+    echo "  ! WARN katalog tanpa lagu tayang — cek /s/t, og.jpg & keepalive dilewati"
+  else
+    local out label code conns ctype
+    out="$(curl_seq share "$tmp/share.html" "$base/s/t/$tid" \
+                    og "$tmp/og.jpg" "$base/v1/catalog/share/t/$tid/og.jpg" \
+                    v1 "$tmp/version.json" "$base/v1/version")" || { echo "✗ urutan /s/t → /v1 gagal (curl)"; return 1; }
+    while read -r label code conns ctype; do
+      case "$label" in
+        share)
+          if [ "$code" = 200 ] && [[ "$ctype" == text/html* ]] && grep -q 'property="og:image"' "$tmp/share.html"; then
+            echo "  ✓ /s/t/$tid → 200 HTML + og:image"
+          else echo "✗ /s/t/$tid → $code ${ctype:--} (harus 200 text/html dengan og:image)"; rc=1; fi ;;
+        og|v1)
+          local want="image/jpeg" what="og.jpg"
+          [ "$label" = v1 ] && { want="application/json"; what="/v1/version"; }
+          if [ "$conns" != 0 ]; then
+            echo "✗ $what tidak memakai ulang koneksi (num_connects=$conns) — cek keepalive /s/t → /v1 tidak sah"; rc=1
+          elif [ "$code" != 200 ] || [[ "$ctype" != "$want"* ]]; then
+            echo "✗ $what setelah /s/t di koneksi yang sama → $code ${ctype:--} (harus 200 $want; 400 = regresi keepalive nginx 81f552b)"; rc=1
+          else echo "  ✓ $what → 200 $want (koneksi sama, keepalive utuh)"; fi ;;
+      esac
+    done <<<"$out"
+  fi
+
+  # Varian WebP dari sampul upload publik pertama di beranda (berkas demo-art tidak punya varian).
+  local media
+  media="$(grep -oE '"/v1/catalog/media/[A-Za-z0-9_.-]+\.(jpe?g|png|webp)"' "$tmp/home.json" | head -1 | tr -d '"' || true)"
+  if [ -z "$media" ]; then
+    echo "  ! WARN tidak ada sampul upload di beranda — cek varian ?w= dilewati"
+  else
+    local vt
+    vt="$(curl -sS -m 30 -H 'Accept: image/webp,*/*' -o /dev/null -w '%{http_code} %{content_type}' "$base$media?w=320")" || vt="curl-gagal"
+    if [[ "$vt" == "200 image/webp"* ]]; then echo "  ✓ varian $media?w=320 → image/webp"
+    else echo "✗ varian $media?w=320 → $vt (harus 200 image/webp; ffmpeg/cache varian catalog?)"; rc=1; fi
+  fi
+
+  # Manifest installer (bind mount ./downloads → /srv/downloads di service web).
+  local mc
+  mc="$(curl -sS -m 10 -o "$tmp/manifest.json" -w '%{http_code}' "$base/downloads/manifest.json")" || mc="curl-gagal"
+  if [ "$mc" != 200 ]; then
+    echo "✗ /downloads/manifest.json → $mc (bind mount ./downloads:/srv/downloads di service web?)"; rc=1
+  elif js_run -e 'JSON.parse(process.argv[1])' "$(cat "$tmp/manifest.json")" 2>/dev/null; then
+    echo "  ✓ /downloads/manifest.json → JSON valid"
+  else echo "✗ /downloads/manifest.json bukan JSON valid"; rc=1; fi
+  return $rc
+}
+
 smoke() {
-  local base; base="$(web_url)"
+  local base="${SMOKE_URL:-$(web_url)}"; base="${base%/}"
   echo "→ smoke test $base"
   local v; v="$(curl -fsS -m 5 "$base/v1/version")" || { echo "✗ /v1/version gagal"; return 1; }
   echo "  versi API: $v"
   local s; s="$(curl -fsS -m 10 "$base/v1/status")" || { echo "✗ /v1/status gagal"; return 1; }
-  # Host VPS cukup Docker (tanpa Node): pakai node di dalam container gateway bila node host tidak ada.
-  local js=(node); command -v node >/dev/null 2>&1 || js=(docker compose -f docker-compose.prod.yml --env-file "$ENV_FILE" exec -T gateway node)
-  "${js[@]}" -e '
+  js_run -e '
     const s = JSON.parse(process.argv[1]);
     for (const x of s.services) console.log(`  ${x.ok ? "✓" : "✗"} ${x.service.padEnd(13)} ${x.version ?? "-"} ${x.ms}ms`);
     if (s.version_drift?.length) console.log("  ! versi tidak seragam:", s.version_drift.join(", "));
     process.exit(s.ok && !s.version_drift?.length ? 0 : 1);
   ' "$s" || { echo "✗ ada service tidak sehat / versi tidak seragam"; return 1; }
   curl -fsS -m 5 -o /dev/null "$base/" || { echo "✗ web / tidak merespons"; return 1; }
+  smoke_v050 "$base" || { echo "✗ smoke fitur v0.5.0 gagal"; return 1; }
   echo "✓ smoke test lolos"
 }
 

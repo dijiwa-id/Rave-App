@@ -58,7 +58,8 @@ Bila sebuah service gagal start dengan `EROFS: read-only file system`, berarti a
 ```bash
 npm run prod:status              # docker compose ps
 npm run prod:logs -- gateway     # log satu service (JSON pino)
-npm run prod:smoke               # /v1/version, /v1/status (semua service sehat & versi seragam), web
+npm run prod:smoke               # /v1/version, /v1/status (semua service sehat & versi seragam), web, fitur v0.5.0 (di bawah)
+SMOKE_URL=https://rave.danantrex.my.id scripts/prod.sh smoke   # smoke ke URL lain (default dari WEB_BIND)
 scripts/prod.sh rollback 0.1.0   # kembali ke image versi lama
 ```
 
