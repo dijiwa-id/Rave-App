@@ -7,6 +7,7 @@ import { createBus, type Consumers } from './bus.js';
 import { config, INSTANCE_ID } from './config.js';
 import { createDb, migrate, type Db } from './db.js';
 import { errorHandler } from './errors.js';
+import { MAX_PARAM_LENGTH } from './http-limits.js';
 import { BUILD_INFO } from './version.js';
 
 export interface ServiceContext {
@@ -107,6 +108,8 @@ export function createService(def: ServiceDefinition) {
       return typeof id === 'string' && /^[\w.:-]{1,80}$/.test(id) ? id : crypto.randomUUID();
     },
     bodyLimit: 5 * 1024 * 1024,
+    // Slug berita (≤ 120) & token melebihi bawaan 100 → 414 (bug-hunt #3).
+    routerOptions: { maxParamLength: MAX_PARAM_LENGTH },
   });
   const db = createDb(def.schema);
   const log = app.log;
