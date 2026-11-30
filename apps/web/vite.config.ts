@@ -68,6 +68,8 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
     port: 5173,
+    // Gagal keras bila 5173 terpakai — jangan pindah diam-diam ke 5174 (proxy/OAuth redirect/`./rave status` memakai 5173).
+    strictPort: true,
     host: true,
     // Semua panggilan API lewat API Gateway (satu origin untuk browser).
     // Di container dev, gateway berada di host `gateway` (VITE_API_PROXY); di host lokal tetap 127.0.0.1.
@@ -85,7 +87,8 @@ export default defineConfig({
         // Vite 8 (rolldown) hanya menerima bentuk fungsi.
         manualChunks(id: string) {
           if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) return 'react';
-          if (/node_modules\/(motion|framer-motion|motion-dom|motion-utils)\//.test(id)) return 'motion';
+          // Jangan paksa grup `motion`: rolldown ikut menaruh inti React di sana sehingga motion (~50 KB gz)
+          // di-modulepreload di setiap halaman. Dibiarkan otomatis, motion menjadi chunk lazy bersama.
           return undefined;
         },
       },

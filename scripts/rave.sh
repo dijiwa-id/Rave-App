@@ -91,10 +91,32 @@ db_prepare() {
 
 running_pid() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null && cat "$PIDFILE"; }
 
+# Coba bind 0.0.0.0:<port> sungguhan. Di WSL mode jaringan mirrored, port yang dipegang proses Windows
+# (atau sisa sesi lain) tidak terlihat oleh `ss`, tetapi service tetap gagal EADDRINUSE saat start.
+bind_busy() {
+  node -e 'const s=require("net").createServer();s.once("error",()=>process.exit(1));s.listen({port:+process.argv[1],host:"0.0.0.0",exclusive:true},()=>s.close(()=>process.exit(0)))' "$1" 2>/dev/null && return 1 || return 0
+}
+
 free_ports() {
-  local busy=()
-  for c in "${COMPONENTS[@]}"; do listening "${c##*:}" && busy+=("${c%%:*}:${c##*:}"); done
+  local busy=() hidden=() c p
+  for c in "${COMPONENTS[@]}"; do
+    p="${c##*:}"
+    if listening "$p"; then busy+=("${c%%:*}:$p")
+    elif bind_busy "$p"; then hidden+=("${c%%:*}:$p")
+    fi
+  done
   [ ${#busy[@]} -eq 0 ] || die "port sudah dipakai: ${busy[*]} — jalankan './rave stop' dulu"
+  if [ ${#hidden[@]} -gt 0 ]; then
+    # Biasanya sisa proses yang sedang berhenti → beri waktu sebentar sebelum menyerah.
+    local deadline=$((SECONDS + 15)) still
+    while :; do
+      still=()
+      for c in "${hidden[@]}"; do bind_busy "${c##*:}" && still+=("$c"); done
+      [ ${#still[@]} -eq 0 ] && return 0
+      [ $SECONDS -ge $deadline ] && die "port dipegang proses di luar WSL/sesi ini: ${still[*]} — cek di Windows: netstat -ano | findstr :<port>"
+      sleep 1
+    done
+  fi
 }
 
 wait_ready() {
@@ -165,6 +187,16 @@ cmd_stop() {
     for _ in $(seq 1 10); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
   fi
   rm -f "$PIDFILE"
+  # Induk dev-all/dev-services yatim dari sesi lama (pidfile tertimpa/hilang) tetap me-restart service via watcher
+  # dan menahan Vite di port pengganti (5174…) yang tidak tercakup pembersihan per port → hentikan berdasarkan cwd repo ini.
+  local orphan
+  for orphan in $(pgrep -f 'scripts/dev-(all|services)\.ts' 2>/dev/null || true); do
+    [ "$(readlink "/proc/$orphan/cwd" 2>/dev/null)" = "$ROOT" ] || continue
+    info "menghentikan sesi dev lama (pid $orphan)"
+    kill -TERM "$orphan" 2>/dev/null || true # handler SIGTERM-nya ikut mematikan pohon service & web
+    for _ in $(seq 1 10); do kill -0 "$orphan" 2>/dev/null || break; sleep 0.5; done
+    kill -KILL "$orphan" 2>/dev/null || true
+  done
   # sisa proses (mis. dijalankan manual / restart-svc) dibersihkan per port
   local ports=(1935) p; for c in "${COMPONENTS[@]}"; do ports+=("${c##*:}"); done
   for p in "${ports[@]}"; do listening "$p" && kill_port "$p"; done
