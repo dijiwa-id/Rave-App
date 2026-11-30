@@ -159,7 +159,7 @@ export function PlatformService() {
       {tab === 'report' && svc.report === 'soon' ? (
         <ReportSoon id={svc.id} t={t} />
       ) : tab === 'report' && svc.report ? (
-        <ServiceReport id={svc.id} />
+        <ServiceReport id={svc.reportId ?? svc.id} />
       ) : (
         <>
           {svc.status === 'soon' && (

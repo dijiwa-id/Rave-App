@@ -53,6 +53,7 @@ const promotor = {
 const pro = { page: () => import('@/pages/pro/RavePro'), insights: () => import('@/pages/pro/ProInsights') };
 const admin = () => import('@/pages/admin/Admin');
 const adminPro = () => import('@/pages/admin/AdminPro');
+const adminPremium = () => import('@/pages/admin/AdminPremium');
 const adminRoyalty = () => import('@/pages/admin/AdminRoyalty');
 const adminLive = () => import('@/pages/admin/AdminLive');
 const adminAds = () => import('@/pages/admin/AdminAds');
@@ -159,6 +160,9 @@ export const b2bRoutes: RouteObject[] = [
               access(['live.moderate'], [{ path: 'live', element: named(adminLive, 'AdminLive') }]),
               access(['finance.view', 'finance.refund', 'finance.payout'], [{ path: 'finance', element: named(admin, 'AdminFinance') }]),
               access(['finance.view', 'billing.manage'], [{ path: 'pro', element: named(adminPro, 'AdminPro') }]),
+              // Premium fan (docs/API.md §6c): langganan & pendapatan (keuangan), antrean verifikasi pelajar (membership.verify).
+              access(['finance.view', 'billing.manage'], [{ path: 'premium', element: named(adminPremium, 'AdminPremium') }]),
+              access(['membership.verify'], [{ path: 'premium/students', element: named(adminPremium, 'AdminStudentVerifications') }]),
               access(['royalty.manage', 'finance.view'], [{ path: 'royalty', element: named(adminRoyalty, 'AdminRoyalty') }]),
               access(['users.view'], [
                 { path: 'users', element: named(admin, 'AdminUsers') },

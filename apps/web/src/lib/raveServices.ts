@@ -25,6 +25,8 @@ export interface RaveService {
    * belum ada → tab menampilkan "laporan segera hadir" + metrik yang direncanakan (tanpa angka palsu).
    */
   report?: boolean | 'soon';
+  /** Id endpoint laporan bila berbeda dari `id` (mis. Langganan → `GET /v1/admin/reports/premium`). */
+  reportId?: string;
   /** false = tidak tampil di sidebar (dibuka dari halaman lain, mis. Iklan → Kebijakan). */
   nav?: boolean;
 }
@@ -52,7 +54,8 @@ export const RAVE_SERVICES: RaveService[] = [
   { id: 'ads', type: 'money', icon: Megaphone, status: 'ready', groups: ['ads'], nav: false },
   { id: 'finance', type: 'money', icon: Scale, status: 'ready', groups: ['finance'] },
   { id: 'payout', report: true, type: 'money', icon: Wallet, status: 'ready', groups: ['payout'] },
-  { id: 'subscription', report: true, type: 'money', icon: Crown, status: 'soon', groups: ['subscription'], keys: (k) => !isPro(k) && !isDownload(k) },
+  // Premium fan (docs/API.md §6c): laporan dari finance (MRR, pelanggan per paket, konversi masa coba, churn, antrean pelajar).
+  { id: 'subscription', report: true, reportId: 'premium', type: 'money', icon: Crown, status: 'ready', groups: ['subscription'], keys: (k) => !isPro(k) && !isDownload(k) },
   { id: 'pro', report: true, type: 'money', icon: BadgeCheck, status: 'ready', groups: ['subscription'], keys: isPro },
 ];
 
