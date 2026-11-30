@@ -29,8 +29,10 @@ export default function Checkin() {
     queryKey: ['checkin-stats', id],
     queryFn: () => api<{ sold: number; checked_in: number; by_gate: { gate: string; count: number }[] }>(`/v1/ticketing/events/${id}/checkin-stats`),
     enabled: !!id,
-    refetchInterval: 5000,
+    // Berhenti polling bila event tidak bisa diakses (403/404) — jangan membanjiri API tiap 5 detik.
+    refetchInterval: (q) => (q.state.error ? false : 5000),
   });
+  const noAccess = stats.error instanceof ApiError && (stats.error.status === 403 || stats.error.status === 404) ? stats.error.status : null;
   useEffect(() => safeSet('rave-gate', gate), [gate]);
 
   // Antrean scan: scanner gate mengirim Enter beruntun — scan yang masuk saat pemeriksaan berjalan diproses berurutan, tidak hilang.
@@ -97,10 +99,27 @@ export default function Checkin() {
       </div>
     );
 
+  // Event milik organisasi lain / tidak ada: scanner tidak dirender sama sekali (bukan sekadar dinonaktifkan).
+  if (noAccess)
+    return (
+      <div>
+        <PageHeader title={t.title} />
+        <Empty
+          title={noAccess === 404 ? t.notFoundTitle : t.forbiddenTitle}
+          body={noAccess === 404 ? t.notFoundBody : t.forbiddenBody}
+          action={
+            <Button variant="ink" onClick={() => nav('/promotor/checkin')}>
+              {t.backToEvents}
+            </Button>
+          }
+        />
+      </div>
+    );
+
   const ev = events.data?.data.find((e) => e.id === id);
   return (
     <div>
-      <PageHeader title={t.eventTitle(ev?.title ?? '')} subtitle={t.subtitle} />
+      <PageHeader title={ev?.title ? t.eventTitle(ev.title) : t.title} subtitle={t.subtitle} />
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="space-y-6">
           <Card>

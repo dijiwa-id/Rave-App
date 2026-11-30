@@ -1297,6 +1297,11 @@ const b2b: Shape<typeof id> = {
       entered: 'Checked in',
       arrivalsByGate: 'Arrivals by gate',
       peopleUnit: 'people',
+      forbiddenTitle: 'This event does not belong to your organization',
+      forbiddenBody: 'Scanner disabled. Only the promoter team running this event can check tickets in.',
+      notFoundTitle: 'Event not found',
+      notFoundBody: 'The event may have been deleted or the link is wrong. Scanner disabled.',
+      backToEvents: 'Back to events',
       statsNote: 'Stats refresh every 5 seconds. The mobile scanner app supports offline mode (syncs when back online).',
     },
     kycBanner: {

@@ -1296,6 +1296,11 @@ const b2b = {
       entered: 'Sudah masuk',
       arrivalsByGate: 'Kedatangan per gate',
       peopleUnit: 'orang',
+      forbiddenTitle: 'Event ini bukan milik organisasimu',
+      forbiddenBody: 'Scanner dinonaktifkan. Check-in hanya bisa dilakukan oleh tim promotor penyelenggara event ini.',
+      notFoundTitle: 'Event tidak ditemukan',
+      notFoundBody: 'Event mungkin sudah dihapus atau tautannya salah. Scanner dinonaktifkan.',
+      backToEvents: 'Kembali ke daftar event',
       statsNote: 'Statistik diperbarui tiap 5 detik. Aplikasi scanner mobile mendukung mode offline (sinkron saat online).',
     },
     kycBanner: {
