@@ -15,6 +15,7 @@ import { cx, PageLoader, toast } from '@/components/ui';
 import { LivePill, liveHref, useLiveSettings, useLiveStreams } from '@/components/live/common';
 import { useModule } from '@/components/ModuleGate';
 import { dict, localeTag, useDict } from '@/lib/i18n';
+import { headlineFit } from '@/lib/headline';
 import { sized } from '@/lib/media';
 
 /** Nama merek platform (tidak diterjemahkan). */
@@ -43,9 +44,10 @@ function BandHeader({ a }: { a: Artist }) {
   const d = useDict('fan');
   const tint = colorFor(a.id);
   const img = a.cover_url ?? a.image_url;
+  const fit = headlineFit(a.name);
   const cat = `RV-ART-${a.id.replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase()}`;
   return (
-    <header className="fan-dark-island relative isolate flex h-[46vh] min-h-[360px] items-end overflow-hidden" style={{ clipPath: HEADER_TORN, backgroundColor: tint }}>
+    <header className="fan-dark-island relative isolate flex min-h-[max(46vh,360px)] items-end overflow-hidden pt-20" style={{ clipPath: HEADER_TORN, backgroundColor: tint }}>
       {img ? (
         <img src={sized(img, 1280)} alt="" className="absolute inset-0 -z-20 size-full object-cover grayscale contrast-[1.3] brightness-[1.05]" />
       ) : (
@@ -74,7 +76,13 @@ function BandHeader({ a }: { a: Artist }) {
             </span>
           ))}
         </div>
-        <h1 className="text-[clamp(52px,9vw,140px)] leading-[0.86] text-rave-paper drop-shadow-[4px_4px_0_#0b0a0c]">{a.name}</h1>
+        <h1
+          className="leading-[0.9] [overflow-wrap:anywhere] text-balance text-rave-paper drop-shadow-[4px_4px_0_#0b0a0c]"
+          style={{ fontSize: fit.fontSize, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: fit.maxLines, overflow: 'hidden' }}
+          title={fit.clamped ? a.name : undefined}
+        >
+          {a.name}
+        </h1>
         <p className="mt-3 font-label text-[11px] font-bold tracking-[0.1em] text-rave-paper/80 uppercase">
           {d.artist.stats(fmt.num(a.monthly_listeners), fmt.num(a.followers))}
         </p>
