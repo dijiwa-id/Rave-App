@@ -1,17 +1,44 @@
-# Konteks build Docker — jaga tetap kecil & bebas rahasia.
-**/node_modules
-**/dist
-**/.vite
-**/coverage
-**/*.log
-**/*.tsbuildinfo
+# Konteks build Docker — jaga tetap kecil, cepat di-cache, dan bebas rahasia.
+# Image hanya butuh: package*.json, tsconfig*, packages/, services/, apps/web/, scripts/build-js.mjs, infra/docker/.
+
+# VCS, editor, agen
 .git
+.gitignore
 .github
 .claude
-storage
+.vscode
+.idea
+**/.DS_Store
+
+# Rahasia & env lokal (contoh tetap boleh)
 .env
 .env.*
 !.env.example
+!.env.*.example
+**/*.pem
+**/*.key
+
+# Dependensi & hasil build lokal (dibangun ulang di dalam image)
+**/node_modules
+**/dist
+**/.vite
+**/*.tsbuildinfo
+
+# Log, data runtime, artefak tes
+**/*.log
+**/coverage
+**/test-results
+**/playwright-report
+**/*.test.ts
+**/__tests__
+storage
+downloads
+design-backup
+infra/demo
+
+# Dokumentasi & skrip dev (tidak dipakai saat build)
 docs
 *.md
 !apps/web/**/*.md
+rave
+docker-compose*.yml

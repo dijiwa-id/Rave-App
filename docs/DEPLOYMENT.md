@@ -36,6 +36,23 @@ internet ─► [Caddy :443] ─► web (nginx :8080) ─┬─ /            ase
 OBS/Larix ─► live :1935 (RTMP)                     Postgres :5432 (internal) · volume storage (/data)
 ```
 
+### Hardening container (standar image & compose)
+
+| Aspek | Penerapan |
+|---|---|
+| Multi-stage & base minimal | `Dockerfile.service`: manifests → deps-prod → transpile → runtime (Alpine, hanya dependensi produksi + JS hasil transpile). `Dockerfile.web`: build Node → runtime `nginx-unprivileged`. |
+| Versi dipin | Base image = versi patch **+ digest** (`ARG NODE_IMAGE` / `NGINX_IMAGE`, `postgres`, `caddy` di compose). CI tidak lagi mendorong `:latest`; compose selalu memakai `${RAVE_VERSION}`. Perbarui tag+digest bersamaan (perintah di kepala Dockerfile.service). |
+| Cache layer | Manifest `package*.json` disalin & `npm ci` dulu, kode sumber terakhir; cache npm via BuildKit `--mount=type=cache`. `.dockerignore` membuang `.git`, `node_modules`, `.env*`, log, tes, `storage`, `docs`. |
+| Non-root | Service: user `node` (uid 1000). Web: nginx uid 101. Tanpa secret di `ARG`/layer — secret hanya dari `env_file` saat runtime. |
+| Filesystem | `read_only: true` + `cap_drop: [ALL]` + `no-new-privileges` untuk semua service & web. Yang bisa ditulis: `tmpfs /tmp` (booking juga `/home/node` untuk Chromium; web juga `/etc/nginx/conf.d` untuk envsubst) dan volume `storage:/data`. Postgres/Caddy/rclone memakai filesystem image bawaannya (menulis ke volume datanya). |
+| Healthcheck | Service: `HEALTHCHECK` image → `GET /healthz` (wget busybox). Web: `/nginx-health`. Postgres: `pg_isready`. Caddy: admin API `:2019`. `web` menunggu `gateway` healthy. |
+| Graceful shutdown | `ENTRYPOINT ["/sbin/tini","--"]` + `CMD` exec form → Node menerima SIGTERM langsung (service-kit menutup HTTP, bus, pool). `stop_grace_period` 30 dtk (Postgres 60 dtk). |
+| Sumber daya | `cpus`, `mem_limit`, `mem_reservation`, `pids_limit` di setiap container; nilai bisa diatur lewat env (`SVC_CPUS`, `SVC_MEM`, `PG_MEM`, `CATALOG_MEM`, `WEB_MEM`, …). Di VPS 2 GB turunkan `PG_MEM` & `*_MEM` sesuai beban. |
+| Restart & log | `restart: always`; log `json-file` `max-size: 20m`, `max-file: 5` untuk semua container. |
+
+Bila sebuah service gagal start dengan `EROFS: read-only file system`, berarti ada jalur tulis baru di luar `/tmp`/`/data`
+— arahkan ke `UPLOAD_DIR`/`os.tmpdir()` atau tambahkan tmpfs spesifik untuk service itu (jangan matikan `read_only`).
+
 ### Operasional
 
 ```bash

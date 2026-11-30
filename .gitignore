@@ -5,6 +5,10 @@ dist/
 .env.production
 .env.staging
 .env.*.local
+# Semua varian env lain (mis. .env.vps, .env.test) — hanya contoh yang di-commit.
+.env.*
+!.env.example
+!.env.*.example
 *.log
 .DS_Store
 coverage/

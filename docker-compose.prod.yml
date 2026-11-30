@@ -19,15 +19,24 @@ x-build: &build-args
   GIT_SHA: ${GIT_SHA:-unknown}
   BUILD_DATE: ${BUILD_DATE:-}
 
+# Root filesystem read-only; hanya /tmp (tmpfs) dan volume /data (service yang menyimpan berkas) yang bisa ditulis.
+x-readonly: &readonly
+  read_only: true
+  tmpfs: ['/tmp:size=64m,mode=1777']
+
 x-svc: &svc
+  <<: *readonly
   restart: always
   logging: *logging
   security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  init: false # tini sudah menjadi PID 1 di image (ENTRYPOINT) — meneruskan SIGTERM & membersihkan zombie
   stop_grace_period: 30s
   # Batas sumber daya per service (pemakaian normal ±45 MB, <5% CPU) — mencegah satu service yang macet/bocor
   # menghabiskan CPU/RAM seluruh server. Diatur lewat env; service berat (ffmpeg/Chromium) mendapat jatah lebih.
   cpus: ${SVC_CPUS:-1.0}
   mem_limit: ${SVC_MEM:-512m}
+  mem_reservation: ${SVC_MEM_RESERVATION:-64m} # batas lunak: kernel menekan ke sini dulu saat host kekurangan RAM
   pids_limit: 512
   env_file: ['${RAVE_ENV_FILE:-.env.production}']
   depends_on:
@@ -52,9 +61,15 @@ x-svc: &svc
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     restart: always
     logging: *logging
+    security_opt: ['no-new-privileges:true']
+    stop_grace_period: 60s # beri waktu checkpoint sebelum SIGKILL
+    cpus: ${PG_CPUS:-2.0}
+    mem_limit: ${PG_MEM:-1g}
+    mem_reservation: ${PG_MEM_RESERVATION:-256m}
+    pids_limit: 1024
     environment:
       POSTGRES_USER: rave
       POSTGRES_DB: rave
@@ -72,6 +87,9 @@ services:
     profiles: [kafka]
     restart: always
     logging: *logging
+    security_opt: ['no-new-privileges:true']
+    cpus: ${REDPANDA_CPUS:-1.0}
+    mem_limit: ${REDPANDA_MEM:-1500m} # --memory 1G + overhead
     command: >-
       redpanda start --smp 1 --memory 1G --overprovisioned --node-id 0 --check=false
       --kafka-addr internal://0.0.0.0:9092 --advertise-kafka-addr internal://redpanda:9092
@@ -109,6 +127,8 @@ services:
     build: { context: ., dockerfile: infra/docker/Dockerfile.service, target: runtime, args: { <<: *build-args, SERVICE: booking } }
     volumes: [storage:/data]
     shm_size: 256mb # Chromium (PDF kontrak)
+    # Chromium menulis profil sementara di /tmp dan cache (fontconfig, crashpad) di $HOME.
+    tmpfs: ['/tmp:size=256m,mode=1777', '/home/node:size=64m,uid=1000,gid=1000,mode=0700']
     cpus: ${BOOKING_CPUS:-1.5}
     mem_limit: ${BOOKING_MEM:-1g}
   finance:
@@ -149,7 +169,17 @@ services:
     restart: always
     logging: *logging
     security_opt: ['no-new-privileges:true']
-    depends_on: [gateway]
+    cap_drop: [ALL]
+    # nginx-unprivileged (uid 101): pid & temp di /tmp; entrypoint menulis default.conf hasil envsubst ke conf.d.
+    read_only: true
+    tmpfs: ['/tmp:size=64m,mode=1777', '/etc/nginx/conf.d:size=1m,uid=101,gid=101,mode=0755']
+    cpus: ${WEB_CPUS:-1.0}
+    mem_limit: ${WEB_MEM:-256m}
+    mem_reservation: 32m
+    pids_limit: 256
+    stop_grace_period: 15s
+    depends_on:
+      gateway: { condition: service_healthy }
     environment: { RAVE_GATEWAY_UPSTREAM: 'gateway:8080', RAVE_MAX_UPLOAD: '${RAVE_MAX_UPLOAD:-2g}' }
     # Installer desktop & APK Android untuk tombol unduh (/downloads/) — isi lewat `npm run apps:publish`.
     volumes: ['./downloads:/srv/downloads:ro']
@@ -164,6 +194,9 @@ services:
     restart: always
     logging: *logging
     security_opt: ['no-new-privileges:true']
+    cpus: ${BACKUP_CPUS:-0.5}
+    mem_limit: ${BACKUP_MEM:-256m}
+    pids_limit: 256
     # env_file agar RCLONE_S3_* / RCLONE_CONFIG_<REMOTE>_* dari .env.production terbaca rclone.
     env_file: ['${RAVE_ENV_FILE:-.env.production}']
     environment:
@@ -184,10 +217,15 @@ services:
 
   # HTTPS otomatis (Let's Encrypt) — aktifkan dengan `--profile tls` dan RAVE_DOMAIN.
   caddy:
-    image: caddy:2.8-alpine
+    image: caddy:2.8.4-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
     profiles: [tls]
     restart: always
     logging: *logging
+    security_opt: ['no-new-privileges:true']
+    cpus: ${CADDY_CPUS:-1.0}
+    mem_limit: ${CADDY_MEM:-256m}
+    pids_limit: 256
+    healthcheck: { test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:2019/config/'], interval: 30s, timeout: 5s, retries: 3 }
     depends_on: [web]
     environment: { RAVE_DOMAIN: '${RAVE_DOMAIN:-localhost}', ACME_EMAIL: '${ACME_EMAIL:-}' }
     ports: ['80:80', '443:443', '443:443/udp']

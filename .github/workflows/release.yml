@@ -1,5 +1,5 @@
 # Rilis: `npm run release -- auto` (lokal) → `git push --follow-tags` → workflow ini membangun & mendorong image
-#   ghcr.io/<owner>/rave-<komponen>:<versi>, :<major>.<minor>, :sha-<commit>, dan :latest (hanya versi stabil),
+#   ghcr.io/<owner>/rave-<komponen>:<versi>, :<major>.<minor>, :sha-<commit>, (tanpa :latest — produksi selalu memakai versi eksplisit),
 # lalu membuat GitHub Release dari bagian CHANGELOG.md. Lihat docs/VERSIONING.md.
 name: Release
 on:
@@ -44,7 +44,7 @@ jobs:
           V='${{ needs.meta.outputs.version }}'
           IMG="ghcr.io/$OWNER/rave-${{ matrix.component }}"
           T="$IMG:$V,$IMG:sha-${GITHUB_SHA::12}"
-          if [ '${{ needs.meta.outputs.prerelease }}' = false ]; then T="$T,$IMG:${V%.*},$IMG:latest"; fi
+          if [ '${{ needs.meta.outputs.prerelease }}' = false ]; then T="$T,$IMG:${V%.*}"; fi
           echo "tags=$T" >> "$GITHUB_OUTPUT"
           echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
