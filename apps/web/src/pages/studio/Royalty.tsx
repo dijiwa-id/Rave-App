@@ -173,7 +173,7 @@ function HeldBanner({ d, t, artistId }: { d: RoyaltyOverview; t: Dict; artistId?
                 <span className="block truncate font-semibold" title={h.title}>
                   {h.title}
                 </span>
-                <Badge tone="amber">{h.held_reason === 'SPLIT_PENDING' ? t.heldBadge : reason(h)}</Badge>
+                <Badge tone="amber" className="mt-0.5 max-w-full !whitespace-normal">{h.held_reason === 'SPLIT_PENDING' ? t.heldBadge : reason(h)}</Badge>
               </span>
               <span className="flex items-center gap-3">
                 <span className="tabular-nums">{fmt.idr(h.total)}</span>
