@@ -1,6 +1,6 @@
 import { createService, config, type ServiceContext } from '@rave/service-kit';
 import type { FastifyInstance } from 'fastify';
-import { LiveManager, ME } from './manager.js';
+import { ALIVE_SECONDS, HEARTBEAT_MS, LiveManager, ME, viewersFlushMs, watchdogMs } from './manager.js';
 import { pruneLiveStorage } from './media.js';
 import { flushViewers, routes } from './routes.js';
 import { reportRoutes } from './reports.js';
@@ -22,10 +22,12 @@ const svc = createService({
   },
   jobs: [
     // Registri instance (multi-replika): heartbeat terpisah dari watchdog agar tick lambat tidak membuat instance "mati".
-    { name: 'live-heartbeat', everyMs: 5000, run: async () => mgr?.heartbeat() },
-    { name: 'live-watchdog', everyMs: 3000, run: async () => mgr?.tick() },
+    // Sengaja tetap (bukan pengaturan): terikat jendela hidup ALIVE_SECONDS yang dipakai bersama semua replika.
+    { name: 'live-heartbeat', everyMs: HEARTBEAT_MS, run: async () => mgr?.heartbeat() },
+    // Interval watchdog & hitung penonton dari pengaturan platform; dibaca ulang tiap putaran (tanpa restart).
+    { name: 'live-watchdog', everyMs: watchdogMs, run: async () => mgr?.tick() },
     // Penonton aktif + peak/total dihitung berkala (bukan per heartbeat).
-    { name: 'live-viewers', everyMs: 5000, run: async ({ db }) => flushViewers(db) },
+    { name: 'live-viewers', everyMs: viewersFlushMs, run: async ({ db }) => flushViewers(db) },
     { name: 'live-expire-scheduled', everyMs: 60 * 60_000, run: async () => mgr?.expireScheduled() },
     // Segmen HLS yatim & folder siaran sisa → disk LIVE_DIR tidak tumbuh tanpa batas.
     {
@@ -50,7 +52,7 @@ const svc = createService({
               (SELECT count(*) FROM streams WHERE status = 'SCHEDULED' AND NOT is_demo)::int AS streams_scheduled,
               (SELECT count(*) FROM chat_messages WHERE created_at > now() - interval '1 day')::int AS chat_24h,
               (SELECT count(*) FROM streams WHERE status IN ('LIVE','INTERRUPTED') AND owner_instance = $1)::int AS instance_streams_live,
-              (SELECT count(*) FROM instances WHERE heartbeat_at > now() - interval '15 seconds')::int AS live_instances`,
+              (SELECT count(*) FROM instances WHERE heartbeat_at > now() - interval '${ALIVE_SECONDS} seconds')::int AS live_instances`,
       [ME],
     )) ?? {},
   seed,

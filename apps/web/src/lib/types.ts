@@ -735,6 +735,8 @@ export interface StreamHealth {
   segment_age_s: number | null;
   transcoder: 'idle' | 'starting' | 'running' | 'restarting' | 'failed';
   restarts: number;
+  /** Audio HLS: `copy` = AAC sumber disalin, `encode` = di-encode ulang ke AAC; null bila transcoder belum berjalan. */
+  audio?: 'copy' | 'encode' | null;
   viewers: number;
   warnings: string[];
 }

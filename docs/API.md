@@ -591,7 +591,9 @@ LiveStream = {
 }
 ChatMessage = { id: number, user_id, display_name, body, created_at, mine: boolean }
 StreamHealth = { status, ingest, uptime_s, bitrate_kbps: number|null, last_segment_at: string|null, segment_age_s: number|null,
-                 transcoder: "idle"|"starting"|"running"|"restarting"|"failed", restarts: number, viewers, warnings: string[] }
+                 transcoder: "idle"|"starting"|"running"|"restarting"|"failed", restarts: number,
+                 audio: "copy"|"encode"|null,   // copy = audio AAC dari encoder disalin tanpa encode ulang
+                 viewers, warnings: string[] }
 ```
 
 | Method & Path | Akses | Body / Query | Respons |
@@ -618,7 +620,9 @@ StreamHealth = { status, ingest, uptime_s, bitrate_kbps: number|null, last_segme
 | `POST /v1/admin/live/streams/:id/stop` | admin | `{ reason (min 5) }` | `LiveStream` (ENDED, reason `moderation: …`) |
 | `DELETE /v1/admin/live/chat/:messageId` | admin | | `{ deleted: true }` |
 
-Pengaturan (grup `live`): `modules.live`, `live.max_concurrent` (stream LIVE bersamaan), `live.max_duration_hours` (dihentikan otomatis), `live.latency_mode` (`low` 1 dtk / `balanced` 2 dtk / `stable` 4 dtk per segmen), `live.reconnect_grace_seconds`, `live.chat_enabled`, `live.chat_slowmode_seconds`, `live.rtmp_enabled`, `live.browser_ingest_enabled`, `live.demo_channel` (dev: kanal demo yang selalu live).
+Pengaturan (grup `live`): `modules.live`, `live.max_concurrent` (stream LIVE bersamaan), `live.max_duration_hours` (dihentikan otomatis), `live.latency_mode` (`low` 1 dtk / `balanced` 2 dtk / `stable` 4 dtk per segmen), `live.reconnect_grace_seconds`, `live.chat_enabled`, `live.chat_slowmode_seconds`, `live.rtmp_enabled`, `live.browser_ingest_enabled`, `live.demo_channel` (dev: kanal demo yang selalu live), `live.watchdog_interval_seconds` (default 3, 1–30 dtk: pemeriksaan siaran & muat ulang stream key), `live.viewers_flush_seconds` (default 5, 2–60 dtk: hitung penonton). Kedua interval berlaku tanpa restart (dibaca ulang setiap putaran).
+
+Transcoder HLS: video RTMP disalin (`-c:v copy`); audio RTMP **disalin** bila header audio FLV publisher = AAC (OBS/Larix/kanal demo), selain itu (Opus browser, MP3, tak diketahui ≤ 1,5 dtk setelah publish) di-encode ke AAC 128k. Salin yang gagal cepat (< 15 dtk) → restart berikutnya otomatis encode.
 Seed: "Senja Kolektif — Live Session dari Studio" (PUBLIC, LIVE lewat kanal demo), "Pulang ke Utara Tour — Bandung (Live)" (TICKET, SCHEDULED, event ticketing #1), satu stream ENDED.
 
 ## 11. Iklan — kebijakan penayangan (tier Gratis)

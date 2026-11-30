@@ -516,7 +516,7 @@ export async function routes(app: FastifyInstance, ctx: ServiceContext, mgr: Liv
       return mgr.health(r.id, r.status, r.ingest, r.started_at, r.viewers);
     });
 
-    // Siaran diakhiri di replika lain → putus publisher lokal sekarang (watchdog menyusul ≤ 3 dtk bila panggilan ini gagal).
+    // Siaran diakhiri di replika lain → putus publisher lokal sekarang (watchdog menyusul ≤ 1 putaran bila panggilan ini gagal).
     i.post('/internal/live/streams/:id/sync', async (req) => {
       await mgr.syncLocal([sid(req)]);
       return { synced: true };
