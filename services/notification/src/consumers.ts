@@ -1,6 +1,6 @@
 import { brandedEmail, publicWebUrl, sendEmail, type Client, type Consumers, type ServiceContext } from '@rave/service-kit';
 import { BOOKING_STATUS_LABEL, type BookingStatus } from '@rave/domain/booking';
-import { TICKET_REFUND_REASON_LABEL, type TicketRefundReason } from '@rave/domain';
+import { TICKET_REFUND_REASON_LABEL, type DomainEvents, type TicketRefundReason } from '@rave/domain';
 import { artistRecipients, notifyFollowers, notifyUsers, orgRecipients, rupiah } from './notify.js';
 
 export function consumers(ctx: ServiceContext): Consumers {
@@ -145,6 +145,13 @@ export function consumers(ctx: ServiceContext): Consumers {
           : `Royalti ${rupiah(p.gross)} tercatat; total di bawah ambang terutang sehingga dibawa ke statement berikutnya (tidak hangus).`,
         link: p.partyType === 'org' ? '/studio/royalty' : '/settings',
       });
+    },
+    // Royalti lagu ditahan (sekali per org per periode; idempoten per event id lewat notifyUsers).
+    'finance.royalty.held': async (e, tx) => {
+      const p = e.payload;
+      const to = await orgRecipients(tx, p.orgId);
+      if (!to.length) return;
+      await notifyUsers(tx, to, e.id, royaltyHeldMessage(p));
     },
     'finance.royalty.reserve_released': async (e, tx) => {
       const p = e.payload;
@@ -388,3 +395,22 @@ async function proLink(tx: Client, orgId: string): Promise<string> {
 }
 /** 'YYYY-MM' → 'November 2026'. */
 const periodeLabel = (period: string) => new Date(`${period}-15T00:00:00Z`).toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+const HELD_WHY: Record<string, string> = {
+  SPLIT_PENDING: 'split hak belum disetujui semua pihak',
+  NO_RIGHTS: 'registri hak (split) belum diisi',
+  NO_PAYEE: 'ada pihak split tanpa penerima',
+};
+/** Notifikasi royalti tertahan: alasan + contoh lagu; diarahkan ke halaman Royalti Studio (daftar lagu tertahan). */
+export function royaltyHeldMessage(p: DomainEvents['finance.royalty.held']) {
+  const reasons = [...new Set(p.tracks.map((t) => t.reason))];
+  const why = reasons.map((r) => HELD_WHY[r] ?? r).join('; ');
+  const sample = p.tracks.slice(0, 3).map((t) => `"${t.title}"`).join(', ');
+  const more = p.count > 3 ? ` dan ${p.count - 3} lagu lain` : '';
+  return {
+    category: 'payment' as const,
+    title: `Royalti ${p.count} lagu ditahan — ${periodeLabel(p.period)}`,
+    body: `${rupiah(p.total)} dari ${sample}${more} ditahan karena ${why}. Selesaikan di Studio; royalti dilepas otomatis pada statement berikutnya.`,
+    link: '/studio/royalty',
+  };
+}
