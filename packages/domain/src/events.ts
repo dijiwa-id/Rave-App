@@ -109,6 +109,11 @@ export interface DomainEvents {
 
   /** Statement royalti periode terbit (BRD §7.5): royalti masuk wallet pihak penerima. */
   'finance.royalty.statement_issued': { period: string; partyId: string; partyType: 'org' | 'user'; gross: number; payable: number; carryOut: number; held: number };
+  /**
+   * Periode royalti diterbitkan (final, tidak bisa dibuka lagi). `closedThrough` = periode terakhir yang SEMUA periode
+   * sebelumnya juga sudah terbit (tidak ada periode DRAFT/APPROVED ≤ nilai ini) — batas aman retensi data mentah di playback.
+   */
+  'finance.royalty.period_published': { period: string; closedThrough: string; publishedAt: string };
   /** Cadangan koreksi periode lama dilepas ke wallet. */
   'finance.royalty.reserve_released': { period: string; partyId: string; partyType: 'org' | 'user'; amount: number; payable: number };
 

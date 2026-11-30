@@ -367,6 +367,18 @@ export async function reopenPeriod(db: Db, period: string) {
   return periodDetail(db, period);
 }
 
+/**
+ * Batas periode tertutup berurutan: periode PUBLISHED terakhir yang tidak didahului periode DRAFT/APPROVED (null bila
+ * belum ada). Playback memakainya sebagai batas aman retensi log putar mentah — periode terbuka tidak pernah dihapus.
+ */
+export async function closedThrough(c: Pick<Client, 'query'>): Promise<string | null> {
+  const r = await c.query(
+    `SELECT max(period) AS through FROM royalty_periods
+      WHERE status = 'PUBLISHED' AND period < coalesce((SELECT min(period) FROM royalty_periods WHERE status <> 'PUBLISHED'), '9999-12')`,
+  );
+  return r.rows[0]?.through ?? null;
+}
+
 export async function publishPeriod(db: Db, period: string, by: string | null) {
   await serial(db, async (c) => {
     const p = (await c.query(`SELECT * FROM royalty_periods WHERE period=$1 FOR UPDATE`, [period])).rows[0];
@@ -417,7 +429,14 @@ export async function publishPeriod(db: Db, period: string, by: string | null) {
     for (const [hp, ht] of rel.held) await c.query(`UPDATE royalty_tracks SET released_in=$3 WHERE period=$1 AND track_id=$2`, [hp, ht, period]);
     if (rel.claimed.length) await c.query(`UPDATE royalty_lines SET claimed_in=$2 WHERE id = ANY($1::uuid[])`, [rel.claimed, period]);
     await c.query(`UPDATE royalty_statements SET issued_at=now() WHERE period=$1`, [period]);
-    await c.query(`UPDATE royalty_periods SET status='PUBLISHED', published_at=now(), published_by=$2 WHERE period=$1`, [period, by]);
+    const done = (
+      await c.query(
+        `UPDATE royalty_periods SET status='PUBLISHED', published_at=now(), published_by=$2 WHERE period=$1 RETURNING published_at`,
+        [period, by],
+      )
+    ).rows[0];
+    const through = await closedThrough(c);
+    if (through) await publish(c, 'finance.royalty.period_published', period, { period, closedThrough: through, publishedAt: new Date(done.published_at).toISOString() });
   });
   return periodDetail(db, period);
 }

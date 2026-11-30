@@ -617,6 +617,7 @@ export const SETTINGS: SettingDef[] = [
     consumers: ['playback', 'catalog', 'web'],
   },
   { key: 'streaming.fraud_max_streams_per_hour', group: 'streaming', label: 'Batas stream qualified per jam', description: 'Di atas ini stream ditandai fraud (RATE_LIMIT) dan tidak dihitung royalti.', type: 'number', default: 120, min: 10, max: 1000, unit: 'stream', consumers: ['playback'] },
+  { key: 'streaming.play_events_retention_days', group: 'streaming', label: 'Retensi log putar mentah', description: 'Log putar mentah (start/progress/complete/skip) lebih tua dari ini diringkas ke agregat harian per lagu/episode lalu dihapus — hanya bila periode royalti waktunya sudah diterbitkan (periode terbuka tidak pernah disentuh). Royalti & analitik tidak membaca log mentah. Minimum 90 hari.', type: 'number', default: 90, min: 90, max: 730, unit: 'hari', consumers: ['playback'] },
 
   // ---- Keamanan ----
   { key: 'security.otp_max_per_window', group: 'security', label: 'Maks OTP per alamat', description: 'Dalam satu jendela waktu.', type: 'number', default: 5, min: 1, max: 50, unit: 'OTP', consumers: ['iam'] },
