@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { config, conflict, HttpError, INSTANCE_ID, notFound, publish, serviceHeaders, sessionLock, settings, uuidv7, type ServiceContext } from '@rave/service-kit';
-import { clearHls, DemoPublisher, ffmpegPath, hlsStats, RTMP_PORT, segmentSeconds, startRtmp, Transcoder, type RtmpSession } from './media.js';
+import { clearHls, DemoPublisher, ffmpegPath, hlsStats, RTMP_PORT, rtmpAudioCodec, segmentSeconds, startRtmp, Transcoder, type RtmpSession } from './media.js';
 
 export const keyHash = (k: string) => createHash('sha256').update(k).digest('hex');
 export const newStreamKey = () => 'rave_' + randomBytes(18).toString('base64url');
@@ -10,7 +10,17 @@ const ACTIVE = ['LIVE', 'INTERRUPTED'];
 export const ME = INSTANCE_ID;
 export const INTERNAL_URL = (process.env.LIVE_INTERNAL_URL ?? `http://127.0.0.1:${config.ports.live}`).replace(/\/+$/, '');
 /** Heartbeat tiap 5 dtk; instance tanpa heartbeat > 15 dtk dianggap mati (siarannya boleh diambil alih). */
-const ALIVE = `now() - interval '15 seconds'`;
+export const HEARTBEAT_MS = 5000;
+export const ALIVE_SECONDS = 15;
+const ALIVE = `now() - interval '${ALIVE_SECONDS} seconds'`;
+/** Interval watchdog (ms) dari pengaturan `live.watchdog_interval_seconds` (default 3 dtk), dibaca ulang tiap putaran. */
+export const watchdogMs = () => clampSeconds(settings.num('live.watchdog_interval_seconds'), 1, 30, 3) * 1000;
+/** Interval hitung penonton (ms) dari `live.viewers_flush_seconds` (default 5 dtk). */
+export const viewersFlushMs = () => clampSeconds(settings.num('live.viewers_flush_seconds'), 2, 60, 5) * 1000;
+/** Pertahanan berlapis: platform memvalidasi min/max, tetapi nilai rusak tidak boleh membuat loop rapat/mati. */
+function clampSeconds(v: number, min: number, max: number, fallback: number) {
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
 const ownerAlive = (col: string) => `EXISTS (SELECT 1 FROM instances i WHERE i.id = ${col} AND i.heartbeat_at > ${ALIVE})`;
 export interface Owner {
   id: string;
@@ -234,7 +244,8 @@ export class LiveManager {
     } finally {
       this.claiming.delete(id);
     }
-    this.startTranscoder(id, new Transcoder(id, { kind: 'rtmp', url: `rtmp://127.0.0.1:${RTMP_PORT}/live/${key}` }, this.ctx.log));
+    // Codec audio dibaca dari sesi publisher (header FLV yang dicache) → AAC disalin tanpa encode ulang.
+    this.startTranscoder(id, new Transcoder(id, { kind: 'rtmp', url: `rtmp://127.0.0.1:${RTMP_PORT}/live/${key}`, audio: () => rtmpAudioCodec(s) }, this.ctx.log));
   }
 
   private async rtmpEnded(key: string, s: RtmpSession) {
@@ -379,7 +390,7 @@ export class LiveManager {
   /**
    * Akhiri siaran: putuskan publisher, hentikan transcoder, ENDED + event. Idempoten; boleh dipanggil di replika
    * mana pun — bila pemiliknya replika lain, pemilik diberi tahu agar segera memutus publisher (watchdog-nya juga
-   * melakukannya ≤ 3 dtk sebagai cadangan).
+   * melakukannya ≤ 1 putaran watchdog sebagai cadangan).
    */
   async end(id: string, reason: string) {
     this.dropLocal(id, reason !== 'demo_disabled');
@@ -473,14 +484,16 @@ export class LiveManager {
       segment_age_s: hls.segment_age_s,
       transcoder: t?.state ?? 'idle',
       restarts: t?.restarts ?? 0,
+      // Aditif: audio disalin dari sumber (AAC) atau di-encode ulang; null bila transcoder belum berjalan.
+      audio: t?.audioMode ?? null,
       viewers,
       warnings,
     };
   }
 
-  // ---------------- Watchdog (tiap 3 dtk) ----------------
+  // ---------------- Watchdog (tiap `live.watchdog_interval_seconds`, default 3 dtk) ----------------
   async tick() {
-    // Cegah run tumpang tindih (watchdog tiap 3 dtk, DB bisa lambat).
+    // Cegah run tumpang tindih (watchdog berkala, DB bisa lambat).
     if (this.ticking) return;
     this.ticking = true;
     try {

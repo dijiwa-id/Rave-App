@@ -23,10 +23,49 @@ export async function wakeJob(q: { query: (sql: string, params?: unknown[]) => P
   await q.query(`SELECT pg_notify($1, '')`, [jobChannel(name)]);
 }
 
+/** Batas aman interval dinamis: nilai tidak valid/terlalu kecil tidak boleh membuat loop rapat. */
+const MIN_DYNAMIC_MS = 250;
+
+/**
+ * Timer berulang dengan interval yang dibaca ulang setiap putaran (rantai setTimeout, bukan setInterval), mis.
+ * dari pengaturan platform → perubahan berlaku tanpa restart, paling lambat satu interval lama kemudian.
+ * Interval tidak valid / < 250 ms dibulatkan ke 250 ms (tidak pernah loop rapat). Mengembalikan fungsi pembatal.
+ */
+export function scheduleEvery(getMs: () => number, fn: () => void): () => void {
+  let cancelled = false;
+  let timer: NodeJS.Timeout | null = null;
+  const ms = () => {
+    let v = NaN;
+    try {
+      v = Number(getMs());
+    } catch {
+      /* pembaca interval gagal → batas aman */
+    }
+    return Number.isFinite(v) && v >= MIN_DYNAMIC_MS ? v : MIN_DYNAMIC_MS;
+  };
+  const loop = () => {
+    if (cancelled) return;
+    try {
+      fn();
+    } finally {
+      if (!cancelled) timer = setTimeout(loop, ms());
+    }
+  };
+  timer = setTimeout(loop, ms());
+  return () => {
+    cancelled = true;
+    if (timer) clearTimeout(timer);
+  };
+}
+
 export interface Job {
   name: string;
-  /** Interval polling. Untuk job ber-`wake` ini hanya jaring pengaman (retry, pekerjaan macet, sinyal terlewat). */
-  everyMs: number;
+  /**
+   * Interval polling. Untuk job ber-`wake` ini hanya jaring pengaman (retry, pekerjaan macet, sinyal terlewat).
+   * Fungsi → dibaca ulang setiap putaran (mis. dari pengaturan platform), jadi perubahan berlaku tanpa restart
+   * paling lambat satu interval lama kemudian.
+   */
+  everyMs: number | (() => number);
   /** Bangunkan job segera lewat NOTIFY `rave_job_<name>` — produsen memanggil `wakeJob(q, name)` setelah enqueue. */
   wake?: boolean;
   run: (ctx: ServiceContext) => Promise<void>;
@@ -75,6 +114,7 @@ export function createService(def: ServiceDefinition) {
   const ctx: ServiceContext = { name: def.name, db, log, bus };
   setIntegrationCaller(def.name);
   const timers: NodeJS.Timeout[] = [];
+  const cancels: (() => void)[] = [];
   let settingsListener: ReturnType<typeof startSettingsListener> | null = null;
   let stopping = false;
 
@@ -181,7 +221,9 @@ export function createService(def: ServiceDefinition) {
             if (again) tick();
           });
       };
-      timers.push(setInterval(tick, j.everyMs));
+      const every = j.everyMs;
+      if (typeof every === 'number') timers.push(setInterval(tick, every));
+      else cancels.push(scheduleEvery(every, tick));
       if (j.wake) await bus.listen(jobChannel(j.name), tick);
     }
     log.info({ port: def.port, bus: config.busDriver, instance: INSTANCE_ID }, `${def.name} siap`);
@@ -193,6 +235,7 @@ export function createService(def: ServiceDefinition) {
     // Batas keras: koneksi stream panjang (HLS, unduhan) tidak boleh menahan shutdown selamanya.
     setTimeout(() => process.exit(code || 1), 10_000).unref();
     timers.forEach(clearInterval);
+    cancels.forEach((c) => c());
     await settingsListener?.close().catch(() => {});
     await bus.close().catch(() => {});
     await app.close().catch(() => {});

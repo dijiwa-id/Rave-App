@@ -317,6 +317,8 @@ export const SETTINGS: SettingDef[] = [
     consumers: ['live'],
   },
   { key: 'live.reconnect_grace_seconds', group: 'live', label: 'Masa tunggu sambung ulang', description: 'Bila sinyal publisher putus, siaran berstatus INTERRUPTED selama ini sebelum diakhiri otomatis.', type: 'number', default: 90, min: 10, max: 900, unit: 'detik', consumers: ['live'] },
+  { key: 'live.watchdog_interval_seconds', group: 'live', label: 'Interval watchdog siaran', description: 'Seberapa sering server memeriksa siaran (transcoder macet, sinyal putus, masa tunggu, batas durasi) dan memuat ulang stream key dari database. Lebih kecil = reaksi lebih cepat tetapi query lebih sering. Berlaku tanpa restart.', type: 'number', default: 3, min: 1, max: 30, unit: 'detik', consumers: ['live'] },
+  { key: 'live.viewers_flush_seconds', group: 'live', label: 'Interval hitung penonton', description: 'Seberapa sering jumlah penonton aktif, puncak, dan total tayangan siaran diperbarui. Berlaku tanpa restart.', type: 'number', default: 5, min: 2, max: 60, unit: 'detik', consumers: ['live'] },
   { key: 'live.chat_enabled', group: 'live', label: 'Live chat', description: 'Chat penonton di halaman tonton.', type: 'boolean', default: true, public: true, consumers: ['live', 'web'] },
   { key: 'live.chat_slowmode_seconds', group: 'live', label: 'Slowmode chat', description: 'Jeda minimum antar-pesan per pengguna.', type: 'number', default: 2, min: 0, max: 120, unit: 'detik', consumers: ['live'] },
   { key: 'live.rtmp_enabled', group: 'live', label: 'Ingest RTMP (OBS/Larix)', description: 'Terima siaran dari encoder eksternal di port RTMP.', type: 'boolean', default: true, public: true, consumers: ['live', 'web'] },

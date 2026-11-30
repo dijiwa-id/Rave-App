@@ -51,7 +51,44 @@ export const streamDir = (id: string) => join(LIVE_DIR, id);
 // Transcoder: input (RTMP pull / stdin WebM) → HLS
 // ---------------------------------------------------------------------------------------------
 export type TranscoderState = 'idle' | 'starting' | 'running' | 'restarting' | 'failed';
-export type Source = { kind: 'rtmp'; url: string } | { kind: 'browser' };
+/** Codec audio sumber: `aac` → disalin; `other` → encode; `unknown` → tunggu sebentar lalu encode (aman). */
+export type AudioCodec = 'aac' | 'other' | 'unknown';
+export type Source = { kind: 'rtmp'; url: string; audio?: () => AudioCodec } | { kind: 'browser' };
+
+/** Batas tunggu header audio publisher RTMP sebelum transcoder dimulai dengan encode AAC (fallback). */
+export const AUDIO_PROBE_MS = 1500;
+const AUDIO_PROBE_STEP_MS = 150;
+/** ffmpeg mode salin yang keluar secepat ini dianggap gagal karena audio → restart berikutnya encode. */
+const COPY_FAIL_WINDOW_MS = 15_000;
+const FLV_SOUND_AAC = 10;
+
+/**
+ * Codec audio publisher RTMP. Sumber kebenaran = header urutan audio FLV yang dicache server RTMP (byte pertama
+ * payload, setelah header tag 11 byte: soundFormat 10 = AAC). Metadata `onMetaData.audiocodecid` hanya dipakai
+ * untuk menyimpulkan "bukan AAC" lebih awal; klaim AAC dari metadata saja belum cukup (tunggu header).
+ */
+export function detectRtmpAudio(header: Buffer | null | undefined, metaCodec: unknown): AudioCodec {
+  if (header && header.length > 11) return header[11]! >> 4 === FLV_SOUND_AAC ? 'aac' : 'other';
+  if (metaCodec === undefined || metaCodec === null || metaCodec === 0 || metaCodec === '') return 'unknown';
+  const isAac = metaCodec === FLV_SOUND_AAC || metaCodec === String(FLV_SOUND_AAC) || (typeof metaCodec === 'string' && /^(mp4a|aac)/i.test(metaCodec));
+  return isAac ? 'unknown' : 'other';
+}
+
+/** Argumen audio transcoder HLS: salin bila sumber sudah AAC (tanpa encode ulang), selain itu encode AAC 128k stereo. */
+export function audioArgs(codec: AudioCodec): string[] {
+  return codec === 'aac' ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2'];
+}
+
+/** Codec audio sesi publish RTMP saat ini (dari cache broadcast node-media-server). */
+export function rtmpAudioCodec(s: Pick<RtmpSession, 'streamPath' | 'audioCodec'>): AudioCodec {
+  try {
+    const Context = require('node-media-server/src/core/context.js');
+    const b = Context.broadcasts?.get(s.streamPath);
+    return detectRtmpAudio(b?.flvAudioHeader ?? null, s.audioCodec);
+  } catch {
+    return 'unknown';
+  }
+}
 
 export class Transcoder {
   state: TranscoderState = 'idle';
@@ -62,6 +99,11 @@ export class Transcoder {
   private stopped = false;
   private backoff = 1000;
   private timer: NodeJS.Timeout | null = null;
+  /** Codec audio yang dipakai proses ffmpeg terakhir (`copy` / `encode`) — untuk status & fallback. */
+  audioMode: 'copy' | 'encode' | null = null;
+  /** Mode salin pernah gagal cepat → selalu encode untuk transcoder ini. */
+  private copyFailed = false;
+  private probeStartedAt: number | null = null;
   /** Header WebM (potongan pertama) — ditulis ulang ke ffmpeg baru bila transcoder di-restart di tengah siaran browser. */
   webmHeader: Buffer | null = null;
 
@@ -83,6 +125,20 @@ export class Transcoder {
       return;
     }
     this.state = this.restarts ? 'restarting' : 'starting';
+    let codec: AudioCodec = 'unknown';
+    if (this.source.kind === 'rtmp' && this.source.audio && !this.copyFailed) {
+      codec = this.source.audio();
+      // Header audio belum tiba (publisher baru tersambung) → tunggu singkat; lewat batas → encode (aman untuk semua sumber).
+      if (codec === 'unknown') {
+        this.probeStartedAt ??= Date.now();
+        if (Date.now() - this.probeStartedAt < AUDIO_PROBE_MS) {
+          this.timer = setTimeout(() => !this.stopped && this.start(), AUDIO_PROBE_STEP_MS);
+          return;
+        }
+      }
+    }
+    this.probeStartedAt = null;
+    this.audioMode = codec === 'aac' ? 'copy' : 'encode';
     const dir = streamDir(this.streamId);
     mkdirSync(dir, { recursive: true });
     const seg = segmentSeconds();
@@ -91,6 +147,7 @@ export class Transcoder {
         ? ['-rw_timeout', '15000000', '-i', this.source.url]
         : ['-f', 'webm', '-thread_queue_size', '1024', '-i', 'pipe:0'];
     // RTMP dari encoder (H.264) → video disalin apa adanya (murah); browser (VP8/VP9) → x264.
+    // Audio: sumber RTMP AAC (OBS/Larix/kanal demo) disalin; Opus browser / MP3 / tak diketahui → encode AAC.
     const video =
       this.source.kind === 'rtmp'
         ? ['-c:v', 'copy']
@@ -100,7 +157,7 @@ export class Transcoder {
       ...input,
       '-map', '0:v:0?', '-map', '0:a:0?',
       ...video,
-      '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+      ...audioArgs(codec),
       '-f', 'hls', '-hls_time', String(seg), '-hls_list_size', '8',
       '-hls_flags', 'delete_segments+independent_segments+append_list+discont_start+program_date_time+temp_file',
       '-hls_start_number_source', 'epoch',
@@ -133,6 +190,11 @@ export class Transcoder {
       this.lastError = spawnErr ?? (stderr.trim().split('\n').slice(-3).join(' | ') || `ffmpeg keluar (${code ?? signal})`);
       // Berjalan cukup lama → anggap kegagalan baru, reset backoff.
       if (Date.now() - started > 60_000) this.backoff = 1000;
+      // Salin audio gagal cepat (mis. AAC tak standar yang ditolak muxer HLS) → restart berikutnya encode.
+      if (this.audioMode === 'copy' && Date.now() - started < COPY_FAIL_WINDOW_MS) {
+        this.copyFailed = true;
+        this.log.warn({ stream: this.streamId }, 'transcoder: salin audio AAC gagal — beralih ke encode AAC');
+      }
       this.restarts++;
       this.state = 'restarting';
       this.log.warn({ stream: this.streamId, code, err: this.lastError, retryMs: this.backoff }, 'transcoder berhenti — restart');
@@ -250,6 +312,10 @@ export function pruneLiveStorage(isActive: (streamId: string) => boolean) {
 export interface RtmpSession {
   id: string;
   streamName: string;
+  /** `/live/<key>` — kunci cache broadcast node-media-server (header audio/video). */
+  streamPath: string;
+  /** `onMetaData.audiocodecid` dari publisher (0 bila belum/tidak dikirim). */
+  audioCodec?: unknown;
   ip: string;
   socket: net.Socket;
 }

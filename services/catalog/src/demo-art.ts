@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { ffmpegPath } from './audio.js';
+import { createLimiter, envInt, QueueFullError, type Limiter } from './limiter.js';
+export { QueueFullError } from './limiter.js';
 import { UPLOAD_DIR } from './storage.js';
 
 /**
@@ -30,6 +32,16 @@ const TYPES = ['radial', 'linear', 'circular', 'spiral'];
 
 const run = promisify(execFile);
 const inflight = new Map<string, Promise<string>>();
+/**
+ * Render ffmpeg dibatasi: halaman seed pertama kali dibuka memicu puluhan gambar sekaligus — tanpa batas itu
+ * berarti puluhan ffmpeg paralel di VPS 2 GB. `DEMO_ART_CONCURRENCY` (default 1, maks. 4) proses bersamaan,
+ * `DEMO_ART_QUEUE_MAX` (default 64) menunggu; lebih dari itu → 503 + Retry-After (klien boleh mencoba lagi).
+ */
+let limiter: Limiter = createLimiter({ concurrency: envInt('DEMO_ART_CONCURRENCY', 1, 1, 4), maxQueue: envInt('DEMO_ART_QUEUE_MAX', 64, 0, 1000) });
+/** Khusus tes: ganti limiter. */
+export function _setDemoArtLimiter(l: Limiter) {
+  limiter = l;
+}
 
 /** Path berkas JPEG demo (dibuat bila belum ada). null bila nama tidak valid / ffmpeg tidak tersedia. */
 export async function demoArtFile(name: string): Promise<string | null> {
@@ -42,7 +54,8 @@ export async function demoArtFile(name: string): Promise<string | null> {
   if (!inflight.has(name)) {
     inflight.set(
       name,
-      (async () => {
+      limiter.run(async () => {
+        if (existsSync(out)) return out; // dibuat permintaan lain selagi menunggu antrean
         mkdirSync(CACHE_DIR, { recursive: true });
         const h = createHash('sha256').update(m[1]!).digest();
         const pal = PALETTES[h[0]! % PALETTES.length]!;
@@ -56,8 +69,12 @@ export async function demoArtFile(name: string): Promise<string | null> {
         ], { timeout: 20_000 });
         renameSync(tmp, out); // atomik: tidak pernah menyajikan berkas setengah jadi
         return out;
-      })().finally(() => inflight.delete(name)),
+      }).finally(() => inflight.delete(name)),
     );
   }
-  return inflight.get(name)!.catch(() => null);
+  // Antrean penuh diteruskan (route → 503); galat ffmpeg → null (404) seperti sebelumnya.
+  return inflight.get(name)!.catch((e) => {
+    if (e instanceof QueueFullError) throw e;
+    return null;
+  });
 }

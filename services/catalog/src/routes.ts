@@ -1,10 +1,10 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { forbidden, isPublicMediaFile, managedArtistIds, notFound, reqLocale, verifyMediaSig, z, type AuthUser, type ServiceContext } from '@rave/service-kit';
+import { forbidden, HttpError, isPublicMediaFile, managedArtistIds, notFound, reqLocale, verifyMediaSig, z, type AuthUser, type ServiceContext } from '@rave/service-kit';
 import { ARTIST_SUMMARY_COLS, EPISODE_COLS, EPISODE_VISIBLE, RELEASE_SUMMARY_SELECT, SHOW_COLS, SHOW_VISIBLE, TRACK_SELECT, isUuid, releaseFull } from './queries.js';
 import { UPLOAD_DIR } from './storage.js';
-import { demoArtFile } from './demo-art.js';
+import { demoArtFile, QueueFullError } from './demo-art.js';
 import { DEFAULT_MAX_WIDTH, imageVariant, isRasterImage, shouldOptimize, snapWidth } from './image-variants.js';
 import { GENRES } from '@rave/domain';
 
@@ -264,7 +264,15 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
   // ---------- Karya demo lokal untuk data seed (pengganti host gambar eksternal) ----------
   app.get('/v1/catalog/demo-art/:file', async (req, reply) => {
     const { file } = req.params as { file: string };
-    const path = await demoArtFile(file);
+    let path: string | null;
+    try {
+      path = await demoArtFile(file);
+    } catch (e) {
+      if (!(e instanceof QueueFullError)) throw e;
+      // Antrean render penuh (lonjakan permintaan pertama) → minta klien mencoba lagi, jangan antre tanpa batas.
+      reply.header('cache-control', 'no-store');
+      throw new HttpError(503, 'Service Unavailable', 'Layanan sedang sibuk, coba lagi sebentar', { retry_after_s: 2 });
+    }
     if (!path) throw notFound('Gambar');
     reply.header('content-type', 'image/jpeg').header('cache-control', 'public, max-age=31536000, immutable');
     return reply.send(createReadStream(path));
