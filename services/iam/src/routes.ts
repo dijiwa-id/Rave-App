@@ -244,7 +244,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     const b = z
       .object({
         email: z.string().email(),
-        name: z.string().max(120).optional(),
+        name: z.string().trim().max(120).optional(),
         segment: z.enum(['fan', 'artist', 'management', 'label', 'promotor']),
         city: z.string().max(80).optional().nullable(),
         consent_marketing: z.boolean(),
@@ -292,7 +292,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     authed.patch('/v1/me', async (req) => {
       const b = z
         .object({
-          display_name: z.string().min(1).max(80).optional(),
+          display_name: z.string().trim().min(1, 'Nama tampilan wajib diisi').max(80).optional(),
           // URL http(s) atau berkas unggahan RAVE (/v1/catalog/media/…, purpose 'avatar').
           avatar_url: z
             .string()
@@ -550,7 +550,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const b = z
         .object({
           type: z.enum(ORG_TYPES),
-          name: z.string().min(2).max(120),
+          name: z.string().trim().min(2).max(120),
           city: z.string().max(80).optional().nullable(),
           genres: z.array(z.string().max(40)).max(10).optional(),
         })

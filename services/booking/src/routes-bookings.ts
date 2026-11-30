@@ -142,7 +142,7 @@ export const pickDispute = (d: any) => ({
 const inquirySchema = z.object({
   artist_id: z.string().uuid(),
   promotor_org_id: z.string().uuid(),
-  event_name: z.string().min(3).max(160),
+  event_name: z.string().trim().min(3).max(160),
   event_date: z.string().date(),
   start_time: z.string().regex(/^\d{2}:\d{2}$/),
   duration_min: z.number().int().min(10).max(600),
@@ -335,7 +335,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
   // ---------- Tanda tangan (PSrE mock) ----------
   app.post('/v1/booking/bookings/:id/sign', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const { signer_name } = z.object({ signer_name: z.string().min(2).max(120) }).parse(req.body);
+    const { signer_name } = z.object({ signer_name: z.string().trim().min(2).max(120) }).parse(req.body);
     return idempotent(db, req, reply, `sign:${id}`, async (c) => {
       let b = await loadBooking(c, id, true);
       const party = requireParty(req.user, b, false) as Exclude<Party, 'admin'>;

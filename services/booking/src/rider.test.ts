@@ -120,6 +120,20 @@ describe('EPK API: rider', () => {
     expect(r.json().rider).toEqual(VALID);
   });
 
+  // Bug-hunt #8: anggota EPK dengan nama hanya spasi tidak disimpan; nama di-trim.
+  it('PUT: anggota bernama spasi dibuang, nama di-trim', async () => {
+    const f = store({});
+    const app = await testApp((a) => artistRoutes(a, { db: f.db, log: { warn() {} } } as any));
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/v1/booking/artists/${ARTIST}/epk`,
+      headers: await manager(),
+      payload: { members: [{ name: '   ', role: 'Drum' }, { name: '  Raka ', role: ' Vokal ' }] },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().members).toEqual([{ name: 'Raka', role: 'Vokal' }]);
+  });
+
   it('PUT: bukan pengelola artis → 403', async () => {
     const f = store({});
     const app = await testApp((a) => artistRoutes(a, { db: f.db, log: { warn() {} } } as any));

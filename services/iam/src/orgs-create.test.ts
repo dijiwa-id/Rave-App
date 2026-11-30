@@ -38,6 +38,28 @@ describe('POST /v1/orgs: jenis organisasi', () => {
     expect(f.events).toHaveLength(0);
   });
 
+  // Bug-hunt #8: nama hanya spasi diterima.
+  it('nama org hanya spasi → 400; nama dengan spasi tepi disimpan ter-trim', async () => {
+    const f = store();
+    const app = await testApp((a) => routes(a, { db: f.db } as any));
+    const bad = await app.inject({ method: 'POST', url: '/v1/orgs', headers: await authAs({ sub: USER }), payload: { type: 'CREATOR', name: '      ' } });
+    expect(bad.statusCode).toBe(400);
+    const ok = await app.inject({ method: 'POST', url: '/v1/orgs', headers: await authAs({ sub: USER }), payload: { type: 'CREATOR', name: '  Kanal Senja  ' } });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json().name).toBe('Kanal Senja');
+    expect(f.events[0].payload.name).toBe('Kanal Senja');
+  });
+
+  it('PATCH /v1/me display_name hanya spasi → 400 tanpa menulis', async () => {
+    const f = store();
+    const app = await testApp((a) => routes(a, { db: f.db } as any));
+    for (const display_name of ['   ', '\t\n', '']) {
+      const r = await app.inject({ method: 'PATCH', url: '/v1/me', headers: await authAs({ sub: USER }), payload: { display_name } });
+      expect(r.statusCode).toBe(400);
+    }
+    expect(f.queries.some((q) => q.startsWith('UPDATE users'))).toBe(false);
+  });
+
   it('tanpa token → 401', async () => {
     const f = store();
     const app = await testApp((a) => routes(a, { db: f.db } as any));

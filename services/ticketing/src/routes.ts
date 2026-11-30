@@ -29,7 +29,7 @@ import { detailOut, orderOut, refundCancelledOrders, refundOut, refundPolicy, re
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 const ticketTypeBody = z.object({
-  name: z.string().min(1).max(60),
+  name: z.string().trim().min(1).max(60),
   price: z.number().int().min(0),
   quota: z.number().int().min(1).max(200_000),
   max_per_account: z.number().int().min(1).max(20).default(4),
@@ -39,10 +39,10 @@ const ticketTypeBody = z.object({
 const eventBody = z.object({
   org_id: z.string().uuid(),
   booking_id: z.string().uuid().nullable().optional(),
-  title: z.string().min(3).max(140),
+  title: z.string().trim().min(3).max(140),
   description: z.string().max(5000).default(''),
   city: z.string().min(2).max(80),
-  venue_name: z.string().min(2).max(140),
+  venue_name: z.string().trim().min(2).max(140),
   venue_address: z.string().max(300).default(''),
   starts_at: z.string().datetime({ offset: true }),
   ends_at: z.string().datetime({ offset: true }),
