@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AudioLines, BadgeCheck, Bell, ChevronDown, Copy, Download, KeyRound, Monitor, Moon, Sun, Globe, Library, MonitorPlay, RotateCcw, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, User, X } from 'lucide-react';
+import { AudioLines, BadgeCheck, Bell, ChevronDown, Copy, Crown, Download, KeyRound, Monitor, Moon, Sun, Globe, Library, MonitorPlay, RotateCcw, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, User, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api, fmt } from '@/lib/api';
 import type { Me, TokenResponse } from '@/lib/types';
@@ -14,11 +14,14 @@ import { VerificationPanel } from '@/components/fan/VerificationPanel';
 import { OfflineDevices } from '@/components/fan/OfflineDevices';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import { switchLanguage } from '@/components/LanguageSwitch';
-import { Button, confirmDialog, cx, toast } from '@/components/ui';
+import { Button, confirmDialog, cx, Skeleton, toast } from '@/components/ui';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { LOCALES, useDict, useLocale, type Locale } from '@/lib/i18n';
 import { usePlayerTheme } from '@/lib/theme';
 import { setPlayerTheme } from '@/lib/playerTheme';
+
+// Langganan Premium (status, tagihan, pelajar, Duo) — dimuat terpisah agar bagian lain tidak menunggu kode pembayaran.
+const SubscriptionPanel = lazy(() => import('@/components/fan/premium/SubscriptionPanel').then((m) => ({ default: m.SubscriptionPanel })));
 
 const QUALITIES: Quality[] = ['auto', 'low', 'normal', 'high', 'lossless'];
 const CONSENTS = ['personalization', 'marketing', 'ads', 'aggregate_sharing'] as const;
@@ -38,8 +41,8 @@ const NOTIF_CHANNELS: NotifChannel[] = ['push', 'email', 'whatsapp'];
 const defaultPref = (category: NotifCategory): NotifPref => ({ category, push: true, email: category === 'booking' || category === 'payment', whatsapp: false, quiet_start: null, quiet_end: null });
 const CITIES = ['Jakarta', 'Bandung', 'Yogyakarta', 'Surabaya', 'Malang', 'Bali', 'Medan', 'Semarang', 'Makassar', 'Solo', 'Palembang', 'Lainnya'];
 
-type SectionId = 'account' | 'verify' | 'language' | 'audio' | 'eq' | 'library' | 'display' | 'notifications' | 'privacy' | 'security' | 'downloads' | 'danger';
-const SECTION_ICON: Record<SectionId, any> = { account: User, verify: BadgeCheck, language: Globe, audio: AudioLines, eq: SlidersHorizontal, library: Library, display: MonitorPlay, notifications: Bell, privacy: ShieldCheck, security: KeyRound, downloads: Download, danger: TriangleAlert };
+type SectionId = 'account' | 'subscription' | 'verify' | 'language' | 'audio' | 'eq' | 'library' | 'display' | 'notifications' | 'privacy' | 'security' | 'downloads' | 'danger';
+const SECTION_ICON: Record<SectionId, any> = { account: User, subscription: Crown, verify: BadgeCheck, language: Globe, audio: AudioLines, eq: SlidersHorizontal, library: Library, display: MonitorPlay, notifications: Bell, privacy: ShieldCheck, security: KeyRound, downloads: Download, danger: TriangleAlert };
 
 // ───────────────────────── primitif tata letak ─────────────────────────
 /** Kata kunci pencarian aktif; baris yang tidak cocok tidak dirender, bagian tanpa baris disembunyikan via CSS :has(). */
@@ -424,9 +427,10 @@ export default function Settings() {
     () => [...(Object.keys(EQ_PRESETS) as EqPreset[]).map((k) => ({ value: k as EqPreset | 'custom', label: s.eqPresets[k] })), ...(preset ? [] : [{ value: 'custom' as const, label: s.eqCustom }])],
     [s, preset],
   );
-  const sections: SectionId[] = ['account', 'verify', 'language', 'audio', 'eq', 'library', 'display', 'notifications', 'privacy', 'security', 'downloads', 'danger'];
+  const sections: SectionId[] = ['account', 'subscription', 'verify', 'language', 'audio', 'eq', 'library', 'display', 'notifications', 'privacy', 'security', 'downloads', 'danger'];
   // Tautan langsung ke bagian (mis. notifikasi verifikasi → #set-verify, menu akun → #downloads). Ikut berubah saat
   // hash berganti di halaman yang sama (menu akun dibuka dari Pengaturan).
+  const premiumKeywords = useDict('premium').manage.keywords;
   const { hash } = useLocation();
   useEffect(() => {
     const raw = hash.slice(1);
@@ -520,6 +524,14 @@ export default function Settings() {
               </Row>
               <Row label={s.emailRow} desc={s.emailHint} keywords="email login">
                 <span className="font-label text-sm text-rave-paper">{user?.email}</span>
+              </Row>
+            </Section>
+
+            <Section id="subscription" title={s.sections.subscription}>
+              <Row hideLabel label={s.sections.subscription} keywords={premiumKeywords} stack>
+                <Suspense fallback={<Skeleton className="h-28 w-full" />}>
+                  <SubscriptionPanel />
+                </Suspense>
               </Row>
             </Section>
 

@@ -6,7 +6,8 @@ import live from './live';
 import b2b from './b2b';
 import admin from './admin';
 import cms from './cms';
+import premium from './premium';
 
 /** Kamus Bahasa Indonesia (default, dibundel langsung). */
-export const id = { common, public: publicNs, company, fan, live, b2b, admin, cms };
+export const id = { common, public: publicNs, company, fan, live, b2b, admin, cms, premium };
 export type Dict = typeof id;

@@ -239,10 +239,10 @@ const admin: Shape<typeof id> = {
         steps: ['Monthly user-centric royalty job from qualified streams', 'Royalty statements per artist/label in Artist Studio', 'Reserve & automatic release', 'Payment to wallet & payout'],
       },
       subscription: {
-        name: 'Subscriptions',
-        description: 'Buying & renewing Premium (Individual, Student, Duo) through a payment gateway.',
-        plan: 'Plan prices are set and member types can be granted manually by Super Admin (Users → Change member). Checkout & recurring billing are not built yet.',
-        steps: ['Subscription checkout via payment gateway', 'Recurring billing, grace period & renewal reminders', 'Student verification', 'Duo plan management (invite member)'],
+        name: 'Premium Subscription',
+        description: 'Prepaid fan Premium (Individual, Student, Duo): VAT-inclusive prices, yearly discount, one trial per account, grace period, renewal reminders, student verification, and checkout payment window.',
+        plan: '',
+        steps: [],
       },
       pro: {
         name: 'RAVE Pro',
@@ -623,7 +623,7 @@ const admin: Shape<typeof id> = {
     resultsFor: (n: number, q: string) => `${n} users for “${q}”`,
     emptySearch: 'No users match this search',
     backToList: 'All users',
-    tabs: { overview: 'Overview', security: 'Security & verification', privacy: 'Privacy', activity: 'Activity', danger: 'Danger zone' },
+    tabs: { overview: 'Overview', premium: 'Premium', security: 'Security & verification', privacy: 'Privacy', activity: 'Activity', danger: 'Danger zone' },
     submittedAt: 'Submitted',
     privacyNote: 'Consents are managed by the user in Settings → Privacy. The back office can only view them (PDP law).',
     verification: { VERIFIED: 'Verified', PENDING: 'Pending', REJECTED: 'Rejected', NONE: 'None' } as Record<string, string>,

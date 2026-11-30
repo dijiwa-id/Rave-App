@@ -453,3 +453,27 @@ yang sudah PUBLISHED sebelum deploy tidak diumumkan ulang, jadi tanpa langkah ta
 publish bulan berikutnya (aman — tidak ada data yang hilang, tabel hanya belum menyusut). Batas hapus = min(akhir periode
 tertutup terakhir, now − `streaming.play_events_retention_days` (≥ 90)). Backlog pertama dihapus ±600 ribu baris/jam
 (WAL & autovacuum naik sementara; ruang dipakai ulang, file tabel tidak mengecil tanpa `VACUUM FULL`/`pg_repack`).
+
+### 5.4 Langganan Premium — finance `012_premium`, iam `020_premium`
+
+Aman di transaksi migrasi: finance hanya membuat tabel baru (`premium_subscriptions`, `premium_orders`); iam menambah dua
+kolom nullable tanpa default di `users` (`member_source`, `member_paid_until` — hanya metadata, instan) dan tabel baru
+(`premium_applied`, `premium_trials`, `premium_trial_identities`, `student_verifications`, `duo_invites`). Tidak ada
+backfill: akun Premium lama tetap `member_source = NULL` (diperlakukan sebagai pemberian manual).
+
+Job baru: finance `premium-lifecycle` (tiap menit — kedaluwarsa checkout, tagihan perpanjangan
+`subscription.renewal_reminder_days` sebelum akhir periode, tenggang `subscription.grace_days`, berakhir) dan iam
+`premium-housekeeping` (tiap 15 mnt — undangan Duo kedaluwarsa, pengajuan pelajar yang tidak ditinjau 30 hari dibatalkan
+dan buktinya dihapus). Penjualan tetap tertutup sampai Super Admin menyalakan `subscription.enabled`; Super Admin bisa
+mencoba checkout/masa coba sebelum dibuka (uji pembayaran Midtrans sungguhan dengan nominal kecil, lalu refund manual).
+
+Pemantauan & rekonsiliasi:
+- `premium_subscriptions` berstatus `ACTIVE` dengan `current_period_end IS NULL` lebih dari ±5 menit = pembayaran sudah
+  diterapkan finance tetapi balasan iam (`iam.user.member_changed` reason `SUBSCRIPTION`) belum diterima — periksa
+  dead letter consumer iam `finance.premium.paid` / finance `iam.user.member_changed` di panel Event Bus. Akses pengguna
+  tidak terganggu (iam sudah memperpanjang); hanya tagihan perpanjangan yang belum terjadwal.
+- Jurnal: `revenue:subscription:premium` (DPP) + `liability:tax:ppn_out` (PPN keluaran, dipakai bersama RAVE Pro) per
+  pembayaran. Pembayaran untuk tagihan yang sudah dibatalkan/diganti → `liability:refund:<pembayar>` + antrean refund
+  (`/v1/admin/finance/refunds`).
+- Kunci `KYC_KEY` dipakai untuk enkripsi bukti pelajar dan sidik masa coba — mengganti kunci membuat bukti yang masih
+  menunggu tidak terbaca (tolak & minta unggah ulang) dan masa coba bisa diulang untuk email lama.

@@ -8,6 +8,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { Bell, ChevronDown, Headphones, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from 'lucide-react';
 import { cx } from '@/components/ui';
 import { api, fmt } from '@/lib/api';
+import { premiumNotificationLink } from '@/lib/premium';
 import { useAuth } from '@/stores/auth';
 import { PlatformBanner } from '@/components/PlatformBanner';
 import { RaveLogo } from '@/components/ui/RaveLogo';
@@ -140,7 +141,7 @@ function NotificationMenu() {
     setOpen(false);
     if (!n.read_at) await api(`/v1/notifications/${n.id}/read`, { body: {} }).catch(() => {});
     refresh();
-    if (n.link) navigate(n.link);
+    if (n.link) navigate(premiumNotificationLink(n.link));
   }
   async function readAll() {
     await api('/v1/notifications/read-all', { body: {} }).catch(() => {});

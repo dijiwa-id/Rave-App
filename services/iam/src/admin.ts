@@ -4,6 +4,8 @@ import { audit, badRequest, conflict, forbidden, nextCursor, notFound, pageParam
 import { clearMfa } from './mfa.js';
 import { anonymizeUser, buildMe, MEMBER_TYPES, orgOut, type MemberType } from './core.js';
 import { kycOut } from './routes.js';
+import { afterManualMemberChange } from './premium-core.js';
+import { premiumOnAccountDeleted } from './premium.js';
 
 /**
  * Filter peran pengguna di dasbor admin (selaras dengan peran turunan di buildMe/deriveRoles):
@@ -36,7 +38,8 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
   // Internal (finance — royalti): anggota Premium untuk atribusi pendapatan langganan per pendengar.
   app.get('/internal/royalty/premium', { preHandler: requireService }, async () => {
     const rows = await db.query(
-      `SELECT id AS user_id, member_type, member_updated_at, member_until FROM users WHERE deleted_at IS NULL AND member_type <> 'FREE'`,
+      // `member_source` (aditif, informasi): TRIAL/DUO belum dibedakan di estimasi pool — lihat usulan di docs/API.md §6c.
+      `SELECT id AS user_id, member_type, member_updated_at, member_until, member_source FROM users WHERE deleted_at IS NULL AND member_type <> 'FREE'`,
     );
     return { data: rows };
   });
@@ -206,6 +209,7 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
         if (owned.length) throw conflict(`Pengguna adalah OWNER organisasi: ${owned.map((o) => o.name).join(', ')}. Pindahkan kepemilikan terlebih dahulu.`);
         await tx.query(`DELETE FROM memberships WHERE user_id = $1`, [id]);
         await anonymizeUser(tx, id);
+        await premiumOnAccountDeleted(tx, id);
         await audit(tx, { actorId: req.user!.sub, action: 'user.delete.admin', entity: 'user', entityId: id, data: { reason: b.reason, email: u.email ? `${String(u.email).slice(0, 2)}***` : null } });
         return { deleted: true };
       });
@@ -269,8 +273,10 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
           const prevUntil = u.member_until ? new Date(u.member_until).toISOString() : null;
           const nextUntil = until ? new Date(until).toISOString() : null;
           if (type !== u.member_type || nextUntil !== prevUntil) {
+            // Pemberian manual mengambil alih masa member (langganan berbayar di finance dihentikan lewat event reason ADMIN).
             await tx.query(
-              `UPDATE users SET member_type = $2, member_until = $3, premium = $2 <> 'FREE', member_updated_at = now(), member_updated_by = $4, updated_at = now() WHERE id = $1`,
+              `UPDATE users SET member_type = $2, member_until = $3, premium = $2 <> 'FREE', member_source = CASE WHEN $2 = 'FREE' THEN NULL ELSE 'ADMIN' END,
+                      member_paid_until = NULL, member_updated_at = now(), member_updated_by = $4, updated_at = now() WHERE id = $1`,
               [u.id, type, nextUntil, req.user!.sub],
             );
             await audit(tx, {
@@ -281,7 +287,9 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
               data: { from: { type: u.member_type, until: prevUntil }, to: { type, until: nextUntil }, reason: b.reason },
             });
             // Token akses lama (≤ 15 mnt) masih membawa status lama; refresh berikutnya memakai jenis member baru.
-            await publish(tx, 'iam.user.member_changed', u.id, { userId: u.id, memberType: type, memberUntil: nextUntil, premium: type !== 'FREE', reason: 'ADMIN' });
+            await publish(tx, 'iam.user.member_changed', u.id, { userId: u.id, memberType: type, memberUntil: nextUntil, premium: type !== 'FREE', reason: 'ADMIN', source: type === 'FREE' ? null : 'ADMIN', paidUntil: null });
+            // Duo: pemilik yang diubah → anggota mengikuti/keluar; anggota yang diubah → keluar dari Duo.
+            await afterManualMemberChange(tx, u.id);
           }
         }
         if (b.reset_mfa) {

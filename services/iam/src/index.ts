@@ -7,6 +7,8 @@ import { oauthRoutes } from './oauth.js';
 import { verificationRoutes } from './verification.js';
 import { deviceRoutes } from './devices.js';
 import { memberExpiryJob } from './member-expiry.js';
+import { premiumHousekeepingJob, premiumRoutes } from './premium.js';
+import { applyPremiumEnded, applyPremiumGrace, applyPremiumPaid } from './premium-core.js';
 
 const svc = createService({
   name: 'iam',
@@ -20,6 +22,7 @@ const svc = createService({
     await verificationRoutes(app, ctx);
     await deviceRoutes(app, ctx);
     await reportRoutes(app, ctx);
+    await premiumRoutes(app, ctx);
   },
   // RAVE Pro: proyeksi status langganan org dari finance (badge, gating klien, batas roster).
   consumers: () => ({
@@ -28,6 +31,16 @@ const svc = createService({
       await tx.query(`UPDATE orgs SET pro_plan=$2, pro_status=$3, pro_until=$4 WHERE id=$1`, [
         p.orgId, p.entitled ? p.plan : null, p.entitled ? p.status : null, p.entitled ? (p.graceUntil ?? p.periodEnd) : null,
       ]);
+    },
+    // RAVE Premium: iam satu-satunya penulis masa member (idempoten per pesanan; tenggang/akhir dijaga kondisi periode).
+    'finance.premium.paid': async (e, tx) => {
+      await applyPremiumPaid(tx, e.payload);
+    },
+    'finance.premium.grace': async (e, tx) => {
+      await applyPremiumGrace(tx, e.payload);
+    },
+    'finance.premium.ended': async (e, tx) => {
+      await applyPremiumEnded(tx, e.payload);
     },
   }),
   jobs: [
@@ -44,6 +57,7 @@ const svc = createService({
     },
     // S1 (P-7): masa Premium berakhir alami → iam.user.member_changed (EXPIRED) sekali → playback cabut lisensi offline.
     memberExpiryJob,
+    premiumHousekeepingJob,
   ],
   stats: async ({ db }) =>
     (await db.one(

@@ -8,6 +8,7 @@ import live from './live';
 import b2b from './b2b';
 import admin from './admin';
 import cms from './cms';
+import premium from './premium';
 
 /** English dictionary — dimuat lazy saat bahasa Inggris dipilih. Bentuknya dipaksa sama dengan kamus ID. */
-export const en: Shape<Dict> = { common, public: publicNs, company, fan, live, b2b, admin, cms };
+export const en: Shape<Dict> = { common, public: publicNs, company, fan, live, b2b, admin, cms, premium };

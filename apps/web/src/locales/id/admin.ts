@@ -239,10 +239,10 @@ const admin = {
         steps: ['Job perhitungan royalti bulanan (user-centric) dari stream qualified', 'Statement royalti per artis/label di Artist Studio', 'Cadangan (reserve) & pelepasan otomatis', 'Pembayaran ke wallet & payout'],
       },
       subscription: {
-        name: 'Langganan',
-        description: 'Pembelian & perpanjangan Premium (Individu, Pelajar, Duo) lewat payment gateway.',
-        plan: 'Harga paket sudah diatur dan jenis member bisa diberikan manual oleh Super Admin (Pengguna → Ubah member). Checkout & tagihan berulang belum dibangun.',
-        steps: ['Checkout langganan via payment gateway', 'Tagihan berulang, masa tenggang & pengingat perpanjangan', 'Verifikasi status pelajar', 'Kelola paket Duo (undang anggota)'],
+        name: 'Langganan Premium',
+        description: 'Premium fan (Individu, Pelajar, Duo) prabayar per periode: harga termasuk PPN, diskon tahunan, masa coba sekali per akun, masa tenggang, pengingat perpanjangan, verifikasi pelajar, dan batas bayar checkout.',
+        plan: '',
+        steps: [] as string[],
       },
       pro: {
         name: 'RAVE Pro',
@@ -625,7 +625,7 @@ const admin = {
     resultsFor: (n: number, q: string) => `${n} pengguna untuk “${q}”`,
     emptySearch: 'Tidak ada pengguna yang cocok dengan pencarian ini',
     backToList: 'Semua pengguna',
-    tabs: { overview: 'Ringkasan', security: 'Keamanan & verifikasi', privacy: 'Privasi', activity: 'Aktivitas', danger: 'Zona bahaya' },
+    tabs: { overview: 'Ringkasan', premium: 'Premium', security: 'Keamanan & verifikasi', privacy: 'Privasi', activity: 'Aktivitas', danger: 'Zona bahaya' },
     submittedAt: 'Diajukan',
     privacyNote: 'Persetujuan diatur sendiri oleh pengguna di Pengaturan → Privasi. Back office hanya dapat melihat (UU PDP).',
     verification: { VERIFIED: 'Terverifikasi', PENDING: 'Menunggu', REJECTED: 'Ditolak', NONE: 'Belum' } as Record<string, string>,

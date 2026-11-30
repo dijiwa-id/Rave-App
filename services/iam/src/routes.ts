@@ -50,6 +50,7 @@ import { consumeLoginCode } from './oauth.js';
 import { checkSecondFactor, clearMfa, completeLogin, MFA_MAX_ATTEMPTS, recoveryRemaining, replaceRecoveryCodes, USER_MFA_COLS } from './mfa.js';
 import { newTotpSecret, otpauthUri, TOTP_LOCK_MIN, verifyTotp } from './totp.js';
 import { issueOtp } from './otp.js';
+import { premiumOnAccountDeleted } from './premium.js';
 
 const otpBody = z.object({ channel: z.enum(['email', 'whatsapp']), destination: z.string().min(5).max(200) });
 const tokenBody = z.discriminatedUnion('grant_type', [
@@ -482,7 +483,10 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     authed.delete('/v1/me', async (req) => {
       const id = req.user!.sub;
       await db.tx(async (tx) => {
+        // Kunci baris akun sebelum Duo diselaraskan (urutan kunci pemilik → anggota).
+        await tx.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [id]);
         await anonymizeUser(tx, id);
+        await premiumOnAccountDeleted(tx, id);
         await audit(tx, { actorId: id, action: 'user.delete', entity: 'user', entityId: id, ip: ip(req) });
       });
       return { deleted: true };

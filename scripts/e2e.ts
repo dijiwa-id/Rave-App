@@ -2021,5 +2021,210 @@ console.log('\n▶ Jalur manajemen → org artis: peran efektif (M3)');
   }
 }
 
+// ---------------- Langganan Premium (B2C): checkout prabayar, masa coba, pelajar, Duo, hentikan perpanjangan ----------------
+console.log('\n▶ Langganan Premium (B2C)');
+{
+  const ts = Date.now();
+  const SA = (await login(SEED.emails.superadmin)).access_token;
+  const OPSP = (await login(SEED.emails.admin)).access_token; // OPS: finance.view, tanpa membership.verify
+  const setP = (changes: Record<string, unknown>, reason: string) => call(SA, 'PUT', '/v1/admin/platform/settings', { changes, reason });
+  const me = async (tok: string) => (await call(tok, 'GET', '/v1/me')).data;
+  const payInvoice = async (tok: string, inv: any) => {
+    const co = await call(tok, 'POST', `/v1/finance/invoices/${inv.id}/checkout`, {});
+    const sp = await call(tok, 'POST', `/v1/finance/invoices/${inv.id}/simulate-pay`, { method: 'QRIS' }, true);
+    return { co, sp };
+  };
+  // Kembalikan pengaturan bila run sebelumnya terhenti di tengah (DB dev non-isolasi).
+  await call(SA, 'POST', '/v1/admin/platform/settings/reset', { keys: ['subscription.enabled'], reason: 'awal uji e2e Premium' });
+
+  const plans = await call(null, 'GET', '/v1/premium/plans');
+  const ind = plans.data?.plans?.find((p: any) => p.plan === 'INDIVIDUAL');
+  const stu = plans.data?.plans?.find((p: any) => p.plan === 'STUDENT');
+  const duo = plans.data?.plans?.find((p: any) => p.plan === 'DUO');
+  check(
+    'paket publik: Individu/Pelajar/Duo, harga termasuk PPN, tahunan diskon, DPP + PPN = total',
+    plans.status === 200 && plans.data?.enabled === false && ind?.monthly > 0 && ind.yearly < ind.monthly * 12 && duo?.seats === 2 && stu?.requires_student_verification === true &&
+      plans.data.plans.every((p: any) => p.quotes.MONTHLY.dpp + p.quotes.MONTHLY.ppn === p.monthly && p.quotes.YEARLY.dpp + p.quotes.YEARLY.ppn === p.yearly) && plans.data.eligibility === null,
+    plans.data,
+  );
+
+  const A = await login(`e2e-prem-a-${ts}@rave.test`);
+  const TA = A.access_token;
+  const closed = await call(TA, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'MONTHLY' }, true);
+  const closedTrial = await call(TA, 'POST', '/v1/premium/trial', {});
+  check('pembelian Premium ditutup (subscription.enabled mati) → checkout & masa coba 409', closed.status === 409 && closed.data?.code === 'PREMIUM_CLOSED' && closedTrial.status === 409, [closed.status, closed.data, closedTrial.status]);
+  const open = await setP({ 'subscription.enabled': true }, 'uji e2e Premium');
+  check('Super Admin membuka pembelian Premium', open.status === 200, open.status);
+
+  const elig = await until(() => call(TA, 'GET', '/v1/premium/plans'), (r) => r.data?.enabled === true, 15000, 500);
+  check('kelayakan pengguna baru: masa coba tersedia, bisa checkout, belum pelajar', elig.data?.eligibility?.trial_available === true && elig.data.eligibility.can_checkout === true && elig.data.eligibility.student?.verified === false, elig.data?.eligibility);
+  const noKey = await call(TA, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'MONTHLY' });
+  check('checkout tanpa Idempotency-Key → 400', noKey.status === 400, noKey.status);
+  const key = crypto.randomUUID();
+  const coRaw = (k: string) =>
+    fetch(`${BASE}/v1/premium/checkout`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TA}`, 'idempotency-key': k }, body: JSON.stringify({ plan: 'INDIVIDUAL', cycle: 'MONTHLY' }) }).then(async (r) => ({ status: r.status, replay: r.headers.get('idempotent-replayed'), data: await r.json() }));
+  const [c1, c2] = await Promise.all([coRaw(key), coRaw(key)]);
+  const c3 = await call(TA, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'MONTHLY' }, true);
+  const inv = c1.data?.invoice;
+  check(
+    'checkout Individu bulanan → invoice SUBSCRIPTION (kunci sama paralel = satu pesanan; klik ulang = pesanan menunggu yang sama)',
+    c1.status === 201 && c2.data?.invoice?.id === inv?.id && c3.status === 200 && c3.data?.invoice?.id === inv?.id && inv?.purpose === 'SUBSCRIPTION' && Number(inv.amount) === ind.monthly && c1.data.order.dpp + c1.data.order.ppn === ind.monthly,
+    [c1.status, c2.status, c2.replay, c3.status, inv],
+  );
+  const stuNo = await call(TA, 'POST', '/v1/premium/checkout', { plan: 'STUDENT', cycle: 'MONTHLY' }, true);
+  check('checkout Pelajar tanpa verifikasi → 422 STUDENT_VERIFICATION_REQUIRED', stuNo.status === 422 && stuNo.data?.code === 'STUDENT_VERIFICATION_REQUIRED', [stuNo.status, stuNo.data]);
+  const { co, sp } = await payInvoice(TA, inv);
+  check('bayar (sandbox): halaman bayar simulasi → invoice PAID', co.data?.provider === 'sandbox' && sp.status === 200 && sp.data?.status === 'PAID', [co.data, sp.status, sp.data?.status]);
+  const meA = await until(() => me(TA), (m) => m?.member_type === 'INDIVIDUAL' && m?.premium === true, 20000, 1000);
+  check('lunas → iam: member Individu aktif ±1 bulan (sumber SUBSCRIPTION)', meA?.member_source === 'SUBSCRIPTION' && new Date(meA.member_until).getTime() > Date.now() + 27 * 86_400_000, meA && [meA.member_type, meA.member_until, meA.member_source]);
+  const stA = await until(() => call(TA, 'GET', '/v1/premium/me'), (r) => !!r.data?.subscription?.current_period_end, 20000, 1000);
+  check(
+    'langganan ACTIVE, akhir periode = masa member iam, riwayat tagihan PAID dengan masa',
+    stA.data?.subscription?.status === 'ACTIVE' && stA.data.subscription.auto_renew === true && stA.data.subscription.current_period_end === new Date(meA.member_until).toISOString() && stA.data.orders?.[0]?.status === 'PAID' && !!stA.data.orders[0].period_end,
+    stA.data,
+  );
+  const hist = await call(TA, 'GET', '/v1/premium/orders');
+  check('riwayat tagihan pengguna', hist.status === 200 && hist.data?.data?.length === 1 && hist.data.data[0].invoice?.status === 'PAID', hist.data);
+  const reconP = await call(SA, 'GET', '/v1/admin/finance/reconciliation');
+  check('ledger seimbang setelah pembayaran Premium (DPP + PPN keluaran)', reconP.data?.balanced === true, reconP.data && { d: reconP.data.total_debit, c: reconP.data.total_credit });
+  const trialPaid = await call(TA, 'POST', '/v1/premium/trial', {});
+  check('masa coba ditolak untuk pelanggan berbayar (409)', trialPaid.status === 409, [trialPaid.status, trialPaid.data?.detail]);
+  const same = await call(TA, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'MONTHLY' }, true);
+  check('paket yang sama saat aktif → 409 PLAN_CURRENT', same.status === 409 && same.data?.code === 'PLAN_CURRENT', [same.status, same.data]);
+  const sch = await call(TA, 'POST', '/v1/premium/checkout', { plan: 'DUO', cycle: 'YEARLY' }, true);
+  check('ganti paket saat aktif → dijadwalkan ke periode berikut (tanpa tagihan)', sch.status === 200 && sch.data?.scheduled === true && sch.data?.subscription?.next_plan === 'DUO' && sch.data.subscription.plan === 'INDIVIDUAL' && sch.data.invoice === null, sch.data);
+  const unsch = await call(TA, 'DELETE', '/v1/premium/scheduled-change');
+  check('jadwal ganti paket dibatalkan', unsch.data?.subscription?.next_plan === null, unsch.data?.subscription);
+  const stop = await call(TA, 'POST', '/v1/premium/cancel', { reason: 'uji e2e' });
+  check('hentikan perpanjangan: akses tetap sampai akhir periode', stop.status === 200 && stop.data?.subscription?.cancel_at_period_end === true && stop.data.subscription.entitled === true, stop.data?.subscription);
+  const meStop = await me(TA);
+  check('hentikan perpanjangan tidak mencabut Premium yang sudah dibayar', meStop?.premium === true && meStop.member_type === 'INDIVIDUAL', meStop?.member_type);
+  const res = await call(TA, 'POST', '/v1/premium/resume', {});
+  check('lanjutkan perpanjangan', res.status === 200 && res.data?.subscription?.auto_renew === true && res.data.subscription.cancel_at_period_end === false, res.data?.subscription);
+  const nA = await until(() => call(TA, 'GET', '/v1/notifications'), (r) => r.data?.data?.some((n: any) => n.title === 'RAVE Premium Individu aktif'), 15000, 1000);
+  check('notifikasi "RAVE Premium Individu aktif"', nA.data?.data?.some((n: any) => n.title === 'RAVE Premium Individu aktif'));
+
+  // ---- Masa coba ----
+  const B = await login(`e2e-prem-b-${ts}@rave.test`);
+  const tr = await call(B.access_token, 'POST', '/v1/premium/trial', {});
+  const meB = await until(() => me(B.access_token), (m) => m?.member_source === 'TRIAL', 10000, 500);
+  check('masa coba: Individu gratis N hari, tanpa tagihan', tr.status === 201 && meB?.member_type === 'INDIVIDUAL' && meB.premium === true && Math.abs(new Date(meB.member_until).getTime() - Date.now() - plans.data.trial_days * 86_400_000) < 120_000, [tr.status, tr.data, meB?.member_until]);
+  const tr2 = await call(B.access_token, 'POST', '/v1/premium/trial', {});
+  check('masa coba hanya sekali per akun (409)', tr2.status === 409 && tr2.data?.code === 'TRIAL_UNAVAILABLE', [tr2.status, tr2.data]);
+  const trB = await call(B.access_token, 'GET', '/v1/premium/me');
+  check('status: masa coba terpakai, belum ada langganan berbayar', trB.data?.trial?.used === true && trB.data.subscription === null && trB.data.membership?.member_source === 'TRIAL', trB.data);
+
+  // ---- Pelajar ----
+  const Cu = await login(`e2e-prem-c-${ts}@rave.test`);
+  const TC = Cu.access_token;
+  const png = pngSquare(64).toString('base64');
+  const badDoc = await call(TC, 'POST', '/v1/premium/student', { institution: 'Universitas E2E', document: { content_type: 'application/pdf', data_base64: png } });
+  check('bukti pelajar: isi berkas harus sesuai jenisnya (422)', badDoc.status === 422, [badDoc.status, badDoc.data?.detail]);
+  const sub1 = await call(TC, 'POST', '/v1/premium/student', { institution: 'Universitas E2E', document: { content_type: 'image/png', data_base64: png } });
+  check('ajukan verifikasi pelajar (PENDING)', sub1.status === 201 && sub1.data?.status === 'PENDING', [sub1.status, sub1.data]);
+  const dupSub = await call(TC, 'POST', '/v1/premium/student', { institution: 'Universitas E2E', document: { content_type: 'image/png', data_base64: png } });
+  check('satu pengajuan menunggu per akun (409)', dupSub.status === 409, dupSub.status);
+  const stuPend = await call(TC, 'POST', '/v1/premium/checkout', { plan: 'STUDENT', cycle: 'MONTHLY' }, true);
+  check('checkout Pelajar saat verifikasi menunggu → 422', stuPend.status === 422 && stuPend.data?.code === 'STUDENT_VERIFICATION_REQUIRED', stuPend.status);
+  const opsQ = await call(OPSP, 'GET', '/v1/admin/premium/student-verifications');
+  check('antrean pelajar butuh izin membership.verify (OPS 403)', opsQ.status === 403, opsQ.status);
+  const q1 = await call(SA, 'GET', '/v1/admin/premium/student-verifications?status=PENDING');
+  const row1 = q1.data?.data?.find((r: any) => r.id === sub1.data?.id);
+  check('Super Admin melihat antrean pelajar (bukti tersedia)', q1.status === 200 && row1?.has_document === true && row1.institution === 'Universitas E2E', row1);
+  const doc = await fetch(`${BASE}/v1/admin/premium/student-verifications/${sub1.data?.id}/document`, { headers: { authorization: `Bearer ${SA}` } });
+  check('bukti dibuka admin berizin: PNG, tidak di-cache', doc.status === 200 && !!doc.headers.get('content-type')?.startsWith('image/png') && /no-store/.test(doc.headers.get('cache-control') ?? ''), [doc.status, doc.headers.get('content-type')]);
+  const docFan = await fetch(`${BASE}/v1/admin/premium/student-verifications/${sub1.data?.id}/document`, { headers: { authorization: `Bearer ${TC}` } });
+  check('bukti tidak bisa dibuka pengguna biasa (403)', docFan.status === 403, docFan.status);
+  const rejNo = await call(SA, 'POST', `/v1/admin/premium/student-verifications/${sub1.data?.id}/decision`, { approve: false });
+  check('penolakan wajib beralasan (400)', rejNo.status === 400, rejNo.status);
+  const rej = await call(SA, 'POST', `/v1/admin/premium/student-verifications/${sub1.data?.id}/decision`, { approve: false, reason: 'Foto kartu tidak terbaca' });
+  const docGone = await fetch(`${BASE}/v1/admin/premium/student-verifications/${sub1.data?.id}/document`, { headers: { authorization: `Bearer ${SA}` } });
+  const stC = await call(TC, 'GET', '/v1/premium/student');
+  check('ditolak dengan alasan → bukti dihapus (410), pengguna melihat alasan', rej.status === 200 && rej.data?.status === 'REJECTED' && docGone.status === 410 && stC.data?.status === 'REJECTED' && stC.data.rejection_reason === 'Foto kartu tidak terbaca', [rej.status, docGone.status, stC.data]);
+  const sub2 = await call(TC, 'POST', '/v1/premium/student', { institution: 'Universitas E2E', document: { content_type: 'image/png', data_base64: png } });
+  const appr = await call(SA, 'POST', `/v1/admin/premium/student-verifications/${sub2.data?.id}/decision`, { approve: true });
+  const stC2 = await call(TC, 'GET', '/v1/premium/student');
+  check('ajukan ulang → disetujui: berlaku N bulan', appr.status === 200 && appr.data?.status === 'APPROVED' && stC2.data?.verified === true && new Date(stC2.data.valid_until).getTime() > Date.now() + 300 * 86_400_000, [appr.status, stC2.data]);
+  const coC = await call(TC, 'POST', '/v1/premium/checkout', { plan: 'STUDENT', cycle: 'MONTHLY' }, true);
+  check('checkout Pelajar setelah terverifikasi → invoice harga Pelajar', coC.status === 201 && Number(coC.data?.invoice?.amount) === stu.monthly, [coC.status, coC.data?.invoice]);
+  await payInvoice(TC, coC.data?.invoice);
+  const meC = await until(() => me(TC), (m) => m?.member_type === 'STUDENT', 20000, 1000);
+  check('lunas → member Pelajar aktif', meC?.member_type === 'STUDENT' && meC.premium === true, meC?.member_type);
+
+  // ---- Duo ----
+  const Du = await login(`e2e-prem-d-${ts}@rave.test`);
+  const TD = Du.access_token;
+  const Eemail = `e2e-prem-e-${ts}@rave.test`;
+  const Eu = await login(Eemail);
+  const TE = Eu.access_token;
+  const Fu = await login(`e2e-prem-f-${ts}@rave.test`);
+  const inviteNoDuo = await call(TD, 'POST', '/v1/premium/duo/invite', { email: Eemail });
+  check('undang Duo tanpa paket Duo → 409', inviteNoDuo.status === 409 && inviteNoDuo.data?.code === 'DUO_OWNER_REQUIRED', inviteNoDuo.status);
+  const coD = await call(TD, 'POST', '/v1/premium/checkout', { plan: 'DUO', cycle: 'YEARLY' }, true);
+  check('checkout Duo tahunan → invoice harga Duo tahunan', coD.status === 201 && Number(coD.data?.invoice?.amount) === duo.yearly, [coD.status, coD.data?.invoice?.amount]);
+  await payInvoice(TD, coD.data?.invoice);
+  const meD = await until(() => me(TD), (m) => m?.member_type === 'DUO', 20000, 1000);
+  check('lunas → pemilik Duo aktif ±1 tahun', meD?.member_type === 'DUO' && new Date(meD.member_until).getTime() > Date.now() + 360 * 86_400_000, meD?.member_until);
+  const invE = await call(TD, 'POST', '/v1/premium/duo/invite', { email: Eemail.toUpperCase() });
+  check('pemilik Duo mengundang 1 email', invE.status === 201 && invE.data?.pending_invite?.email === Eemail && invE.data.role === 'OWNER', [invE.status, invE.data]);
+  const eDuo = await until(() => call(TE, 'GET', '/v1/premium/duo'), (r) => r.data?.invitations?.length > 0, 5000, 500);
+  const inviteId = eDuo.data?.invitations?.[0]?.id;
+  const fAcc = await call(Fu.access_token, 'POST', `/v1/premium/duo/invites/${inviteId}/accept`, {});
+  check('undangan hanya bisa diterima pemilik email (403)', fAcc.status === 403, fAcc.status);
+  const aAcc = await call(TA, 'POST', `/v1/premium/duo/invites/${inviteId}/accept`, {});
+  check('undangan untuk email lain ditolak walau akun Premium (403)', aAcc.status === 403, aAcc.status);
+  const eAcc = await call(TE, 'POST', `/v1/premium/duo/invites/${inviteId}/accept`, {});
+  const meE = await me(TE);
+  check('penerima menerima → member Duo mengikuti masa pemilik', eAcc.status === 200 && eAcc.data?.role === 'MEMBER' && meE?.member_type === 'DUO' && meE.member_source === 'DUO' && meE.member_until === meD.member_until, [eAcc.status, eAcc.data, meE?.member_until, meD?.member_until]);
+  const dDuo = await call(TD, 'GET', '/v1/premium/duo');
+  check('pemilik melihat anggota Duo (email disamarkan), tidak bisa mengundang lagi', dDuo.data?.member?.user_id === Eu.user.id && dDuo.data.can_invite === false && /\*/.test(dDuo.data.member.email ?? ''), dDuo.data);
+  const eCo = await call(TE, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'MONTHLY' }, true);
+  check('anggota Duo tidak bisa checkout sendiri sebelum keluar (409 DUO_MEMBER)', eCo.status === 409 && eCo.data?.code === 'DUO_MEMBER', [eCo.status, eCo.data]);
+  const rev = await call(TD, 'DELETE', '/v1/premium/duo/member');
+  const meE2 = await me(TE);
+  check('pemilik mencabut anggota → anggota kembali FREE', rev.status === 200 && rev.data?.member === null && meE2?.member_type === 'FREE' && meE2.premium === false, [rev.status, meE2?.member_type]);
+  const inv2 = await call(TD, 'POST', '/v1/premium/duo/invite', { email: Eemail });
+  const inviteId2 = inv2.data?.pending_invite?.id;
+  const eAcc2 = await call(TE, 'POST', `/v1/premium/duo/invites/${inviteId2}/accept`, {});
+  const leave = await call(TE, 'POST', '/v1/premium/duo/leave', {});
+  const meE3 = await me(TE);
+  check('anggota menerima lagi lalu keluar sendiri → FREE', eAcc2.status === 200 && leave.status === 200 && leave.data?.role === null && meE3?.member_type === 'FREE', [eAcc2.status, leave.status, meE3?.member_type]);
+  const nD = await until(() => call(TD, 'GET', '/v1/notifications'), (r) => r.data?.data?.some((n: any) => n.title === 'Anggota keluar dari Duo'), 15000, 1000);
+  check('pemilik Duo menerima notifikasi anggota keluar', nD.data?.data?.some((n: any) => n.title === 'Anggota keluar dari Duo'));
+
+  // ---- Back Office & laporan ----
+  const admList = await call(OPSP, 'GET', '/v1/admin/premium/subscriptions?status=ACTIVE');
+  check('Back Office: daftar langganan + ringkasan MRR (finance.view)', admList.status === 200 && admList.data?.summary?.active >= 3 && admList.data.summary.mrr > 0 && admList.data.data.some((r: any) => r.user_id === A.user.id && r.email === A.user.email), [admList.status, admList.data?.summary]);
+  const admDuo = await call(OPSP, 'GET', '/v1/admin/premium/subscriptions?plan=DUO');
+  check('filter paket Duo', admDuo.data?.data?.length >= 1 && admDuo.data.data.every((r: any) => r.plan === 'DUO'), admDuo.data?.data?.map((r: any) => r.plan));
+  const admUser = await call(OPSP, 'GET', `/v1/admin/premium/users/${Du.user.id}`);
+  check('detail langganan pengguna (status, riwayat, Duo)', admUser.status === 200 && admUser.data?.subscription?.plan === 'DUO' && admUser.data.orders?.length === 1 && admUser.data.membership?.member_type === 'DUO', admUser.data?.subscription);
+  const fanAdm = await call(TA, 'GET', '/v1/admin/premium/subscriptions');
+  check('daftar langganan tertutup untuk pengguna biasa (403)', fanAdm.status === 403, fanAdm.status);
+  const rep = await call(SA, 'GET', '/v1/admin/reports/premium');
+  check('laporan Premium Super Admin: MRR, pelanggan per paket, masa coba, konversi', rep.status === 200 && rep.data?.kpis?.length >= 8 && rep.data.kpis[0].value > 0 && Array.isArray(rep.data.series?.points), [rep.status, rep.data?.kpis?.slice(0, 3)]);
+  const repOps = await call(OPSP, 'GET', '/v1/admin/reports/premium');
+  check('laporan Premium khusus Super Admin (OPS 403)', repOps.status === 403, repOps.status);
+  const wib = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 7);
+  const revP = await call(OPSP, 'GET', `/v1/admin/premium/revenue?period=${wib}`);
+  check('pendapatan Premium periode berjalan (kas DPP dari ledger)', revP.status === 200 && revP.data?.cash_dpp >= ind.quotes.MONTHLY.dpp + stu.quotes.MONTHLY.dpp + duo.quotes.YEARLY.dpp, revP.data);
+
+  // Pemberian manual Super Admin mengambil alih langganan berbayar (tidak ada tagihan/perpanjangan ganda).
+  const grantUntil = new Date(Date.now() + 90 * 86_400_000).toISOString();
+  const grant = await call(SA, 'PATCH', `/v1/admin/iam/users/${A.user.id}`, { member_type: 'INDIVIDUAL', member_until: grantUntil, reason: 'kompensasi uji e2e' });
+  const stGrant = await until(() => call(TA, 'GET', '/v1/premium/me'), (r) => r.data?.subscription?.status === 'CANCELLED', 15000, 1000);
+  check('pemberian manual Super Admin tetap jalan & menghentikan perpanjangan berbayar', grant.status === 200 && grant.data?.member_source === 'ADMIN' && stGrant.data?.subscription?.auto_renew === false && stGrant.data.membership?.member_until === grantUntil, [grant.status, stGrant.data?.subscription]);
+
+  // Pemeliharaan: checkout ditolak di gateway, paket tetap terbaca.
+  await setP({ 'maintenance.enabled': true }, 'uji pemeliharaan Premium');
+  const mCo = await until(() => call(TC, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'YEARLY' }, true), (r) => r.status === 503, 12000);
+  const mPlans = await call(null, 'GET', '/v1/premium/plans');
+  await call(SA, 'POST', '/v1/admin/platform/settings/reset', { keys: ['maintenance.enabled'], reason: 'selesai uji pemeliharaan Premium' });
+  check('pemeliharaan: checkout Premium 503, paket tetap terbaca', mCo.status === 503 && mPlans.status === 200, [mCo.status, mPlans.status]);
+  const reconEnd = await call(SA, 'GET', '/v1/admin/finance/reconciliation');
+  check('ledger seimbang setelah seluruh skenario Premium', reconEnd.data?.balanced === true, reconEnd.data && { d: reconEnd.data.total_debit, c: reconEnd.data.total_credit });
+  await call(SA, 'POST', '/v1/admin/platform/settings/reset', { keys: ['subscription.enabled'], reason: 'selesai uji e2e Premium' });
+}
+
 console.log(`\n${failed ? '\x1b[31m' : '\x1b[32m'}${passed} lulus, ${failed} gagal\x1b[0m\n`);
 process.exit(failed ? 1 : 0);

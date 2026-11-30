@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, ArrowLeft, ArrowRight, BadgeCheck, Search, Briefcase, Coins, Crown, Mic2, Podcast, Ticket, Headphones, Images, ListMusic, Shapes, PlugZap, Radio, DatabaseBackup, Disc3, FileClock, Gauge, Gavel, HardDrive, IdCard, KeyRound, LayoutDashboard, Megaphone, Scale, ShieldCheck, PanelsTopLeft, SlidersHorizontal, Users, Workflow, Newspaper } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, BadgeCheck, Search, Briefcase, Coins, Crown, Gem, GraduationCap, Mic2, Podcast, Ticket, Headphones, Images, ListMusic, Shapes, PlugZap, Radio, DatabaseBackup, Disc3, FileClock, Gauge, Gavel, HardDrive, IdCard, KeyRound, LayoutDashboard, Megaphone, Scale, ShieldCheck, PanelsTopLeft, SlidersHorizontal, Users, Workflow, Newspaper } from 'lucide-react';
 import { ADMIN_PERMISSIONS, ADMIN_ROLE_LABEL, type AdminPermission, type AdminRole } from '@rave/domain/settings';
 import { can, isSuperAdmin, useAuth } from '@/stores/auth';
 import { B2BLayout, type B2BNavItem } from '@/layouts/B2BLayout';
@@ -15,6 +15,9 @@ import { Empty, QueryState, Table } from '@/components/b2b/common';
 import { ChoiceCards, CopyText, DetailHeader, DetailNotice, DetailSection, Initial, KV, MiniStat, ModalActions, ReasonDialog, StatStrip } from '@/components/b2b/AdminDetail';
 import { ReleaseStatusBadge } from '../studio/Releases';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
+
+// Tab Premium dimuat terpisah (hanya bila dibuka).
+const PremiumUserPanel = lazy(() => import('./AdminPremium').then((m) => ({ default: m.PremiumUserPanel })));
 
 type AdminNavItem = B2BNavItem & { perms?: AdminPermission[]; superOnly?: boolean };
 
@@ -36,6 +39,7 @@ export function AdminLayout() {
   const n = useDict('admin').nav;
   const cmsTitle = useDict('cms').title;
   const svc = useDict('admin').services;
+  const premiumNav = useDict('premium').admin;
   // Menu mengikuti izin peran ("Peran & Akses"); halaman & API menegakkan hal yang sama.
   // Seksi sidebar = area izin di "Peran & Akses" (ADMIN_PERMISSIONS[*].area): menu & seksi mengikuti izin peran,
   // seksi tanpa item yang boleh dibuka otomatis tersembunyi. Platform & pengaturan layanan khusus Super Admin.
@@ -58,10 +62,12 @@ export function AdminLayout() {
     // Seksi Keuangan
     { to: '/admin/finance', label: n.finance, icon: Scale, perms: ['finance.view', 'finance.refund', 'finance.payout'], section: area('finance.view') },
     { to: '/admin/pro', label: n.pro, icon: Crown, perms: ['finance.view', 'billing.manage'] },
+    { to: '/admin/premium', label: premiumNav.subs.title, icon: Gem, perms: ['finance.view', 'billing.manage'], end: true },
     { to: '/admin/royalty', label: n.royalty, icon: Coins, perms: ['royalty.manage', 'finance.view'] },
     // Seksi Pengguna
     { to: '/admin/users', label: n.users, icon: Users, perms: ['users.view'], section: area('users.view') },
     { to: '/admin/verifications', label: n.verifications, icon: BadgeCheck, perms: ['users.verify'] },
+    { to: '/admin/premium/students', label: premiumNav.students.title, icon: GraduationCap, perms: ['membership.verify'] },
     { to: '/admin/audit', label: n.audit, icon: FileClock, perms: ['audit.view'] },
     // Platform — tata kelola (khusus Super Admin, tidak dapat didelegasikan).
     { to: '/admin/platform', label: n.platformDashboard, icon: Gauge, end: true, section: n.platformSection, superOnly: true },
@@ -1178,7 +1184,7 @@ function auditSummary(data: unknown): string | null {
 
 type PendingAction = 'suspend' | 'unsuspend' | 'revoke' | null;
 
-const USER_TABS = ['overview', 'security', 'privacy', 'activity', 'danger'] as const;
+const USER_TABS = ['overview', 'premium', 'security', 'privacy', 'activity', 'danger'] as const;
 type UserTab = (typeof USER_TABS)[number];
 
 /** Tab halaman detail (gaya sama dengan tab Iklan). */
@@ -1233,7 +1239,8 @@ export function AdminUserDetail() {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<PendingAction>(null);
   const [editing, setEditing] = useState<Me | null>(null);
-  const tabs = USER_TABS.filter((x) => x !== 'danger' || sup);
+  const premiumTab = can(me, 'finance.view', 'billing.manage', 'membership.verify');
+  const tabs = USER_TABS.filter((x) => (x !== 'danger' || sup) && (x !== 'premium' || premiumTab));
   const tab: UserTab = tabs.includes(params.get('tab') as UserTab) ? (params.get('tab') as UserTab) : 'overview';
   const setTab = (v: UserTab) =>
     setParams(
@@ -1426,6 +1433,12 @@ export function AdminUserDetail() {
                     )}
                   </DetailSection>
                 </div>
+              )}
+
+              {tab === 'premium' && premiumTab && (
+                <Suspense fallback={<div className="h-40 animate-pulse border-2 border-b2b-line bg-b2b-card" aria-busy />}>
+                  <PremiumUserPanel userId={u.id} />
+                </Suspense>
               )}
 
               {tab === 'security' && (

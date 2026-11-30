@@ -271,6 +271,8 @@ export async function buildMe(q: Q, userId: string) {
     /** Jenis member (diatur Super Admin): FREE | INDIVIDUAL | STUDENT | DUO; `member_until` null = tanpa batas. */
     member_type: (u.member_type as MemberType | undefined) ?? (u.premium ? 'INDIVIDUAL' : 'FREE'),
     member_until: (u.member_until as string | null) ?? null,
+    /** Sumber masa member: ADMIN (pemberian tim RAVE) | SUBSCRIPTION (langganan berbayar) | TRIAL (masa coba) | DUO (anggota Duo); null = data lama. */
+    member_source: (u.member_source as string | null) ?? null,
     admin_role: (u.admin_role as string | null) ?? null,
     /** Izin back office efektif (matriks "Peran & Akses", dibaca terkini) — untuk menu & halaman di web. */
     admin_permissions: adminPermissions(u.admin_role ?? (u.is_admin ? 'OPS' : null), (k) => settings.get(k)),

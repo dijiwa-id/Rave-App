@@ -3,6 +3,7 @@ import { LedgerAccounts, allocate, pct, ticketRefundAmount, withholdingTax, type
 import { badRequest, config, conflict, notFound, publish, settings, unauthorized, uuidv7, type Client } from '@rave/service-kit';
 import { C, D, creditBalance, payableAccount, post } from './ledger.js';
 import { PRO_PRODUCT, applyPaidProOrder, proPaymentDecision, proRevenueLines } from './pro.js';
+import { PREMIUM_PRODUCT, applyPaidPremiumOrder, premiumPaymentDecision, premiumRevenueLines } from './premium.js';
 
 export const ESCROW_BANK = LedgerAccounts.escrowBank('mitra-sandbox');
 
@@ -126,6 +127,14 @@ export async function processPgEvent(c: Client, provider: string, ev: PgEvent) {
       return { duplicate: false };
     }
   }
+  // RAVE Premium: aturan yang sama — pesanan dibatalkan/diganti/lunas tidak mengubah masa member; dana dikembalikan penuh.
+  if (inv.purpose === 'SUBSCRIPTION' && inv.metadata?.product === PREMIUM_PRODUCT) {
+    const decision = await premiumPaymentDecision(c, inv);
+    if (!decision.apply) {
+      await refundUnappliedPayment(c, inv, ev, decision.reason);
+      return { duplicate: false };
+    }
+  }
 
   const lines = [D(ESCROW_BANK, inv.amount)];
   let holdRef = inv.reference_id;
@@ -140,6 +149,9 @@ export async function processPgEvent(c: Client, provider: string, ev: PgEvent) {
   } else if (inv.purpose === 'SUBSCRIPTION' && inv.metadata?.product === PRO_PRODUCT) {
     // RAVE Pro: pendapatan langganan (DPP) dan PPN keluaran dipisah.
     for (const l of proRevenueLines(inv)) lines.push(C(l.account, l.amount));
+  } else if (inv.purpose === 'SUBSCRIPTION' && inv.metadata?.product === PREMIUM_PRODUCT) {
+    // RAVE Premium: harga termasuk PPN → pendapatan langganan (DPP) + utang PPN keluaran (dibekukan saat tagihan terbit).
+    for (const l of premiumRevenueLines(inv)) lines.push(C(l.account, l.amount));
   } else {
     lines.push(C(`revenue:${inv.purpose.toLowerCase()}`, inv.amount));
   }
@@ -156,6 +168,8 @@ export async function processPgEvent(c: Client, provider: string, ev: PgEvent) {
     );
   } else if (inv.purpose === 'SUBSCRIPTION' && inv.metadata?.product === PRO_PRODUCT) {
     await applyPaidProOrder(c, inv);
+  } else if (inv.purpose === 'SUBSCRIPTION' && inv.metadata?.product === PREMIUM_PRODUCT) {
+    await applyPaidPremiumOrder(c, inv);
   } else if (inv.escrow_amount > 0) {
     await c.query(
       `UPDATE escrow_holds SET held = held + $2, status = CASE WHEN held + $2 >= fee THEN 'PAID_IN_FULL' ELSE 'DP_RECEIVED' END, updated_at=now() WHERE reference_id=$1`,

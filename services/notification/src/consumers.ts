@@ -198,6 +198,71 @@ export function consumers(ctx: ServiceContext): Consumers {
         link: await proLink(tx, p.orgId),
       });
     },
+    // ---- RAVE Premium (langganan konsumen) ----
+    // Masa member berubah karena langganan/masa coba/tenggang/Duo (bukan ADMIN/EXPIRED: perilaku lama tanpa notifikasi).
+    'iam.user.member_changed': async (e, tx) => {
+      const p = e.payload;
+      const name = PREMIUM_NAME[p.memberType] ?? 'Premium';
+      const until = p.memberUntil ? tanggal(p.memberUntil) : '-';
+      const msg: Partial<Record<NonNullable<typeof p.reason>, { title: string; body: string; category: 'payment' | 'system' }>> = {
+        SUBSCRIPTION: { title: `RAVE Premium ${name} aktif`, body: `Pembayaran diterima. Premium berlaku hingga ${until}. Tagihan perpanjangan dikirim menjelang akhir periode — tidak ada debit otomatis.`, category: 'payment' },
+        TRIAL: { title: 'Masa coba Premium dimulai', body: `Nikmati Premium gratis hingga ${until}. Setelah itu akun kembali Gratis kecuali Anda berlangganan.`, category: 'system' },
+        GRACE: { title: 'Perpanjangan Premium belum dibayar', body: `Akses Premium tetap aktif hingga ${until} (masa tenggang). Bayar tagihan perpanjangan agar tidak terputus.`, category: 'payment' },
+        ENDED: { title: 'RAVE Premium berakhir', body: 'Akun Anda kembali ke paket Gratis. Berlangganan lagi kapan saja dari halaman Premium.', category: 'system' },
+        DUO_JOINED: { title: 'Anda bergabung di RAVE Premium Duo', body: `Premium aktif hingga ${until} mengikuti paket pemilik Duo.`, category: 'system' },
+        DUO_ENDED: { title: 'Keanggotaan Duo berakhir', body: 'Akun Anda kembali ke paket Gratis. Berlangganan sendiri kapan saja dari halaman Premium.', category: 'system' },
+      };
+      const m = p.reason ? msg[p.reason] : undefined;
+      if (m) await notifyUsers(tx, [p.userId], e.id, { category: m.category, title: m.title, body: m.body, link: '/premium' });
+    },
+    'finance.premium.renewal_due': async (e, tx) => {
+      const p = e.payload;
+      await notifyUsers(tx, [p.userId], e.id, {
+        category: 'payment',
+        title: `Tagihan perpanjangan RAVE Premium ${PREMIUM_NAME[p.plan]}`,
+        body: `${rupiah(p.amount)} (termasuk PPN, ${p.cycle === 'YEARLY' ? 'tahunan' : 'bulanan'}) — periode berjalan berakhir ${tanggal(p.periodEnd)}. Bayar sebelum ${tanggal(p.dueAt)} agar Premium tidak terputus.`,
+        link: '/premium',
+      });
+    },
+    'finance.premium.renewal_held': async (e, tx) => {
+      const p = e.payload;
+      await notifyUsers(tx, [p.userId], e.id, {
+        category: 'payment',
+        title: 'Verifikasi ulang status pelajar',
+        body: `Paket Pelajar berakhir ${tanggal(p.periodEnd)}. Tagihan perpanjangan diterbitkan setelah verifikasi pelajar Anda disetujui kembali — atau pilih paket Individu.`,
+        link: '/premium',
+      });
+    },
+    'iam.premium.duo_invited': async (e, tx) => {
+      const p = e.payload;
+      if (!p.inviteeUserId) return; // email belum terdaftar: undangan dikirim iam lewat email
+      await notifyUsers(tx, [p.inviteeUserId], e.id, {
+        category: 'system',
+        title: `${p.ownerName} mengundang Anda ke Premium Duo`,
+        body: `Terima undangan sebelum ${tanggal(p.expiresAt)} untuk menikmati Premium tanpa biaya.`,
+        link: `/premium?duo=${p.inviteId}`,
+      });
+    },
+    'iam.premium.duo_changed': async (e, tx) => {
+      const p = e.payload;
+      const who = p.memberName ?? 'Anggota';
+      const msg: Partial<Record<typeof p.status, { title: string; body: string }>> = {
+        ACCEPTED: { title: 'Undangan Duo diterima', body: `${who} kini berbagi Premium Duo Anda.` },
+        DECLINED: { title: 'Undangan Duo ditolak', body: 'Anda dapat mengundang akun lain dari halaman Premium.' },
+        LEFT: { title: 'Anggota keluar dari Duo', body: `${who} keluar dari Duo Anda. Anda dapat mengundang akun lain.` },
+      };
+      const m = msg[p.status];
+      if (m) await notifyUsers(tx, [p.ownerId], e.id, { category: 'system', title: m.title, body: m.body, link: '/premium' });
+    },
+    'iam.premium.student_decided': async (e, tx) => {
+      const p = e.payload;
+      await notifyUsers(tx, [p.userId], e.id, {
+        category: 'system',
+        title: p.outcome === 'APPROVED' ? 'Status pelajar terverifikasi' : 'Verifikasi pelajar ditolak',
+        body: p.outcome === 'APPROVED' ? `Paket Pelajar tersedia untuk Anda hingga ${p.validUntil ? tanggal(p.validUntil) : '-'}.` : `Alasan: ${p.reason ?? '-'}. Anda dapat mengajukan ulang dengan bukti yang jelas.`,
+        link: '/premium',
+      });
+    },
     'finance.payout.completed': async (e, tx) => {
       const p = e.payload;
       const members = await orgRecipients(tx, p.partyId);
@@ -387,6 +452,7 @@ export function consumers(ctx: ServiceContext): Consumers {
 }
 
 const PLAN_NAME: Record<string, string> = { STARTER: 'Starter', PRO: 'Pro', LABEL: 'Label' };
+const PREMIUM_NAME: Record<string, string> = { INDIVIDUAL: 'Individu', STUDENT: 'Pelajar', DUO: 'Duo', FREE: 'Gratis' };
 const tanggal = (iso: string) => new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 /** Halaman RAVE Pro sesuai produk org: Promotor Hub untuk promotor/venue, Artist Studio untuk artis/manajemen/label. */
 async function proLink(tx: Client, orgId: string): Promise<string> {
