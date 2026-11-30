@@ -470,6 +470,14 @@ const pl = await call(F, 'POST', '/v1/library/playlists', { title: 'E2E Playlist
 await call(F, 'POST', `/v1/library/playlists/${pl.data.id}/items`, { track_id: track.id });
 const plGet = await call(F, 'GET', `/v1/library/playlists/${pl.data.id}`);
 check('playlist dibuat & berisi lagu', plGet.data?.items?.length === 1);
+{
+  // Bug-hunt #5: library memvalidasi katalog (ID acak/lagu tidak tayang ditolak).
+  const ghost = '00000000-0000-7000-8000-00000000dead';
+  const ghostItem = await call(F, 'POST', `/v1/library/playlists/${pl.data.id}/items`, { track_id: ghost });
+  const ghostLike = await call(F, 'PUT', `/v1/library/likes/${ghost}`);
+  const ghostFollow = await call(F, 'PUT', `/v1/library/follows/${ghost}`);
+  check('library: item/like/follow untuk ID yang tidak ada di katalog ditolak', ghostItem.status === 422 && ghostLike.status === 404 && ghostFollow.status === 404, [ghostItem.status, ghostLike.status, ghostFollow.status]);
+}
 await call(F, 'DELETE', `/v1/library/playlists/${pl.data.id}`);
 const hist = await until(
   () => call(F, 'GET', '/v1/library/history'),

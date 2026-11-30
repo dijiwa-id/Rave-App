@@ -138,16 +138,16 @@ Split = { id, type: "MASTER"|"PUBLISHING", party_name, email, pct, approved_at }
 | `GET /v1/library/summary` | | `{ liked_count, playlists: PlaylistSummary[], followed_artists: string[], saved_releases: string[], recent_track_ids: string[] }` |
 | `GET /v1/library/likes` | | `{ data: Track[] }` (hydrated dari catalog) |
 | `GET /v1/library/likes/contains` | `ids=a,b` | `{ ids: string[] }` |
-| `PUT /v1/library/likes/:trackId` / `DELETE` | | `{ liked: bool }` |
-| `PUT /v1/library/follows/:artistId` / `DELETE` | | `{ following: bool }` |
+| `PUT /v1/library/likes/:trackId` / `DELETE` | | `{ liked: bool }`. PUT: lagu harus tayang di katalog → selain itu 404; katalog tak terjangkau → 502/504 |
+| `PUT /v1/library/follows/:artistId` / `DELETE` | | `{ following: bool }`. PUT: artis tak ada di katalog → 404 |
 | `GET /v1/library/follows/:artistId` | | `{ following: bool }` |
-| `PUT /v1/library/releases/:releaseId` / `DELETE` | | `{ saved: bool }` |
+| `PUT /v1/library/releases/:releaseId` / `DELETE` | | `{ saved: bool }`. PUT: rilis tidak tayang → 404 |
 | `GET /v1/library/playlists` | | `{ data: PlaylistSummary[] }` (milik user) |
 | `GET /v1/library/playlists/featured` | `tag?` | `{ data: PlaylistSummary[] }` (editorial, publik) |
 | `POST /v1/library/playlists` | `{ title, description?, visibility?: "PUBLIC"\|"PRIVATE"\|"COLLAB" }` | `Playlist` |
 | `GET /v1/library/playlists/:id` | | `Playlist` (publik boleh tanpa token) |
 | `PATCH /v1/library/playlists/:id` / `DELETE` | `{ title?, description?, visibility?, cover_url?: string\|null }` | `Playlist` — `cover_url` = berkas unggahan (`/v1/catalog/media/<file>.jpg\|png`, dari `POST /v1/studio/uploads` `purpose: "playlist"`) atau URL https; `null` = kembali ke sampul otomatis (lagu pertama). `PlaylistSummary.has_custom_cover` menandai sampul kustom. |
-| `POST /v1/library/playlists/:id/items` | `{ track_id }` | `PlaylistItem` (batas 10.000) |
+| `POST /v1/library/playlists/:id/items` | `{ track_id }` | `PlaylistItem` (batas 10.000). Lagu tidak ada/tidak tayang (DRAFT, REJECTED, TAKEN_DOWN) → 422 |
 | `DELETE /v1/library/playlists/:id/items/:itemId` | | `{ ok }` |
 | `POST /v1/library/playlists/:id/items/:itemId/move` | `{ after_item_id: string\|null }` | `{ ok }` (fractional index) |
 | `GET /v1/library/history` | | `{ data: Track[] }` |
