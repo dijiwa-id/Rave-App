@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ChevronDown, Download, Info, Printer, Wallet } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
-import type { RoyaltyOverview, RoyaltyStatementDetail } from '@/lib/types';
+import type { Release, RoyaltyOverview, RoyaltyStatementDetail } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
 import { Badge, Button, Card, cx, PageHeader, Stat, toast } from '@/components/ui';
 import { downloadText, QueryState, Table, useCurrentArtist } from '@/components/b2b/common';
@@ -70,7 +70,7 @@ export default function Royalty() {
               <Stat label={t.held} value={fmt.idrShort(d.summary.held)} hint={t.heldHint} />
             </div>
 
-            {d.held_tracks.length > 0 && <HeldBanner d={d} t={t} />}
+            {d.held_tracks.length > 0 && <HeldBanner d={d} t={t} artistId={mine ? undefined : (artist?.artist_id ?? undefined)} />}
 
             <div className="grid gap-6 lg:grid-cols-3">
               <Card className="lg:col-span-2" title={t.trend}>
@@ -123,14 +123,38 @@ export default function Royalty() {
   );
 }
 
-function HeldBanner({ d, t }: { d: RoyaltyOverview; t: Dict }) {
+/**
+ * Royalti ditahan (mis. SPLIT_PENDING): tiap lagu diberi badge alasan + tautan langsung ke pengelolaan split di
+ * halaman rilisnya. Pemetaan lagu → rilis memakai daftar rilis Studio (cache yang sama dengan halaman Rilis).
+ */
+function HeldBanner({ d, t, artistId }: { d: RoyaltyOverview; t: Dict; artistId?: string }) {
+  const releases = useQuery({
+    queryKey: ['studio-releases', artistId],
+    queryFn: () => api<{ data: Release[] }>(`/v1/studio/artists/${artistId}/releases`),
+    enabled: !!artistId,
+    staleTime: 60_000,
+  });
+  const releaseOf = new Map<string, string>();
+  for (const r of releases.data?.data ?? []) for (const tr of r.tracks ?? []) releaseOf.set(tr.id, r.id);
+  const reason = (h: RoyaltyOverview['held_tracks'][number]) => (t.heldReason as Record<string, string>)[h.held_reason] ?? t.heldReasonOther;
+  // Satu baris per lagu (lagu yang sama bisa tertahan di beberapa periode) — jumlahkan nominalnya.
+  const byTrack = new Map<string, RoyaltyOverview['held_tracks'][number]>();
+  for (const h of d.held_tracks) {
+    const cur = byTrack.get(h.track_id);
+    byTrack.set(h.track_id, cur ? { ...cur, total: cur.total + h.total } : h);
+  }
+  const rows = [...byTrack.values()];
+  const allSplit = rows.every((h) => h.held_reason === 'SPLIT_PENDING');
+  const shown = rows.slice(0, 8);
   return (
-    <section className="border-2 border-amber-500/70 bg-amber-500/10 p-4 text-b2b-ink">
+    <section className="border-2 border-amber-500/70 bg-amber-500/10 p-4 text-b2b-ink" aria-labelledby="royalty-held-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex gap-3">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-500" />
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-500" aria-hidden />
           <div>
-            <p className="font-bold">{t.heldTitle(fmt.idr(d.summary.held), d.held_tracks.length)}</p>
+            <p id="royalty-held-title" className="font-bold">
+              {d.summary.held > 0 ? t.heldTitle(fmt.idr(d.summary.held), rows.length) : allSplit ? t.heldTitleCount(rows.length) : t.heldTitle(fmt.idr(0), rows.length)}
+            </p>
             <p className="mt-1 text-sm">{t.heldBody}</p>
           </div>
         </div>
@@ -140,16 +164,32 @@ function HeldBanner({ d, t }: { d: RoyaltyOverview; t: Dict }) {
           </Button>
         </Link>
       </div>
-      <ul className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
-        {d.held_tracks.slice(0, 8).map((h) => (
-          <li key={`${h.period}-${h.track_id}`} className="flex justify-between gap-3 border-t border-amber-500/40 pt-1">
-            <span className="truncate">
-              <span className="font-semibold">{h.title}</span> · {t.heldReason[h.held_reason]}
-            </span>
-            <span className="tabular-nums">{fmt.idr(h.total)}</span>
-          </li>
-        ))}
+      <ul className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        {shown.map((h) => {
+          const rel = releaseOf.get(h.track_id);
+          return (
+            <li key={h.track_id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-amber-500/40 py-1.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold" title={h.title}>
+                  {h.title}
+                </span>
+                <Badge tone="amber">{h.held_reason === 'SPLIT_PENDING' ? t.heldBadge : reason(h)}</Badge>
+              </span>
+              <span className="flex items-center gap-3">
+                <span className="tabular-nums">{fmt.idr(h.total)}</span>
+                <Link
+                  to={rel ? `/studio/releases/${rel}#track-${h.track_id}` : '/studio/releases'}
+                  aria-label={t.manageSplitFor(h.title)}
+                  className="inline-flex min-h-11 items-center text-xs font-bold underline underline-offset-4 hover:text-b2b-muted"
+                >
+                  {t.manageSplit}
+                </Link>
+              </span>
+            </li>
+          );
+        })}
       </ul>
+      {rows.length > shown.length && <p className="mt-2 text-xs text-b2b-muted">{t.heldMore(rows.length - shown.length)}</p>}
     </section>
   );
 }

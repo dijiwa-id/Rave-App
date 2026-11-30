@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import CountUp from '@/components/reactbits/CountUp';
 import { api, fmt } from '@/lib/api';
-import type { ArtistAnalytics, BookingSummary, Release, Wallet } from '@/lib/types';
+import type { ArtistAnalytics, BookingSummary, Release, RoyaltyOverview, Wallet } from '@/lib/types';
 import { Badge, Button, Card, PageHeader } from '@/components/ui';
 import { BookingStatusBadge, greeting, useCurrentArtist } from '@/components/b2b/common';
 import { Sparkline } from '@/components/b2b/charts';
@@ -22,6 +23,32 @@ function Tile({ label, value, prefix, hint, spark }: { label: string; value: num
       </p>
       {hint && <p className="mt-1 truncate text-xs text-b2b-muted">{hint}</p>}
       {spark && <Sparkline values={spark} className="mt-3" />}
+    </div>
+  );
+}
+
+/**
+ * Peringatan ringkas di Dasbor: royalti lagu ditahan karena split belum disetujui (SPLIT_PENDING) — sebelumnya
+ * hanya terlihat bila artis membuka halaman Royalti. Cache dibagi dengan halaman Royalti (key `['royalty', orgId]`).
+ */
+function HeldRoyaltyAlert({ partyId }: { partyId: string }) {
+  const b2b = useDict('b2b');
+  const t = b2b.royalty;
+  const tr = b2b.studio.release;
+  const q = useQuery({ queryKey: ['royalty', partyId], queryFn: () => api<RoyaltyOverview>('/v1/royalty/statements', { query: { party_id: partyId } }), retry: false, staleTime: 5 * 60_000 });
+  const held = q.data?.held_tracks ?? [];
+  const tracks = new Set(held.map((h) => h.track_id)).size;
+  if (!tracks) return null;
+  const allSplit = held.every((h) => h.held_reason === 'SPLIT_PENDING');
+  return (
+    <div role="status" className="mt-6 flex flex-wrap items-center justify-between gap-3 border-2 border-amber-500/70 bg-amber-500/10 px-4 py-3 text-sm text-b2b-ink">
+      <p className="flex items-start gap-2 font-bold">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />
+        {allSplit || !q.data!.summary.held ? t.heldTitleCount(tracks) : t.heldTitle(fmt.idr(q.data!.summary.held), tracks)}
+      </p>
+      <Link to="/studio/royalty" className="inline-flex min-h-11 items-center text-xs font-bold underline underline-offset-4">
+        {tr.royaltyHeldLink}
+      </Link>
     </div>
   );
 }
@@ -55,6 +82,7 @@ export default function StudioDashboard() {
         <Tile label={t.walletBalance} prefix="Rp " value={wallet.data?.balances.total} hint={t.withdrawable} />
       </div>
 
+      <HeldRoyaltyAlert partyId={artist.id} />
       <PendingSplits className="mt-6" />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
