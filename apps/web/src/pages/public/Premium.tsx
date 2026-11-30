@@ -13,6 +13,8 @@ import { usePricing } from '@/lib/pricing';
 import { useDict } from '@/lib/i18n';
 import { BTN_GHOST, BTN_GHOST_SM, BTN_PRIMARY, BTN_PRIMARY_SM, CARD_TITLE, Heading, Section } from './marketing';
 import { useScrollFx, WaveFrame } from './LandingScroll';
+import { OpenHeroCta, OpenPlans, PremiumStatusBanner, usePremiumFlow, type MarketingButtons, type PremiumFlow } from '@/components/fan/premium/PremiumOpen';
+import type { PremiumPlan } from '@/lib/premium';
 import { Vinyl } from './Vinyl';
 import { PublicFooter, PublicNav } from './PublicChrome';
 
@@ -20,14 +22,16 @@ import { PublicFooter, PublicNav } from './PublicChrome';
  * Halaman RAVE Premium. Prinsip produk (BRD + D-03): musik selalu gratis (AAC hingga 160) — Premium membuka AAC 320 &
  * Lossless/Hi-Res FLAC, bebas iklan, serta podcast & audio fiksi premium. Unduhan offline (P-7) mengikuti saklar Super Admin
  * `download.enabled`: mati → "segera hadir"; aktif → klaim di aplikasi desktop & mobile beserta batas perangkat/lagu (tanpa
- * "tanpa batas", GO-LIVE-AUDIT C1). Tidak ada janji akses tiket lebih awal. Billing langganan dibuka pada fase
- * berikutnya (REQ-PAY-03), jadi CTA mengarah ke waitlist, bukan checkout palsu.
+ * "tanpa batas", GO-LIVE-AUDIT C1). Tidak ada janji akses tiket lebih awal. Penjualan mengikuti saklar Super Admin
+ * `subscription.enabled` (REQ-PAY-03): mati → CTA waitlist; aktif → pilih paket & siklus (harga dari
+ * `GET /v1/premium/plans`), masa coba, checkout + bayar invoice (components/fan/premium).
  *
  * Interaksi scroll mengikuti landing (LandingScroll.tsx): RAVE glass, kartu 3D yang tegak saat di-scroll, kartu
  * paket yang menyebar, rak konten horizontal, dan CTA bergelombang titik. Layar kecil / "kurangi gerakan" → statis.
  */
 
 const NOTIFY = '/#waitlist';
+const BTNS: MarketingButtons = { primary: BTN_PRIMARY, ghost: BTN_GHOST, primarySm: BTN_PRIMARY_SM, ghostSm: BTN_GHOST_SM };
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 type Cell = boolean | string;
@@ -62,12 +66,15 @@ const plans = (t: Pricing, d: PublicDict['premium']['plans']) => [
 
 const PAYMENTS = ['QRIS', 'GoPay', 'OVO', 'DANA', 'Virtual Account'];
 
-const faqs = (t: Pricing, f: PublicDict['premium']['faq']): [string, string][] => [
+type OpenFaq = ReturnType<typeof useDict<'premium'>>['page']['faqOpen'];
+/** Saat penjualan dibuka, jawaban pembayaran & berhenti mengikuti alur nyata (prabayar, Pengaturan → Langganan). */
+const faqs = (t: Pricing, f: PublicDict['premium']['faq'], o: OpenFaq, cat: { checkout_hours: number; renewal_reminder_days: number; grace_days: number } | null): [string, string][] => [
   [f.q1, f.a1],
-  [f.q2, f.a2(t.trial)],
+  cat ? [o.q2, o.a2(cat.checkout_hours, cat.renewal_reminder_days, cat.grace_days)] : [f.q2, f.a2(t.trial)],
   [f.q3, f.a3],
-  [f.q4, f.a4],
-  [f.q5, f.a5(t.studentMonths)],
+  [f.q4, cat ? o.a4 : f.a4],
+  // Verifikasi pelajar = unggah bukti ditinjau tim (bukan email kampus) — berlaku di kedua mode.
+  [f.q5, o.a5(t.studentMonths)],
 ];
 
 const BENEFIT_ICONS = [Podcast, VolumeX, AudioLines];
@@ -136,10 +143,11 @@ function MemberCard() {
   );
 }
 
-function Hero() {
+function Hero({ flow, open }: { flow: PremiumFlow; open: boolean }) {
   const premium = useAuth((s) => s.user?.premium);
   const t = usePricing();
   const d = useDict('public').premium;
+  const pd = useDict('premium').page;
   const reduce = useReducedMotion();
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress: p } = useScroll({ target: ref, offset: ['start start', 'end start'] });
@@ -171,7 +179,9 @@ function Hero() {
           {d.heroLead(t.student)}
         </motion.p>
         <motion.div {...fade(0.24)}>
-          {premium ? (
+          {open ? (
+            <OpenHeroCta flow={flow} btn={BTNS} trial={t.trial} />
+          ) : premium ? (
             <div className="rave-glass mt-9 inline-flex items-center gap-2 rounded-none px-6 py-3.5 font-bold">
               <BadgeCheck className="size-5 text-rave-primary-text" /> {d.alreadyPremium}
             </div>
@@ -186,7 +196,7 @@ function Hero() {
               </a>
             </div>
           )}
-          <p className="mt-5 text-sm text-white/45">{d.heroNote(t.trial)}</p>
+          <p className="mt-5 text-sm text-white/45">{open ? pd.heroNoteOpen(t.trial) : d.heroNote(t.trial)}</p>
         </motion.div>
       </motion.div>
       <MemberCard />
@@ -316,9 +326,12 @@ function SpreadCard({ p, i, prog, children }: { p: MotionValue<number>; i: numbe
   );
 }
 
-function Plans() {
+const PLAN_INDEX: Record<PremiumPlan, number> = { INDIVIDUAL: 0, STUDENT: 1, DUO: 2 };
+
+function Plans({ flow, open }: { flow: PremiumFlow; open: boolean }) {
   const t = usePricing();
   const d = useDict('public').premium;
+  const pd = useDict('premium').page;
   const fx = useScrollFx();
   const ref = useRef<HTMLDivElement>(null);
   const { scrollYProgress: p } = useScroll({ target: ref, offset: ['start end', 'center center'] });
@@ -329,8 +342,20 @@ function Plans() {
     const rest = all.filter((x) => !x.popular);
     return [rest[0], pop, rest[1]];
   })();
+  if (open) {
+    const all = plans(t, d.plans);
+    return (
+      <Section id="paket">
+        <PremiumStatusBanner flow={flow} />
+        <Heading center kicker={d.plansKicker} title={d.plansTitle} body={pd.plansBodyOpen} />
+        <OpenPlans flow={flow} itemsFor={(p) => all[PLAN_INDEX[p]].items} btn={BTNS} trial={t.trial} />
+        <p className="mt-8 text-center text-sm text-white/45">{d.payments([...PAYMENTS, d.creditCard].join(' · '))}</p>
+      </Section>
+    );
+  }
   return (
     <Section id="paket">
+      <PremiumStatusBanner flow={flow} />
       <Heading center kicker={d.plansKicker} title={d.plansTitle} body={d.plansBody} />
       <div ref={ref} className="mt-12 grid items-stretch gap-5 md:grid-cols-3">
         {ordered.map((plan, i) =>
@@ -457,10 +482,10 @@ function Exclusive() {
 // FAQ & penutup
 // =============================================================================================
 
-function Faq() {
+function Faq({ flow, open: sales }: { flow: PremiumFlow; open: boolean }) {
   const [open, setOpen] = useState<number | null>(0);
   const d = useDict('public').premium;
-  const FAQS = faqs(usePricing(), d.faq);
+  const FAQS = faqs(usePricing(), d.faq, useDict('premium').page.faqOpen, sales ? flow.cat : null);
   return (
     <Section>
       <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
@@ -485,20 +510,21 @@ function Faq() {
   );
 }
 
-function ClosingCta() {
+function ClosingCta({ open }: { open: boolean }) {
   const d = useDict('public').premium;
+  const pd = useDict('premium').page;
   return (
     <section className="px-4 pb-24">
       <WaveFrame>
         <div className="px-6 py-16 text-center md:py-20">
           <h2 className="text-5xl leading-[0.95] md:text-7xl">{d.closingTitle}</h2>
-          <p className="mx-auto mt-4 max-w-xl text-white/75">{d.closingBody}</p>
+          <p className="mx-auto mt-4 max-w-xl text-white/75">{open ? pd.closingBodyOpen : d.closingBody}</p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link to="/app" className={BTN_PRIMARY}>
               {d.startListening}
             </Link>
-            <a href={NOTIFY} className={cx(BTN_GHOST, 'bg-rave-ink/60 backdrop-blur')}>
-              {d.remindMe}
+            <a href={open ? '#paket' : NOTIFY} className={cx(BTN_GHOST, 'bg-rave-ink/60 backdrop-blur')}>
+              {open ? d.seePlans : d.remindMe}
             </a>
           </div>
         </div>
@@ -508,16 +534,20 @@ function ClosingCta() {
 }
 
 export default function Premium() {
+  const flow = usePremiumFlow();
+  const pricing = usePricing();
+  // Sumber utama: katalog premium (enabled dari server); sebelum termuat pakai konfigurasi publik platform.
+  const open = flow.cat ? flow.cat.enabled : pricing.open;
   return (
     <div className="min-h-full overflow-x-clip bg-rave-ink text-rave-paper">
       <PublicNav />
       <main>
-        <Hero />
+        <Hero flow={flow} open={open} />
         <Compare />
-        <Plans />
+        <Plans flow={flow} open={open} />
         <Exclusive />
-        <Faq />
-        <ClosingCta />
+        <Faq flow={flow} open={open} />
+        <ClosingCta open={open} />
       </main>
       <PublicFooter />
     </div>

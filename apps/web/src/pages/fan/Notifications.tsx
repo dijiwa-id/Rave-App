@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { Bell, CalendarDays, CheckCheck, Disc3, Handshake, Info, Settings2, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
+import { premiumNotificationLink } from '@/lib/premium';
 import type { Notification, Paged } from '@/lib/types';
 import { DarkError, FanPage } from '@/components/fan';
 import { Button, cx, EmptyState, Skeleton, toast } from '@/components/ui';
@@ -109,7 +110,8 @@ export default function Notifications() {
     }
     if (!n.link) return;
     if (isExternal(n.link)) window.open(n.link, '_blank', 'noopener,noreferrer');
-    else nav(n.link);
+    // Notifikasi Premium menyimpan `/premium` → bagian Langganan di Pengaturan (lib/premium).
+    else nav(premiumNotificationLink(n.link));
   }
 
   async function readAll() {

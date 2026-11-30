@@ -375,7 +375,7 @@ const fan: Shape<typeof id> = {
     searchPlaceholder: 'Search settings',
     noResults: (q) => `No settings for "${q}"`,
     sectionsLabel: 'Settings sections',
-    sections: { account: 'Account', verify: 'Account verification', language: 'Language', audio: 'Audio quality', eq: 'Equalizer', library: 'Library', display: 'Display', notifications: 'Notifications', privacy: 'Privacy', security: 'Security', downloads: 'Devices & downloads', danger: 'Danger zone' },
+    sections: { account: 'Account', subscription: 'Subscription', verify: 'Account verification', language: 'Language', audio: 'Audio quality', eq: 'Equalizer', library: 'Library', display: 'Display', notifications: 'Notifications', privacy: 'Privacy', security: 'Security', downloads: 'Devices & downloads', danger: 'Danger zone' },
     offline: {
       keywords: 'offline downloads download devices device desktop android phone premium unduhan perangkat',
       intro: 'Download songs & episodes to listen without a connection in the RAVE desktop & mobile apps. The web does not store downloads — here you manage which devices may keep them.',
