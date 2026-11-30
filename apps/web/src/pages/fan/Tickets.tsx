@@ -36,6 +36,8 @@ function RotatingQr({ ticketId }: { ticketId: string }) {
     queryFn: () => api<{ payload: string; expires_in: number }>(`/v1/ticketing/tickets/${ticketId}/qr`),
     refetchInterval: (query) => Math.max(2000, (query.state.data?.expires_in ?? 15) * 1000),
     refetchIntervalInBackground: false,
+    // Kembali ke tab (buka kunci HP di gerbang) → QR lama mungkin sudah kedaluwarsa; ambil baru segera.
+    refetchOnWindowFocus: 'always',
     staleTime: 0,
   });
   const payload = q.data?.payload;

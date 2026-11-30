@@ -428,3 +428,18 @@ playback.qualified_user_played_idx;` lalu ulangi. Tabel kecil (< ~1 juta baris) 
 
 Migrasi lain di rilis ini (iam `016_device_guards`, catalog `021_offline_key_id`, playback `007_offline_guards`) hanya
 menambah kolom nullable, tabel baru, atau indeks di tabel kecil — aman di dalam transaksi migrasi.
+
+### 5.2 Indeks kinerja — iam `019`, catalog `023`, live `005`
+
+Tiga migrasi indeks murni (tanpa perubahan data). `iam.refresh_tokens` adalah satu-satunya yang bisa besar di produksi
+(±1 baris/15 mnt per pengguna aktif, retensi 30+7 hari). Bila tabel itu > ~1 juta baris, buat indeksnya **sebelum**
+deploy agar start iam tidak menahan rotasi token:
+
+```sql
+-- psql ke DB produksi (di luar BEGIN/COMMIT)
+CREATE INDEX CONCURRENTLY IF NOT EXISTS refresh_tokens_user_idx ON iam.refresh_tokens (user_id, created_at DESC);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS refresh_tokens_expires_idx ON iam.refresh_tokens (expires_at);
+```
+
+`catalog.releases` (`releases_live_date_idx`, parsial status LIVE) dan `live.streams` (`streams_not_ended_idx`, parsial
+status ≠ ENDED) kecil — aman lewat migrasi.

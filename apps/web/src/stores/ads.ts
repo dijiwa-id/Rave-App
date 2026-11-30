@@ -38,6 +38,9 @@ interface AdsState {
 // ---- Status internal pemutaran iklan (di luar store agar tidak memicu render) ----
 let adAudio: HTMLAudioElement | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+/** Pengawas iklan audio: stream macet tanpa `error`/`ended` tidak boleh mengunci player selamanya. */
+let watchdog: ReturnType<typeof setInterval> | null = null;
+const AD_STALL_TICKS = 8; // ~8 dtk tanpa kemajuan → lanjut sebagai kartu bertimer
 let lastTick = 0;
 let finishBreak: (() => void) | null = null;
 
@@ -48,6 +51,8 @@ function sendEvent(id: string, event: AdImpressionEvent) {
 function stopMedia() {
   if (timer) clearInterval(timer);
   timer = null;
+  if (watchdog) clearInterval(watchdog);
+  watchdog = null;
   if (adAudio) {
     adAudio.onended = adAudio.onerror = adAudio.ontimeupdate = null;
     adAudio.pause();
@@ -136,6 +141,8 @@ function playAd(index: number) {
     const fallback = () => {
       if (fellBack || adAudio !== el) return;
       fellBack = true;
+      if (watchdog) clearInterval(watchdog);
+      watchdog = null;
       el.onended = el.onerror = el.ontimeupdate = null;
       el.pause();
       adAudio = null;
@@ -147,6 +154,18 @@ function playAd(index: number) {
       advance();
     };
     el.onerror = fallback;
+    let lastT = -1;
+    let stuck = 0;
+    watchdog = setInterval(() => {
+      if (adAudio !== el) return;
+      if (useAds.getState().active?.paused) return;
+      if (el.currentTime === lastT) {
+        if (++stuck >= AD_STALL_TICKS) fallback();
+      } else {
+        lastT = el.currentTime;
+        stuck = 0;
+      }
+    }, 1000);
     el.play().catch(fallback);
   } else startTimer(ad);
 }

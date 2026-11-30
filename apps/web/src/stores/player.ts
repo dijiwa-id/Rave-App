@@ -133,6 +133,8 @@ if (typeof window !== 'undefined') {
 let recoveries = 0;
 /** Pratinjau anonim sudah ditangani untuk item ini (timeupdate tetap terpicu setelah pause). */
 let previewEnded = false;
+/** Listener `loadedmetadata` pemulihan posisi yang masih menunggu — dicabut bila item lain dimuat lebih dulu. */
+let pendingResume: (() => void) | null = null;
 const MAX_RECOVERIES = 2;
 
 // Pesan galat diambil dari kamus saat terjadi (bukan konstanta modul) agar mengikuti bahasa aktif.
@@ -165,6 +167,10 @@ export const usePlayer = create<PlayerState>((set, get) => {
     const prev = get();
     if (!resumeMs) recoveries = 0;
     previewEnded = false;
+    if (pendingResume) {
+      audio.removeEventListener('loadedmetadata', pendingResume);
+      pendingResume = null;
+    }
     if (!resumeMs && prev.current && prev.playing && prev.positionMs < prev.durationMs - 2000) queueEvent('skip');
     // Hentikan audio lama sekarang: bila sesi item baru gagal (Premium, 5xx, offline), lagu sebelumnya tidak terus berbunyi.
     audio.pause();
@@ -189,7 +195,14 @@ export const usePlayer = create<PlayerState>((set, get) => {
         toast.info(errText().losslessPending);
       }
       audio.src = withFx(session.stream_url);
-      if (resumeMs) audio.addEventListener('loadedmetadata', () => (audio.currentTime = resumeMs / 1000), { once: true });
+      if (resumeMs) {
+        const resume = () => {
+          pendingResume = null;
+          audio.currentTime = resumeMs / 1000;
+        };
+        pendingResume = resume;
+        audio.addEventListener('loadedmetadata', resume, { once: true });
+      }
       audio.volume = get().muted ? 0 : get().volume;
       await playSafe();
       if (get().current?.id !== item.id) return; // diganti item lain (AbortError)
@@ -239,7 +252,10 @@ export const usePlayer = create<PlayerState>((set, get) => {
     if (repeat === 'one' && current) {
       await runAdBreak(current);
       // Pengguna memilih lagu lain selama iklan → putar pilihannya.
-      if (get().queue !== queue || get().index !== index) return void load(get().queue[get().index]);
+      if (get().queue !== queue || get().index !== index) {
+        const it = get().queue[get().index]; // antrean bisa kosong (logout saat iklan)
+        return void (it && load(it));
+      }
       audio.currentTime = 0;
       void playSafe().catch(() => {});
       return;

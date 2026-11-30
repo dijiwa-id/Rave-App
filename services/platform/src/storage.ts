@@ -263,8 +263,14 @@ async function maintenance(db: Db, action: (typeof MAINT_ACTIONS)[number], schem
   switch (action) {
     case 'prune_bus': {
       const days = settings.num('storage.bus_retention_days');
-      const r = await db.query(`DELETE FROM bus.events e WHERE ${PRUNABLE} RETURNING 1`, [days]);
-      return { deleted_events: r.length, retention_days: days };
+      // Bertahap per 10k baris: satu DELETE besar bisa melewati statement_timeout 30 dtk, rollback, dan tabel terus tumbuh.
+      let deleted = 0;
+      for (let i = 0; i < 500; i++) {
+        const r = await db.query(`DELETE FROM bus.events WHERE id IN (SELECT e.id FROM bus.events e WHERE ${PRUNABLE} ORDER BY e.seq LIMIT 10000) RETURNING 1`, [days]);
+        deleted += r.length;
+        if (r.length < 10000) break;
+      }
+      return { deleted_events: deleted, retention_days: days };
     }
     case 'prune_idempotency': {
       // Ops lintas schema: idempotency key & outbox terkirim di setiap service.
@@ -273,7 +279,16 @@ async function maintenance(db: Db, action: (typeof MAINT_ACTIONS)[number], schem
       const out: Record<string, { idempotency_keys: number; outbox: number; processed_events: number }> = {};
       for (const s of await kitSchemas(db)) {
         const ik = await db.query(`DELETE FROM ${s}.idempotency_keys WHERE created_at < now() - make_interval(days => $1) RETURNING 1`, [days]);
-        const ob = await db.query(`DELETE FROM ${s}.outbox WHERE published_at IS NOT NULL AND published_at < now() - make_interval(days => $1) RETURNING 1`, [busDays]);
+        let obN = 0;
+        for (let i = 0; i < 500; i++) {
+          const b = await db.query(
+            `DELETE FROM ${s}.outbox WHERE id IN (SELECT id FROM ${s}.outbox WHERE published_at IS NOT NULL AND published_at < now() - make_interval(days => $1) LIMIT 10000) RETURNING 1`,
+            [busDays],
+          );
+          obN += b.length;
+          if (b.length < 10000) break;
+        }
+        const ob = { length: obN };
         const pe = await db.query(`DELETE FROM ${s}.processed_events WHERE processed_at < now() - make_interval(days => $1) RETURNING 1`, [busDays]);
         if (ik.length + ob.length + pe.length) out[s] = { idempotency_keys: ik.length, outbox: ob.length, processed_events: pe.length };
       }
@@ -291,8 +306,9 @@ async function maintenance(db: Db, action: (typeof MAINT_ACTIONS)[number], schem
           for (const t of tables) await c.query(`VACUUM (ANALYZE) "${schema}"."${t.tablename}"`);
         } else await c.query(`VACUUM (ANALYZE)`);
       } finally {
-        await c.query(`RESET statement_timeout`).catch(() => {});
-        c.release();
+        // Gagal RESET → jangan kembalikan koneksi tanpa statement_timeout ke pool; buang saja.
+        const resetFailed = await c.query(`RESET statement_timeout`).then(() => false, () => true);
+        c.release(resetFailed ? new Error('RESET statement_timeout gagal') : undefined);
       }
       const after = (await db.one(`SELECT pg_database_size(current_database()) AS b`))!.b;
       return { schema: schema ?? 'semua', db_bytes_before: before, db_bytes_after: after };

@@ -135,8 +135,17 @@ export async function sessionRoutes(app: FastifyInstance, { db, name }: ServiceC
     // lama/demo) akan "tainted" & senyap tanpa CORS → khusus kasus ini diteruskan lewat server (dukung Range).
     // Media milik RAVE (`/v1/catalog/media/...`) tetap di-redirect: sudah satu origin, tanpa beban bandwidth tambahan.
     if (q.fx === '1' && /^https?:\/\//i.test(s.audio_url)) {
-      const upstream = await fetch(s.audio_url, { headers: req.headers.range ? { range: String(req.headers.range) } : {}, redirect: 'follow' }).catch(() => null);
-      if (!upstream || !upstream.body || (upstream.status !== 200 && upstream.status !== 206)) throw new HttpError(502, 'Bad Gateway', 'Media tidak dapat diambil');
+      // Batalkan unduhan upstream saat pendengar skip/seek (koneksi klien tutup); batas 10 dtk hanya untuk header.
+      const ac = new AbortController();
+      req.raw.once('close', () => ac.abort());
+      const headerTimer = setTimeout(() => ac.abort(), 10_000);
+      const upstream = await fetch(s.audio_url, { headers: req.headers.range ? { range: String(req.headers.range) } : {}, redirect: 'follow', signal: ac.signal })
+        .catch(() => null)
+        .finally(() => clearTimeout(headerTimer));
+      if (!upstream || !upstream.body || (upstream.status !== 200 && upstream.status !== 206)) {
+        await upstream?.body?.cancel().catch(() => {}); // lepaskan koneksi undici
+        throw new HttpError(502, 'Bad Gateway', 'Media tidak dapat diambil');
+      }
       reply.status(upstream.status);
       for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag']) {
         const v = upstream.headers.get(h);

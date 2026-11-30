@@ -62,6 +62,7 @@ async function refreshToken(): Promise<boolean> {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: rt }),
+        signal: timeoutSignal(15_000),
       });
       if (res.status === 400 || res.status === 401 || res.status === 403) {
         useAuth.getState().clear();
@@ -77,6 +78,19 @@ async function refreshToken(): Promise<boolean> {
     }
   }).finally(() => setTimeout(() => (refreshing = null), 0));
   return refreshing;
+}
+
+const API_TIMEOUT_MS = 30_000;
+const timeoutSignal = (ms: number) => (typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined);
+
+/** Batas waktu → ApiError 504 (bukan DOMException), agar pemanggil menampilkan galat alih-alih mengabaikannya. */
+async function fetchOrTimeout(run: () => Promise<Response>): Promise<Response> {
+  try {
+    return await run();
+  } catch (e) {
+    if ((e as { name?: string })?.name === 'TimeoutError') throw new ApiError(504, { title: 'Gateway Timeout' });
+    throw e;
+  }
 }
 
 export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
@@ -96,14 +110,16 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
       headers,
       body: opts.body === undefined ? undefined : opts.body instanceof Blob ? opts.body : JSON.stringify(opts.body),
       keepalive: opts.keepalive,
-      signal: opts.signal,
+      // Gateway menggantung tidak boleh membuat UI (mis. player "buffering") menunggu selamanya.
+      // Unggahan (Blob), respons mentah (stream/unduhan) & keepalive tidak dibatasi.
+      signal: opts.signal ?? (opts.keepalive || opts.raw || opts.body instanceof Blob ? undefined : timeoutSignal(API_TIMEOUT_MS)),
     });
   };
   // Idempotency key harus sama saat retry setelah refresh token.
   if (opts.idempotencyKey === true) opts = { ...opts, idempotencyKey: crypto.randomUUID() };
 
-  let res = await doFetch();
-  if (res.status === 401 && useAuth.getState().refreshToken && (await refreshToken())) res = await doFetch();
+  let res = await fetchOrTimeout(doFetch);
+  if (res.status === 401 && useAuth.getState().refreshToken && (await refreshToken())) res = await fetchOrTimeout(doFetch);
   if (opts.raw) return res as unknown as T;
   const text = await res.text();
   const data = text ? safeJson(text) : null;

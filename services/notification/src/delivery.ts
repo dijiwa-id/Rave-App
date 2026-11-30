@@ -24,6 +24,13 @@ export const deliveryJob: Job = {
     // Worker yang mati di tengah pengiriman meninggalkan SENDING → kembalikan ke antrean.
     await db.query(`UPDATE deliveries SET status='PENDING', claimed_at=NULL WHERE status='SENDING' AND claimed_at < now() - make_interval(mins => $1)`, [STALE_SENDING_MIN]);
 
+    // Push belum punya penyedia: tandai SKIPPED massal sebelum klaim, agar ribuan baris push (mis. notifikasi
+    // pengikut artis) tidak mengantre di depan email/WA pembayaran & booking. Hapus setelah adapter push ada.
+    await db.query(
+      `UPDATE deliveries SET status='SKIPPED', attempts=attempts+1, last_error='push belum tersedia (aplikasi mobile & registrasi perangkat)'
+        WHERE id IN (SELECT id FROM deliveries WHERE status='PENDING' AND channel='push' LIMIT 10000)`,
+    );
+
     const rows = await db.tx(async (c) => {
       const r = await c.query(
         `SELECT d.id, d.channel, d.attempts, n.user_id, n.title, n.body, n.link FROM deliveries d JOIN notifications n ON n.id = d.notification_id

@@ -167,7 +167,8 @@ function pgDriver(db: Db, log: (o: object, m: string) => void, listener: ReturnT
             );
             for (const { topic: t } of pending) {
               // Satu event per transaksi: offset & efek samping handler commit bersama (exactly-once dalam DB).
-              for (let i = 0; i < 200; i++) {
+              let n = 0;
+              for (; n < 200; n++) {
                 const handled = await db.tx(async (c) => {
                   const off = await c.query(`SELECT last_seq FROM bus.consumer_offsets WHERE group_id=$1 AND topic=$2 FOR UPDATE SKIP LOCKED`, [group, t]);
                   if (!off.rows[0]) return false;
@@ -210,6 +211,8 @@ function pgDriver(db: Db, log: (o: object, m: string) => void, listener: ReturnT
                 });
                 if (!handled) break;
               }
+              // Batas 200 per putaran tercapai → masih ada antrean; lanjutkan segera, jangan tunggu NOTIFY/poll 10 dtk.
+              if (n === 200) again = true;
             }
           } while (again && !closed);
           await retryDeadLetters();

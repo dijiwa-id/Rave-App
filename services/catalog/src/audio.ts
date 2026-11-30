@@ -203,11 +203,14 @@ export function initialTranscodeStatus(): 'pending' | 'skipped' {
 }
 
 const MAX_ATTEMPTS = 3;
-const STALE_MIN = 20;
+// Harus > waktu terburuk satu job (beberapa rendisi berurutan × batas per rendisi ≤ 30 mnt), agar replika lain
+// tidak merebut & meng-encode ulang job yang masih berjalan.
+const STALE_MIN = 120;
+const MAX_RENDITION_TIMEOUT_MS = 30 * 60_000;
 
 /**
  * Worker transcoding: klaim hingga `transcoding.max_concurrent_jobs` upload (pending, atau processing yang macet
- * > 20 menit karena instance mati), proses paralel, simpan rendisi. Gagal → dicoba ulang s.d. 3 kali.
+ * > 2 jam karena instance mati), proses paralel, simpan rendisi. Gagal → dicoba ulang s.d. 3 kali.
  */
 export const transcodeJob: Job = {
   name: 'audio-transcode',
@@ -238,7 +241,7 @@ export const transcodeJob: Job = {
         const have = j.renditions ?? {};
         const plan = plannedRenditions(j.audio_meta, enabledRenditions(), qualityPolicy(), !!j.lossless_requested_at).filter((q) => !have[q]?.url);
         // Batas waktu per rendisi: 4× durasi lagu, minimal 2 menit.
-        const timeoutMs = Math.max(120_000, (j.audio_meta.duration_ms || 0) * 4);
+        const timeoutMs = Math.min(MAX_RENDITION_TIMEOUT_MS, Math.max(120_000, (j.audio_meta.duration_ms || 0) * 4));
         const out: Renditions = {};
         try {
           if (!existsSync(src)) throw new Error('berkas master tidak ditemukan');

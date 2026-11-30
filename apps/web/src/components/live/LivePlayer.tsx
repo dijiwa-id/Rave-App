@@ -205,16 +205,21 @@ export function LivePlayer({ streamId, countViewer = true, className, endCard, p
       return null;
     }
 
+    let refreshingToken = false;
     function onHlsError(H: typeof Hls, data: ErrorData) {
       const code = data.response?.code;
       // Token kedaluwarsa/ditolak pada request non-fatal: perbarui token, hls.js memakai yang baru saat retry.
       if (!data.fatal) {
-        if (code === 401 || code === 403)
+        // Satu permintaan token sekaligus — tiap fragmen yang gagal memicu event sendiri.
+        if ((code === 401 || code === 403) && !refreshingToken) {
+          refreshingToken = true;
           void api<LivePlayback>(`/v1/live/streams/${streamId}/playback`, { method: 'POST' })
             .then((pb) => {
               if (!disposed) tokenRef.current = tokenOf(pb.hls_url);
             })
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => (refreshingToken = false));
+        }
         return;
       }
       if (data.type === H.ErrorTypes.NETWORK_ERROR) {

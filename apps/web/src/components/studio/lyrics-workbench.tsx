@@ -85,7 +85,11 @@ export function LyricsWorkbench({
     if (!playing) return;
     let id = 0;
     const loop = () => {
-      if (audio.current) setTime(audio.current.currentTime * 1000);
+      // Resolusi 50 ms: hindari render ulang seluruh editor 60×/dtk bila nilai jam tidak berubah.
+      if (audio.current) {
+        const t = Math.floor(audio.current.currentTime * 20) * 50;
+        setTime((p) => (p === t ? p : t));
+      }
       id = requestAnimationFrame(loop);
     };
     id = requestAnimationFrame(loop);

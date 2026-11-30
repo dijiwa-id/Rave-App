@@ -202,10 +202,22 @@ describe('contract-pdf: siklus hidup Chromium', () => {
     // Bila mesin punya Chromium sistem, findChromium tetap sukses — tes ini hanya berarti tanpa Chromium.
     const hasSystem = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].some(realExists);
     if (hasSystem) return;
-    let failed = 0;
-    for (let i = 0; i < 3; i++) await mod.renderPdf('<p>x</p>', footer).catch(() => failed++);
-    expect(failed).toBeGreaterThan(0);
-    expect(mod.pdfBrowserStats()).toMatchObject({ active: 0, queued: 0 });
+    // Cache Puppeteer/Playwright di ~/.cache juga ditemukan findChromium() → arahkan HOME ke folder kosong.
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const emptyHome = mkdtempSync(`${tmpdir()}/rave-nohome-`);
+    const prevHome = process.env.HOME;
+    process.env.HOME = emptyHome;
+    try {
+      let failed = 0;
+      for (let i = 0; i < 3; i++) await mod.renderPdf('<p>x</p>', footer).catch(() => failed++);
+      expect(failed).toBe(3);
+      expect(mod.pdfBrowserStats()).toMatchObject({ active: 0, queued: 0 });
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      rmSync(emptyHome, { recursive: true, force: true });
+    }
   });
 
   it('idle: timer penutupan di-unref (tidak menahan proses)', async () => {
@@ -329,5 +341,6 @@ describe('entrypoint booking: shutdown', () => {
       vi.doUnmock('./contract-pdf.js');
       vi.doUnmock('@rave/service-kit');
     }
-  });
+    // Impor dingin seluruh entrypoint service bisa >5 dtk saat suite jalan paralel (mis. di /mnt WSL).
+  }, 30_000);
 });

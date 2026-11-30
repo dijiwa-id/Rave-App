@@ -83,7 +83,12 @@ let enLoading: Promise<void> | null = null;
 /** Pastikan kamus bahasa tersedia (EN dimuat lazy). */
 export function ensureLocale(l: Locale): Promise<void> {
   if (useLocale.getState().dicts[l]) return Promise.resolve();
-  enLoading ??= import('@/locales/en').then((m) => useLocale.setState((s) => ({ dicts: { ...s.dicts, en: m.en } })));
+  enLoading ??= import('@/locales/en')
+    .then((m) => useLocale.setState((s) => ({ dicts: { ...s.dicts, en: m.en } })))
+    .catch((e: unknown) => {
+      enLoading = null; // gagal (offline/deploy) → coba lagi di panggilan berikutnya, jangan simpan penolakan selamanya
+      throw e;
+    });
   return enLoading;
 }
 
