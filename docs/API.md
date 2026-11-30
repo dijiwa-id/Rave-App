@@ -16,12 +16,12 @@
 
 | Prefix | Service | Port | Schema |
 |---|---|---|---|
-| `/v1/auth`, `/v1/me`, `/v1/orgs`, `/v1/waitlist`, `/v1/admin/iam` | iam | 4001 | `iam` |
+| `/v1/auth`, `/v1/me`, `/v1/orgs`, `/v1/waitlist`, `/v1/admin/iam`, `/v1/premium/trial`, `/v1/premium/student`, `/v1/premium/duo`, `/v1/admin/premium/student-verifications` | iam | 4001 | `iam` |
 | `/v1/catalog`, `/v1/studio`, `/v1/admin/qc` | catalog | 4002 | `catalog` |
 | `/v1/library` | library | 4003 | `library` |
 | `/v1/playback`, `/v1/events/play`, `/v1/events/offline-plays`, `/v1/analytics`, `/v1/offline` | playback | 4004 | `playback` |
 | `/v1/booking`, `/v1/admin/disputes` | booking | 4005 | `booking` |
-| `/v1/finance`, `/v1/webhooks/pg`, `/v1/admin/finance` | finance | 4006 | `finance` |
+| `/v1/finance`, `/v1/webhooks/pg`, `/v1/admin/finance`, `/v1/pro`, `/v1/premium` (selain di atas), `/v1/admin/premium`, `/v1/admin/reports/premium` | finance | 4006 | `finance` |
 | `/v1/ticketing` | ticketing | 4007 | `ticketing` |
 | `/v1/notifications` | notification | 4008 | `notify` |
 | `/v1/platform`, `/v1/admin/platform` | platform | 4009 | `platform` |
@@ -388,6 +388,143 @@ Pemilik: **finance** (`royalty_periods`, `royalty_tracks`, `royalty_lines`, `roy
 | `GET /v1/admin/reports/royalty` | Super Admin | Laporan layanan |
 
 Aturan: pihak split tanpa email → org artis; email terdaftar → akun pengguna; email belum terdaftar → **tak bertuan** (ditahan, diklaim di periode berikutnya setelah mendaftar). Split belum disetujui / registri kosong → lagu **ditahan** dan dilepas otomatis saat lengkap. Jurnal terbit: `expense:royalty:streaming` (+ pelepasan `liability:royalty:held|unclaimed`, + `liability:royalty:carry:<pihak>`) → `liability:payable:<pihak>:royalty`, `liability:royalty:reserve:<pihak>`, `liability:tax_withholding:pph`, `liability:royalty:carry:<pihak>`. Job `royalty-cycle`: draf otomatis tgl `royalty.compute_day`, terbit otomatis tgl `royalty.statement_day` bila sudah disetujui, pelepasan cadangan setelah `royalty.reserve_release_months`. Event: `finance.royalty.statement_issued`, `finance.royalty.reserve_released` (notifikasi), `finance.royalty.period_published` `{ period, closedThrough, publishedAt }` saat periode terbit (playback: batas retensi log putar mentah `play_events`).
+
+### 6c. Langganan Premium — fan B2C (Individu, Pelajar, Duo)
+
+Model **prabayar per periode** (tidak ada debit otomatis): pengguna membayar tagihan per periode lewat penyedia pembayaran aktif (Midtrans Snap / sandbox dev) memakai endpoint invoice yang sama dengan tiket & RAVE Pro.
+
+**Pemilik data.** finance = tagihan, ledger, siklus langganan (`premium_subscriptions`, `premium_orders`, `invoices`); iam = masa member efektif (`users.member_type|member_until|member_source`, satu-satunya penulis), masa coba, verifikasi pelajar, Duo. Domain murni: `packages/domain/src/premium.ts`.
+
+**Gateway.** `/v1/premium/trial`, `/v1/premium/student`, `/v1/premium/duo`, `/v1/admin/premium/student-verifications` → **iam**; `/v1/premium/*` lainnya, `/v1/admin/premium/*` lainnya, `/v1/admin/reports/premium` → **finance**. Mode pemeliharaan: semua `GET` tetap jalan; `POST/DELETE` pengguna ke `/v1/premium/*` (checkout, masa coba, Duo, pengajuan pelajar) → `503 …/maintenance`; back office (`/v1/admin/*`) & webhook pembayaran (`/v1/webhooks/pg/*`) tetap dilayani — pembayaran yang masuk saat pemeliharaan tetap diterapkan.
+
+**Pengaturan** (Super Admin → Pengaturan → Langganan; publik di `GET /v1/platform/config` kecuali ditandai):
+
+| Kunci | Default | Arti |
+|---|---|---|
+| `subscription.enabled` | `false` | Penjualan dibuka. Mati → `POST /v1/premium/checkout` & `/trial` → 409 `PREMIUM_CLOSED` (Super Admin tetap boleh, untuk uji). Langganan berjalan, perpanjangan, Duo, pengajuan pelajar tetap berfungsi |
+| `subscription.price_individual_idr` · `_student_idr` · `_duo_idr` | 49.900 · 24.900 · 64.900 | Harga **per bulan, termasuk PPN** |
+| `subscription.yearly_discount_pct` | 17 | Tahunan = 12 × bulanan − diskon, dibulatkan ke Rp100 |
+| `finance.subscription_ppn_pct` | 11 | Tarif PPN untuk memisahkan DPP & PPN (sama dengan DPP pool royalti). Dibekukan per tagihan saat terbit |
+| `subscription.trial_days` | 30 | Masa coba Individu gratis, sekali per akun & per email/nomor; 0 = tanpa masa coba |
+| `subscription.renewal_reminder_days` | 3 | Tagihan perpanjangan terbit + pengingat (in-app + email) N hari sebelum periode berakhir |
+| `subscription.grace_days` | 7 | Masa tenggang setelah periode berakhir bila tagihan perpanjangan belum dibayar |
+| `subscription.student_verify_months` | 12 | Masa berlaku verifikasi pelajar |
+| `subscription.checkout_hours` (tidak publik) | 24 | Batas bayar tagihan checkout baru |
+
+#### Tipe
+
+```ts
+PremiumPlan = "INDIVIDUAL" | "STUDENT" | "DUO";   BillingCycle = "MONTHLY" | "YEARLY"
+Quote = { plan, cycle, list_price, discount, total, dpp, ppn, ppn_pct }          // total = dpp + ppn (termasuk PPN)
+PlanCard = { plan, label, seats: 1|2, requires_student_verification, monthly, yearly, yearly_per_month, yearly_saving,
+             quotes: { MONTHLY: Quote, YEARLY: Quote } }
+Membership = { member_type: "FREE"|PremiumPlan, member_until: string|null, member_paid_until: string|null,
+               member_source: "ADMIN"|"SUBSCRIPTION"|"TRIAL"|"DUO"|null, active: boolean, unlimited: boolean }
+Trial = { days, used, available, reason: string|null, started_at, ends_at }
+Student = { status: "NONE"|"PENDING"|"APPROVED"|"EXPIRED"|"REJECTED", verified: boolean, valid_until: string|null,
+            institution: string|null, pending_id: string|null, submitted_at: string|null, rejection_reason: string|null }
+Duo = { role: "OWNER"|"MEMBER"|null, can_invite: boolean,
+        owner: { user_id, display_name, joined_at }|null,                       // bila saya anggota
+        member: { user_id, display_name, email /*disamarkan*/, joined_at }|null, // bila saya pemilik
+        pending_invite: { id, email, created_at, expires_at }|null,             // undangan saya yang menunggu
+        invitations: { id, owner_name, created_at, expires_at }[] }              // undangan untuk email saya
+Subscription = { user_id, plan, plan_label, cycle, status: "ACTIVE"|"PAST_DUE"|"EXPIRED"|"CANCELLED", entitled,
+                 current_period_end: string|null /* null sesaat setelah bayar: menunggu sinkron iam (≤ beberapa detik) */,
+                 grace_until, auto_renew, cancel_at_period_end, next_plan, next_cycle, started_at, cancelled_at, ended_at }
+Order = { id, kind: "NEW"|"RENEWAL", plan, plan_label, cycle, status: "PENDING"|"PAID"|"EXPIRED"|"VOID",
+          list_price, discount, total, dpp, ppn, ppn_pct, period_start, period_end, created_at, paid_at, note, invoice: Invoice|null }
+Invoice (lihat §6) dengan purpose "SUBSCRIPTION", provider, checkout_url
+```
+
+#### Endpoint pengguna
+
+| Method & Path | Aktor | Body / Query | Respons |
+|---|---|---|---|
+| `GET /v1/premium/plans` | publik (token opsional) | | `{ enabled, currency:"IDR", prices_include_ppn:true, ppn_pct, yearly_discount_pct, trial_days, grace_days, renewal_reminder_days, student_verify_months, checkout_hours, plans: PlanCard[], eligibility }` — `eligibility` = `null` tanpa token, atau `{ membership: Membership, trial_available, trial: Trial, student: Student, duo_role, can_checkout, checkout_block: {code, detail}\|null }` |
+| `GET /v1/premium/me` | ✓ | | `{ membership, trial, student, duo, subscription: Subscription\|null, pending_order: Order\|null, orders: Order[] (≤24) }` |
+| `GET /v1/premium/orders` | ✓ | `limit?` (1–100, 50), `before?` (ISO, kursor `created_at`) | `{ data: Order[], next_before: string\|null }` — riwayat tagihan |
+| `POST /v1/premium/checkout` | ✓ **Idempotency-Key** | `{ plan, cycle }` | **201** `{ scheduled:false, subscription, order, invoice }` pesanan baru · **200** sama bila pesanan menunggu dengan paket & siklus sama masih berlaku (dipakai ulang) · **200** `{ scheduled:true, subscription, order:null, invoice:null }` bila langganan aktif & paket/siklus berbeda (berlaku periode berikut) |
+| `POST /v1/premium/cancel` | ✓ | `{ reason? }` | "Hentikan perpanjangan": `{ subscription, pending_order, orders }`. ACTIVE → `auto_renew=false`, akses sampai `current_period_end`, tagihan perpanjangan menunggu dibatalkan, tidak ada pengingat. PAST_DUE (tenggang) → berakhir sekarang (FREE) |
+| `POST /v1/premium/resume` | ✓ | | Lanjutkan perpanjangan (hanya selama periode berjalan) |
+| `DELETE /v1/premium/scheduled-change` | ✓ | | Batalkan ganti paket terjadwal |
+| `POST /v1/premium/trial` | ✓ | | **201** `{ member_type:"INDIVIDUAL", member_until, trial: { days, started_at, ends_at } }` |
+| `GET /v1/premium/student` | ✓ | | `Student & { verify_months }` |
+| `POST /v1/premium/student` | ✓ | `{ institution (3–120), document: { content_type: "image/jpeg"\|"image/png"\|"application/pdf", data_base64 } }` (≤ 2 MB setelah decode; boleh berawalan `data:…;base64,`) | **201** `Student & { id }` |
+| `DELETE /v1/premium/student` | ✓ | | Batalkan pengajuan menunggu (bukti dihapus) → `Student` |
+| `GET /v1/premium/duo` | ✓ | | `Duo` |
+| `POST /v1/premium/duo/invite` | pemilik Duo aktif | `{ email }` | **201** `Duo`. Mengganti undangan menunggu sebelumnya; berlaku 14 hari; maks 5 undangan/24 jam (429). Email belum terdaftar → email undangan berisi tautan `/premium?duo=<id>` |
+| `DELETE /v1/premium/duo/invite` | pemilik | | Batalkan undangan menunggu → `Duo` |
+| `POST /v1/premium/duo/invites/:id/accept` | penerima (email akun = email undangan) | | `Duo` — penerima jadi member `DUO` (sumber `DUO`) dengan `member_until` = milik pemilik |
+| `POST /v1/premium/duo/invites/:id/decline` | penerima | | `Duo` |
+| `DELETE /v1/premium/duo/member` | pemilik | | Cabut anggota → anggota FREE → `Duo` |
+| `POST /v1/premium/duo/leave` | anggota | | Keluar dari Duo → FREE → `Duo` |
+
+**Alur bayar (frontend):** `POST /v1/premium/checkout` → `invoice.id` → `POST /v1/finance/invoices/:id/checkout { finish_url? }` → Midtrans `{ provider:"midtrans", redirect_url }` (arahkan ke Snap) atau sandbox `{ provider:"sandbox", simulate }` (dev: `POST /v1/finance/invoices/:id/simulate-pay` **Idempotency-Key**) → kembali → `POST /v1/finance/invoices/:id/sync` → polling `GET /v1/premium/me` sampai `membership.member_type` = paket & `subscription.current_period_end` terisi (biasanya < 3 dtk). `GET /v1/me` juga memuat `premium`, `member_type`, `member_until`, `member_source`. Token akses lama (≤ 15 mnt) masih membawa klaim `premium` lama — refresh token setelah bayar.
+
+**Galat** (RFC 9457; `code` di body bila ada):
+
+| Status | `code` | Kapan |
+|---|---|---|
+| 400 | — | Idempotency-Key tidak ada; validasi body; mengundang email sendiri; penolakan pelajar tanpa alasan |
+| 403 | — | Undangan Duo untuk email lain; bukan pemilik/izin admin |
+| 404 | — | Pengajuan/undangan/anggota tidak ada |
+| 409 | `PREMIUM_CLOSED` | `subscription.enabled` mati (checkout, masa coba) |
+| 409 | `ALREADY_PREMIUM` | Premium tanpa batas dari tim RAVE (checkout); penerima Duo masih Premium sendiri/pemberian admin (terima undangan) |
+| 409 | `DUO_MEMBER` | Anggota Duo checkout sendiri — keluar dari Duo dulu |
+| 409 | `PLAN_CURRENT` | Paket & siklus sama dengan yang aktif |
+| 409 | `TRIAL_UNAVAILABLE` | Masa coba sudah dipakai (akun/email/nomor), pernah berlangganan, sedang Premium, atau `trial_days` = 0 |
+| 409 | `DUO_OWNER_REQUIRED` | Undang Duo tanpa paket Duo aktif (anggota Duo tidak bisa mengundang) |
+| 409 | — | Langganan tidak aktif (cancel/resume); pengajuan pelajar masih menunggu; Duo penuh; undangan kedaluwarsa/tidak berlaku; akun sudah di Duo lain/pemilik Duo |
+| 422 | `STUDENT_VERIFICATION_REQUIRED` | Checkout Pelajar tanpa verifikasi pelajar yang berlaku |
+| 422 | — | Harga paket 0; bukti pelajar > 2 MB atau isi tidak sesuai jenisnya |
+| 429 | — | Undangan Duo > 5 / 24 jam |
+| 502/504 | — | iam tidak terjangkau saat checkout (cek kelayakan) — coba lagi |
+
+#### Back office
+
+| Method & Path | Akses | Body / Query | Respons |
+|---|---|---|---|
+| `GET /v1/admin/premium/subscriptions` | `finance.view` / `billing.manage` | `status?` (`ACTIVE\|PAST_DUE\|EXPIRED\|CANCELLED\|ALL`), `plan?` (`INDIVIDUAL\|STUDENT\|DUO\|ALL`), `limit?` (≤300) | `{ summary: { active, past_due, cancel_scheduled, churn_30d, mrr, revenue_30d, by_plan }, data: (Subscription & { display_name, email, paid_orders, lifetime_value, cancel_reason })[] }` |
+| `GET /v1/admin/premium/users/:userId` | idem | | `{ user_id, membership, trial, student, duo, subscription, pending_order, orders }` |
+| `GET /v1/admin/premium/revenue?period=YYYY-MM` | idem | | `{ period, from, to, cash_dpp, recognized_dpp, orders_overlapping }` — kas DPP dari ledger bulan itu (WIB) & DPP diakui prorata masa yang dibeli; bahan isian "Pendapatan Premium" royalti (perhitungan otomatis tidak berubah) |
+| `GET /v1/admin/reports/premium` | Super Admin | | `ServiceReport` — MRR, pelanggan berbayar aktif per paket, anggota Duo, masa coba aktif, konversi coba → bayar (%), tenggang, churn 30 hari, antrean pelajar; seri pendapatan DPP harian |
+| `GET /v1/admin/premium/student-verifications` | `membership.verify` | `status?` (default `PENDING`; `APPROVED\|REJECTED\|CANCELLED\|REVOKED\|ALL`) | `{ data: { id, user_id, display_name, email, status, institution, document_type, document_size, has_document, reason, valid_until, decided_by, decided_at, created_at }[] }` |
+| `GET /v1/admin/premium/student-verifications/:id/document` | `membership.verify` | | Berkas biner (`image/*` / `application/pdf`, `Cache-Control: private, no-store`); tiap pembukaan tercatat di audit log. **410** bila bukti sudah dihapus |
+| `POST /v1/admin/premium/student-verifications/:id/decision` | `membership.verify` | `{ approve: boolean, reason? }` (tolak: alasan ≥ 5) | `{ id, user_id, status, institution, reason, valid_until, decided_at }`. Admin tidak memutuskan pengajuan sendiri (403). Bukti dihapus saat diputuskan |
+| `POST /v1/admin/premium/student-verifications/users/:id/revoke` | `membership.verify` | `{ reason }` | `Student` — cabut verifikasi berlaku (paket berjalan tetap sampai akhir periode; perpanjangan Pelajar ditahan) |
+| `PATCH /v1/admin/iam/users/:id` `{ member_type, member_until, reason }` | Super Admin | | Pemberian manual tetap seperti sebelumnya; kini `member_source = ADMIN`. Bila pengguna punya langganan berbayar aktif → finance menghentikannya (`CANCELLED`, tagihan menunggu dibatalkan); pemberian manual pada pemilik Duo diikuti anggota; pada anggota Duo → keluar dari Duo |
+
+Izin baru: **`membership.verify`** (area Pengguna) — Super Admin otomatis; peran lain lewat Peran & Akses.
+
+#### Aturan
+
+- **Harga & pajak.** Harga termasuk PPN. DPP = round(total × 100 / (100 + PPN)), PPN = total − DPP (integer, selalu seimbang). DPP/PPN/tarif dibekukan di pesanan & `invoice.metadata`.
+- **Satu pesanan menunggu per pengguna** (unique index); checkout baru membatalkan yang lama (`VOID`, invoice `EXPIRED`). Tagihan yang sudah dibatalkan/diganti/lunas lalu tetap dibayar → **dana dikembalikan penuh** (refund otomatis), masa member tidak berubah. Checkout baru yang lewat batas bayar tetap diterapkan bila pengguna belum berlangganan dan tidak ada pesanan lain.
+- **Masa member** dihitung iam saat lunas: mulai = max(sekarang, akhir masa berbayar/pemberian yang masih berjalan) — sisa masa coba/periode/pemberian admin tidak hangus; dalam masa tenggang mulai sekarang (hari tenggang bukan masa gratis); Premium tanpa batas tidak diubah (checkout ditolak).
+- **Ganti paket/siklus saat aktif = berlaku di periode berikutnya** (tanpa prorata/refund): `next_plan/next_cycle`, tagihan perpanjangan memakai paket baru. Memilih paket berikutnya juga mengaktifkan lagi perpanjangan. Upgrade ke Duo berlaku setelah periode berjalan berakhir.
+- **Perpanjangan.** Job finance `premium-lifecycle` (tiap menit): `renewal_reminder_days` sebelum akhir periode → pesanan `RENEWAL` + invoice (batas bayar = akhir periode + `grace_days`) + `finance.premium.renewal_due` (notifikasi in-app + email). Belum dibayar saat periode berakhir → `PAST_DUE`, `finance.premium.grace` → iam memperpanjang akses sampai akhir tenggang. Lewat tenggang → `EXPIRED`, `finance.premium.ended` → iam menurunkan ke FREE. Tanpa perpanjangan (dihentikan) → berakhir tepat di akhir periode tanpa tenggang.
+- **Pelajar.** Checkout Pelajar wajib verifikasi berlaku. Perpanjangan Pelajar saat verifikasi tidak berlaku sampai awal periode berikut → **tagihan ditahan** (bukan dialihkan ke harga Individu) + `finance.premium.renewal_held` (notifikasi sekali per periode); setelah verifikasi ulang disetujui, tagihan terbit di putaran job berikutnya. Tanpa verifikasi ulang → tenggang → berakhir. Pengguna bisa menjadwalkan Individu kapan saja.
+- **Duo.** Pemilik (paket DUO aktif, bukan anggota) mengundang 1 email. Satu akun hanya di satu Duo. Masa anggota = masa pemilik (ikut perpanjangan & tenggang). Pemilik turun ke FREE / ganti paket / dicabut admin / hapus akun → anggota FREE. Penerima yang sedang masa coba boleh menerima (masa coba diganti); yang masih Premium sendiri ditolak.
+- **Masa coba.** Paket Individu, `trial_days` hari, sekali per akun; sidik HMAC email/nomor disimpan tanpa id akun dan tidak dihapus saat akun dihapus → tidak berulang lewat daftar ulang. Tidak tersedia bagi yang pernah membayar. Berakhir alami (job `member-expiry`).
+- **Data pribadi pelajar.** Bukti terenkripsi AES-256-GCM (kunci KYC), hanya dibuka admin `membership.verify` (teraudit), dihapus saat diputuskan/dibatalkan/akun dihapus; pengajuan tak ditinjau 30 hari dibatalkan otomatis (job iam `premium-housekeeping`).
+- **Royalti (belum diubah — usulan).** Estimasi pool Premium otomatis (`premiumRevenue`) masih memakai harga bulanan × hari aktif semua akun non-FREE dari iam `/internal/royalty/premium` (kini memuat `member_source`, informasi). Akibatnya bila masa coba/Duo/tahunan dipakai: akun masa coba dihitung seperti membayar Individu, Duo dihitung harga Duo ÷ 2 per akun (sesuai), tahunan dihitung harga bulanan (≈ 17% di atas nyata). Usulan: (1) kecualikan `member_source = TRIAL` dari estimasi; (2) gunakan `GET /v1/admin/premium/revenue` (`recognized_dpp`) sebagai default angka final "Pendapatan Premium" dengan bobot per akun dari DPP pesanan nyata. Keputusan Finance/lead — sementara Finance dapat mengisi `premium_revenue_idr` saat menghitung periode dengan `recognized_dpp`.
+- **Ledger.** Lunas: `D asset:escrow_bank:<mitra>` total · `C revenue:subscription:premium` DPP · `C liability:tax:ppn_out` PPN (idempoten per event webhook). Dikembalikan: `D asset:escrow_bank` · `C liability:refund:<pembayar>` lalu antrean refund.
+
+#### Event
+
+| Topik | Payload | Konsumen |
+|---|---|---|
+| `finance.premium.paid` | `{ orderId, invoiceId, userId, plan, cycle, kind: "NEW"\|"RENEWAL", amount }` | iam (perpanjang masa, idempoten per `orderId`) |
+| `finance.premium.renewal_due` | `{ userId, orderId, invoiceId, plan, cycle, amount, dueAt, periodEnd }` | notification ("Tagihan perpanjangan RAVE Premium …", email) |
+| `finance.premium.renewal_held` | `{ userId, plan, periodEnd, reason: "STUDENT_VERIFICATION" }` | notification ("Verifikasi ulang status pelajar") |
+| `finance.premium.grace` | `{ userId, periodEnd, graceUntil }` | iam (akses s.d. `graceUntil`, hanya untuk periode yang sama) |
+| `finance.premium.ended` | `{ userId, reason: "EXPIRED"\|"CANCELLED", periodEnd }` | iam (FREE bila sumber SUBSCRIPTION & masa berbayar habis) |
+| `iam.user.member_changed` (aditif) | `+ reason: SUBSCRIPTION\|TRIAL\|GRACE\|ENDED\|DUO_JOINED\|DUO_SYNC\|DUO_ENDED`, `source`, `paidUntil`, `periodStart?`, `orderId?` | playback (cabut lisensi offline saat tidak aktif), finance (cermin akhir periode; `ADMIN` → hentikan langganan berbayar), notification |
+| `iam.premium.duo_invited` | `{ inviteId, ownerId, ownerName, inviteeUserId\|null, expiresAt }` | notification (penerima terdaftar) |
+| `iam.premium.duo_changed` | `{ inviteId, ownerId, memberId, status: ACCEPTED\|DECLINED\|REVOKED\|LEFT\|ENDED, memberName? }` | notification (pemilik) |
+| `iam.premium.student_decided` | `{ verificationId, userId, outcome: APPROVED\|REJECTED, reason, validUntil }` | notification |
+
+**State machine** — Pesanan: `PENDING → PAID` (lunas) · `PENDING → VOID` (diganti checkout/jadwal, dihentikan, diambil alih admin, akun dihapus) · `PENDING → EXPIRED` (checkout lewat batas bayar; perpanjangan saat langganan berakhir → VOID) · `EXPIRED(NEW) → PENDING → PAID` (dibayar terlambat, belum berlangganan). Langganan: `(baru) → ACTIVE` (lunas) · `ACTIVE → PAST_DUE` (periode lewat, perpanjangan aktif, belum bayar) · `PAST_DUE → ACTIVE` (perpanjangan/checkout lunas) · `PAST_DUE → EXPIRED` (tenggang lewat) · `ACTIVE → EXPIRED` (periode lewat, perpanjangan dihentikan) · `PAST_DUE → CANCELLED` (dihentikan saat tenggang) · `ACTIVE|PAST_DUE → CANCELLED` (pemberian manual admin, akun dihapus) · `EXPIRED|CANCELLED → ACTIVE` (checkout baru lunas).
 
 ## 7. Ticketing (REQ-EVT-01, REQ-TIX-01..05)
 
