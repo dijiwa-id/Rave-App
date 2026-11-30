@@ -1,5 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
-import { brandedEmail, DeliveryError, HttpError, sendEmail, sendWhatsApp, settings, type Db } from '@rave/service-kit';
+import { brandedEmail, config, DeliveryError, HttpError, sendEmail, sendWhatsApp, settings, type Db } from '@rave/service-kit';
 import { mask, otpCode, OTP_TTL_SEC, sha256 } from './core.js';
 
 /** Isi pesan OTP per tujuan pemakaian: masuk akun, atau menautkan & memverifikasi kontak di akun yang sedang masuk. */
@@ -60,6 +60,11 @@ export async function issueOtp(
       await sendWhatsApp({ to: dest, text: c.wa(code, mins), otpCode: code });
     }
   } catch (e) {
+    // Dev: kode tetap berlaku & dikembalikan sebagai dev_code — kuota/kegagalan penyedia email tidak boleh mengunci login lokal.
+    if (config.isDev) {
+      log.warn({ dest: mask(dest), channel: provider, err: (e as Error).message }, 'OTP gagal dikirim — dev: kode tetap berlaku (dev_code)');
+      return code;
+    }
     log.error({ dest: mask(dest), channel: provider, err: (e as Error).message }, 'OTP gagal dikirim');
     await db.query(`DELETE FROM otp_codes WHERE destination = $1 AND consumed_at IS NULL AND code_hash = $2`, [dest, sha256(`${dest}:${code}`)]);
     throw new HttpError(

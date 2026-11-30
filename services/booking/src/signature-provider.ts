@@ -95,6 +95,8 @@ export class NativeOtpProvider implements SignatureProvider {
       });
       await sendEmail({ to: ctx.destination.value, subject: `${code} adalah kode tanda tangan kontrak RAVE`, ...m, tag: 'contract-otp' });
     } catch (e) {
+      // Dev: kode tetap berlaku & dikembalikan sebagai dev_code (kuota penyedia email tidak mengunci uji tanda tangan lokal).
+      if (config.isDev) return { challengeId: id, channel: ctx.destination.channel, destination_masked: maskEmail(ctx.destination.value), expires_in: ttl, dev_code: code };
       // Kode tidak pernah terkirim → hapus agar tidak dihitung batas kirim / jeda kirim ulang.
       await db.query(`DELETE FROM signature_otps WHERE id = $1`, [id]);
       const permanent = e instanceof DeliveryError && !e.retryable;
