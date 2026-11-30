@@ -36,7 +36,9 @@ const b2b: Shape<typeof id> = {
     CANCELLED_BY_ARTIST: 'Cancelled by Artist',
     FORCE_MAJEURE: 'Force Majeure',
     DISPUTED: 'In Dispute',
+    WITHDRAWN: 'Withdrawn by promoter',
   },
+  bookingStatusUnknown: 'Other status',
   category: {
     KAMPUS: 'Campus',
     PENSI: 'School Show',

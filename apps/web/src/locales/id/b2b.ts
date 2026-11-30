@@ -34,7 +34,10 @@ const b2b = {
     CANCELLED_BY_ARTIST: 'Dibatalkan Artis',
     FORCE_MAJEURE: 'Force Majeure',
     DISPUTED: 'Dalam Sengketa',
+    WITHDRAWN: 'Ditarik promotor',
   },
+  /** Status booking yang belum dikenal versi web ini (API lebih baru) — jangan tampilkan kode mentah. */
+  bookingStatusUnknown: 'Status lain',
   category: {
     KAMPUS: 'Kampus',
     PENSI: 'Pensi Sekolah',

@@ -237,7 +237,7 @@ export function BookingDetail({ id }: { id: string }) {
   const escrow = useQuery({
     queryKey: ['escrow', id],
     queryFn: () => api<EscrowStatus>(`/v1/finance/escrow/${id}`),
-    enabled: !!q.data && !['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT', 'DRAFT', 'DECLINED', 'EXPIRED'].includes(q.data.status),
+    enabled: !!q.data && !['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT', 'DRAFT', 'DECLINED', 'EXPIRED', 'WITHDRAWN'].includes(q.data.status),
     retry: false,
   });
   const { busy, run } = useAction(id);
@@ -258,7 +258,7 @@ export function BookingDetail({ id }: { id: string }) {
   const canAccept = negotiable && latest && latest.by_party !== myParty;
   const iSigned = b.signatures.some((s) => s.party === myParty);
   const turn = b.contract ? expectedSigner(b.contract.status as ContractStatus) : null;
-  const stepIdx = HAPPY.indexOf(b.status);
+  const stepIdx = (HAPPY as readonly string[]).indexOf(b.status);
   const pendingInvoices = (escrow.data?.invoices ?? []).filter((i) => i.status === 'PENDING');
 
   return (
