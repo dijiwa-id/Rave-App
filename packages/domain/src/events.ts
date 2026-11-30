@@ -16,7 +16,31 @@ export interface DomainEvents {
    * `memberType` tetap jenis terakhir, `premium: false`). Konsumen wajib menilai keaktifan dari `premium` + `memberUntil`;
    * event lama tanpa `reason` = `ADMIN`.
    */
-  'iam.user.member_changed': { userId: string; memberType: 'FREE' | 'INDIVIDUAL' | 'STUDENT' | 'DUO'; memberUntil: string | null; premium: boolean; reason?: 'ADMIN' | 'EXPIRED' };
+  'iam.user.member_changed': {
+    userId: string;
+    memberType: 'FREE' | 'INDIVIDUAL' | 'STUDENT' | 'DUO';
+    memberUntil: string | null;
+    premium: boolean;
+    /**
+     * Aditif (Langganan Premium): `SUBSCRIPTION` = pembayaran langganan diterapkan; `TRIAL` = masa coba dimulai;
+     * `GRACE` = masa tenggang (memberUntil = akhir tenggang); `ENDED` = langganan berakhir → FREE; `DUO_JOINED` /
+     * `DUO_SYNC` / `DUO_ENDED` = anggota Duo bergabung / masanya mengikuti pemilik / keluar.
+     */
+    reason?: 'ADMIN' | 'EXPIRED' | 'SUBSCRIPTION' | 'TRIAL' | 'GRACE' | 'ENDED' | 'DUO_JOINED' | 'DUO_SYNC' | 'DUO_ENDED';
+    /** Aditif: sumber masa member (users.member_source). */
+    source?: 'ADMIN' | 'SUBSCRIPTION' | 'TRIAL' | 'DUO' | null;
+    /** Aditif: akhir masa berbayar (tanpa tenggang) — dipakai finance untuk menjadwalkan perpanjangan. */
+    paidUntil?: string | null;
+    /** Aditif (reason SUBSCRIPTION): awal masa yang dibeli & pesanan finance yang diterapkan. */
+    periodStart?: string | null;
+    orderId?: string | null;
+  };
+  /** Undangan Duo dikirim pemilik paket Duo (inviteeUserId null = email belum terdaftar; email dikirim iam). */
+  'iam.premium.duo_invited': { inviteId: string; ownerId: string; ownerName: string; inviteeUserId: string | null; expiresAt: string };
+  /** Status Duo berubah (diterima / ditolak / dicabut pemilik / anggota keluar / berakhir karena paket pemilik). */
+  'iam.premium.duo_changed': { inviteId: string; ownerId: string; memberId: string | null; status: 'ACCEPTED' | 'DECLINED' | 'REVOKED' | 'LEFT' | 'ENDED'; memberName?: string | null };
+  /** Keputusan verifikasi pelajar Premium. */
+  'iam.premium.student_decided': { verificationId: string; userId: string; outcome: 'APPROVED' | 'REJECTED'; reason: string | null; validUntil: string | null };
   'iam.waitlist.joined': { email: string; segment: string; city?: string | null };
   /** Perangkat unduhan offline dicabut (pemilik/admin) → playback mencabut semua lisensi perangkat itu (P-7). */
   'iam.device.revoked': { deviceId: string; userId: string; reason: 'USER' | 'ADMIN' };
@@ -106,6 +130,20 @@ export interface DomainEvents {
   };
   /** Tagihan perpanjangan RAVE Pro diterbitkan (pengingat ke pemilik organisasi). */
   'finance.pro.renewal_due': { orgId: string; plan: 'STARTER' | 'PRO' | 'LABEL'; invoiceId: string; amount: number; dueAt: string; periodEnd: string };
+
+  /**
+   * RAVE Premium (B2C): pesanan langganan lunas → iam memperpanjang masa member dari max(sekarang, akhir masa berjalan)
+   * (idempoten per orderId) lalu menerbitkan iam.user.member_changed (reason SUBSCRIPTION, paidUntil, orderId).
+   */
+  'finance.premium.paid': { orderId: string; invoiceId: string; userId: string; plan: 'INDIVIDUAL' | 'STUDENT' | 'DUO'; cycle: 'MONTHLY' | 'YEARLY'; kind: 'NEW' | 'RENEWAL'; amount: number };
+  /** Tagihan perpanjangan Premium terbit (pengingat in-app + email `subscription.renewal_reminder_days` sebelum periode berakhir). */
+  'finance.premium.renewal_due': { userId: string; orderId: string; invoiceId: string; plan: 'INDIVIDUAL' | 'STUDENT' | 'DUO'; cycle: 'MONTHLY' | 'YEARLY'; amount: number; dueAt: string; periodEnd: string };
+  /** Tagihan perpanjangan ditahan (paket Pelajar tanpa verifikasi yang berlaku saat periode berikut dimulai). Sekali per periode. */
+  'finance.premium.renewal_held': { userId: string; plan: 'INDIVIDUAL' | 'STUDENT' | 'DUO'; periodEnd: string; reason: 'STUDENT_VERIFICATION' };
+  /** Periode berakhir tanpa pembayaran perpanjangan → masa tenggang: iam memperpanjang akses sampai graceUntil. */
+  'finance.premium.grace': { userId: string; periodEnd: string; graceUntil: string };
+  /** Langganan berakhir (lewat tenggang / dihentikan saat tenggang / akun dihapus) → iam menurunkan ke FREE bila tidak ada masa berbayar tersisa. */
+  'finance.premium.ended': { userId: string; reason: 'EXPIRED' | 'CANCELLED'; periodEnd: string | null };
 
   /** Statement royalti periode terbit (BRD §7.5): royalti masuk wallet pihak penerima. */
   'finance.royalty.statement_issued': { period: string; partyId: string; partyType: 'org' | 'user'; gross: number; payable: number; carryOut: number; held: number };

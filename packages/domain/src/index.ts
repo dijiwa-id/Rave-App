@@ -15,6 +15,7 @@ export * from './integrations.js';
 export * from './reports.js';
 export * from './share.js';
 export * from './pro.js';
+export * from './premium.js';
 export * from './royalty.js';
 export * from './offline.js';
 export * from './offline-plays.js';
