@@ -51,6 +51,7 @@ export const ROUTES: [prefix: string, upstream: Upstream][] = [
   ['/v1/admin/reports/payout', 'finance'],
   ['/v1/admin/reports/subscription', 'iam'],
   ['/v1/admin/reports/pro', 'finance'],
+  ['/v1/admin/reports/premium', 'finance'],
   ['/v1/admin/reports/downloads', 'playback'], // Unduhan offline (P-7): agregasi playback + iam + catalog
   ['/v1/library', 'library'],
   ['/v1/admin/library', 'library'],
@@ -68,6 +69,13 @@ export const ROUTES: [prefix: string, upstream: Upstream][] = [
   ['/v1/royalty', 'finance'],
   ['/v1/admin/royalty', 'finance'],
   ['/v1/admin/pro', 'finance'],
+  // Langganan Premium (B2C): tagihan & siklus di finance; masa coba, verifikasi pelajar & Duo di iam (pemilik data akun).
+  ['/v1/premium/trial', 'iam'],
+  ['/v1/premium/student', 'iam'],
+  ['/v1/premium/duo', 'iam'],
+  ['/v1/premium', 'finance'],
+  ['/v1/admin/premium/student-verifications', 'iam'],
+  ['/v1/admin/premium', 'finance'],
   ['/v1/ticketing', 'ticketing'],
   ['/v1/admin/ticketing', 'ticketing'],
   ['/v1/notifications', 'notification'],
