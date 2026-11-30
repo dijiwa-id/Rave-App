@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { audit, badRequest, config, conflict, isSuperAdmin, forbidden, notFound, publish, requirePermission, settings, unauthorized, wakeJob, z, type Client, type Job, type ServiceContext } from '@rave/service-kit';
+import { audit, badRequest, config, conflict, isSuperAdmin, forbidden, notFound, publish, requirePermission, settings, unauthorized, wakeJob, z, type Client, type Job, type ServiceContext, patchOf } from '@rave/service-kit';
 import { EPISODE_VISIBLE, isUuid, releaseFull, releasesFull } from './queries.js';
 import { open as fsOpen } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -200,7 +200,7 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
 
     s.patch('/v1/admin/catalog/categories/:id', async (req) => {
       const { id } = req.params as { id: string };
-      const b = categoryBody.partial().parse(req.body);
+      const b = patchOf(categoryBody).parse(req.body);
       if (b.image_url !== undefined) await assertCategoryImage(db, b.image_url);
       return db.tx(async (tx) => {
         const cur = (await tx.query(`SELECT * FROM categories WHERE id = $1 FOR UPDATE`, [id])).rows[0];

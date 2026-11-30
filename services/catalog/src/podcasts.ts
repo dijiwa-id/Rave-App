@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { assertOrg, audit, badRequest, conflict, forbidden, notFound, requireAuth, requirePermission, settings, signProtectedMediaUrl, unprocessable, uuidv7, z, type ServiceContext } from '@rave/service-kit';
+import { assertOrg, audit, badRequest, conflict, forbidden, notFound, requireAuth, requirePermission, settings, signProtectedMediaUrl, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
 import { EMBED_PROVIDERS, parseEmbed, publishTarget, type EmbedError } from '@rave/domain/podcast';
 import { isUuid } from './queries.js';
 import { publishOfflineRevoked } from './offline.js';
@@ -219,7 +219,7 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
 
     s.patch('/v1/studio/podcasts/:id', async (req) => {
       const sh = await loadShow(req, (req.params as { id: string }).id);
-      const b = showBody.partial().parse(req.body ?? {});
+      const b = patchOf(showBody).parse(req.body ?? {});
       if (!Object.keys(b).length) throw badRequest('Tidak ada perubahan');
       if (b.kind === 'FICTION' && sh.kind !== 'FICTION' && !settings.bool('podcast.fiction_enabled')) throw forbidden('Audio fiksi oleh kreator sedang dinonaktifkan admin');
       await db.query(
@@ -278,7 +278,7 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
       const e = await db.one(`SELECT * FROM episodes WHERE id = $1 AND show_id = $2`, [episodeId, sh.id]);
       if (!e) throw notFound('Episode');
       if (e.status === 'HIDDEN') throw conflict('Episode disembunyikan moderator dan tidak bisa diubah');
-      const b = episodeBody.omit({ publish: true }).partial().extend({ publish: z.boolean().optional(), offline_allowed: z.boolean().optional() }).parse(req.body ?? {});
+      const b = patchOf(episodeBody.omit({ publish: true })).extend({ publish: z.boolean().optional(), offline_allowed: z.boolean().optional() }).parse(req.body ?? {});
       // offline_allowed (P-7) bukan perubahan isi → tidak memicu tinjauan ulang.
       const contentChanged = Object.keys(b).some((k) => k !== 'publish' && k !== 'offline_allowed');
       const nextPremium = b.is_premium ?? e.is_premium;

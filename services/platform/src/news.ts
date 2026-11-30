@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { audit, badRequest, conflict, notFound, reqLocale, requirePermission, unprocessable, uuidv7, z, type ServiceContext } from '@rave/service-kit';
+import { audit, badRequest, conflict, notFound, reqLocale, requirePermission, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
 import { NEWS_CATEGORIES, NEWS_LIMITS, NEWS_SLUG_RE, hasEnglish, localizeNews, newsStatus, readMinutes, slugify, type NewsContent } from '@rave/domain/news';
 
 /**
@@ -251,7 +251,7 @@ export async function newsRoutes(app: FastifyInstance, { db }: ServiceContext) {
 
     a.patch('/v1/admin/platform/news/:id', async (req) => {
       const { id } = req.params as { id: string };
-      const b = body.partial().parse(req.body);
+      const b = patchOf(body).parse(req.body);
       if (!Object.keys(b).length) throw badRequest('Tidak ada perubahan');
       const r = await load(id);
       const sets: Record<string, unknown> = {};

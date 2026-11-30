@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { audit, badRequest, notFound, requirePermission, unprocessable, uuidv7, z, type ServiceContext } from '@rave/service-kit';
+import { audit, badRequest, notFound, requirePermission, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
 import { hydrateTracks } from './hydrate.js';
 
 /**
@@ -134,7 +134,7 @@ export async function editorialRoutes(app: FastifyInstance, { db, log }: Service
 
     a.patch('/v1/admin/library/playlists/:id', async (req) => {
       const { id } = req.params as { id: string };
-      const b = body.partial().parse(req.body);
+      const b = patchOf(body).parse(req.body);
       if (!Object.keys(b).length) throw badRequest('Tidak ada perubahan');
       const p = await load(id);
       await db.tx(async (tx) => {

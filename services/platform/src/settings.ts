@@ -139,7 +139,7 @@ export async function settingsRoutes(app: FastifyInstance, { db }: ServiceContex
     a.get('/v1/admin/platform/settings', async () => loadSettings(db));
 
     a.put('/v1/admin/platform/settings', { preHandler: requireSuperAdmin }, async (req) => {
-      const b = z.object({ changes: z.record(z.unknown()), reason: z.string().trim().min(5, 'Alasan minimal 5 karakter').max(500) }).parse(req.body);
+      const b = z.object({ changes: z.record(z.string(), z.unknown()), reason: z.string().trim().min(5, 'Alasan minimal 5 karakter').max(500) }).parse(req.body);
       if (!Object.keys(b.changes).length) throw badRequest('Tidak ada perubahan');
       return applyChanges(db, req, b.changes, b.reason, 'settings.update');
     });
