@@ -142,7 +142,7 @@ export const pickDispute = (d: any) => ({
 const inquirySchema = z.object({
   artist_id: z.string().uuid(),
   promotor_org_id: z.string().uuid(),
-  event_name: z.string().min(3).max(160),
+  event_name: z.string().trim().min(3).max(160),
   event_date: z.string().date(),
   start_time: z.string().regex(/^\d{2}:\d{2}$/),
   duration_min: z.number().int().min(10).max(600),
@@ -327,7 +327,8 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
     return db.tx(async (c) => {
       const b = await loadBooking(c, id, true);
       const party = requireParty(req.user, b, false) as Exclude<Party, 'admin'>;
-      await transition(c, b, 'DECLINED', party, { actorId: req.user!.sub, note: reason });
+      // Promotor menolak/menarik → WITHDRAWN; pihak artis menolak → DECLINED (bug-hunt #9).
+      await transition(c, b, party === 'promotor' ? 'WITHDRAWN' : 'DECLINED', party, { actorId: req.user!.sub, note: reason });
       return view(id, req.user, c);
     });
   });
@@ -335,7 +336,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
   // ---------- Tanda tangan (PSrE mock) ----------
   app.post('/v1/booking/bookings/:id/sign', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const { signer_name } = z.object({ signer_name: z.string().min(2).max(120) }).parse(req.body);
+    const { signer_name } = z.object({ signer_name: z.string().trim().min(2).max(120) }).parse(req.body);
     return idempotent(db, req, reply, `sign:${id}`, async (c) => {
       let b = await loadBooking(c, id, true);
       const party = requireParty(req.user, b, false) as Exclude<Party, 'admin'>;
@@ -397,7 +398,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
       if (['DRAFT', 'INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT'].includes(b.status)) {
         // Sebelum kontrak sah: cukup tolak/batalkan negosiasi (tanpa dana); kontrak yang belum ditandatangani di-VOID.
         await c.query(`UPDATE contracts SET status = CASE WHEN status='SENT' THEN 'VOID' ELSE 'CANCELLED' END WHERE booking_id=$1 AND status IN ('SENT','CONTRACT_GENERATED','AWAITING_PROMOTOR_SIGN','AWAITING_MANAGEMENT_SIGN','AWAITING_ARTIST_ACK')`, [id]);
-        await transition(c, b, 'DECLINED', party, { actorId: req.user!.sub, note: p.reason });
+        await transition(c, b, party === 'promotor' ? 'WITHDRAWN' : 'DECLINED', party, { actorId: req.user!.sub, note: p.reason });
         return view(id, req.user, c);
       }
       const days = daysUntil(b.event_date);

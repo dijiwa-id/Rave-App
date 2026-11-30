@@ -1,5 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import type { TicketRefundReason } from '@rave/domain';
-import { callService, publish, settings, type Client } from '@rave/service-kit';
+import { callService, publish, settings, uuidv7, type Client } from '@rave/service-kit';
 
 export interface Q {
   query(sql: string, params?: unknown[]): Promise<{ rows: any[]; rowCount: number | null }>;
@@ -95,6 +96,7 @@ export const refundPolicy = () => ({
  * yang disimpan di sini perkiraan dari total order (ticketing tidak memungut biaya layanan terpisah).
  */
 export async function requestRefund(tx: Client, o: any, q: { escrowPct: number; refundFee: boolean; reason: TicketRefundReason; note?: string | null }) {
+  const free = Number(o.total) === 0;
   if (o.status === 'PAID') {
     const freed = await tx.query(
       `WITH t AS (UPDATE tickets SET status = 'REFUNDED' WHERE order_id = $1 AND status <> 'REFUNDED' RETURNING ticket_type_id)
@@ -102,6 +104,15 @@ export async function requestRefund(tx: Client, o: any, q: { escrowPct: number; 
       [o.id],
     );
     for (const f of freed.rows) await tx.query(`UPDATE ticket_types SET sold = greatest(sold - $2, 0) WHERE id = $1`, [f.ticket_type_id, f.n]);
+  }
+  // Order gratis (Rp 0): tidak ada invoice/dana di finance — tiket dibatalkan & kuota kembali, refund langsung selesai Rp 0.
+  if (free) {
+    await tx.query(
+      `UPDATE orders SET status = 'REFUNDED', refund_status = 'COMPLETED', refund_reason = $2, refund_pct = $3, refund_amount = 0,
+         refund_note = $4, refund_requested_at = now(), refunded_at = now() WHERE id = $1`,
+      [o.id, q.reason, q.escrowPct, q.note ?? null],
+    );
+    return;
   }
   const estimate = q.escrowPct >= 100 ? Number(o.total) : Math.floor((Number(o.total) * Math.round(q.escrowPct * 100)) / 10000);
   await tx.query(
@@ -131,6 +142,28 @@ export async function refundCancelledOrders(tx: Client, eventId: string | null, 
   ).rows;
   for (const o of rows) await requestRefund(tx, o, { escrowPct: 100, refundFee: true, reason: 'event_cancelled' });
   return rows.length;
+}
+
+/**
+ * Terbitkan e-ticket untuk order yang kuotanya sudah dipegang (sold sudah dinaikkan pemanggil), tandai PAID, dan umumkan
+ * `ticketing.order.paid`. Dipakai pembayaran sukses (finance) dan order gratis (total Rp 0, tanpa payment gateway).
+ */
+export async function issueTickets(tx: Client, o: any, items: { ticket_type_id: string; quantity: number }[]) {
+  let n = 0;
+  for (const it of items)
+    for (let i = 0; i < it.quantity; i++, n++)
+      await tx.query(`INSERT INTO tickets (id, order_id, event_id, ticket_type_id, user_id, holder_name, secret) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [
+        uuidv7(),
+        o.id,
+        o.event_id,
+        it.ticket_type_id,
+        o.user_id,
+        o.holder_name,
+        randomBytes(20).toString('hex'),
+      ]);
+  const r = (await tx.query(`UPDATE orders SET status = 'PAID', paid_at = now() WHERE id = $1 RETURNING *`, [o.id])).rows[0];
+  await publish(tx, 'ticketing.order.paid', o.id, { orderId: o.id, eventId: o.event_id, userId: o.user_id, quantity: n, amount: Number(o.total) });
+  return r ?? o;
 }
 
 /** Lepaskan reservasi kuota sebuah order (kedaluwarsa / gagal bayar). */

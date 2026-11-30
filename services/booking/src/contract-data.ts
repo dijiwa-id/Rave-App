@@ -14,6 +14,7 @@ import {
 import { settings, type Client } from '@rave/service-kit';
 import { bookingCommission, todayWib, type BookingRow } from './common.js';
 import { managementOrgId } from './repo.js';
+import { normalizeRider } from './rider.js';
 
 export const SPK_TEMPLATE_ID = 'spk';
 export const SPK_TEMPLATE_VERSION = 'spk-v2';
@@ -181,7 +182,7 @@ export async function buildContractData(
   )).rows;
   const hosp = rv.find((r) => r.kind === 'hospitality');
   const tech = rv.find((r) => r.kind === 'technical');
-  const fallback = splitRider(epk?.content?.rider ?? {});
+  const fallback = splitRider(normalizeRider(epk?.content?.rider));
 
   const payee: TaxPayee = 'company'; // penerima fee adalah badan manajemen (PPh 23); artis perorangan menerima lewat split internal
   const tax = computeContractTax(fee, terms.value_basis, payee, { pph21Pct: settings.num('contract.pph21_pct'), pph23Pct: settings.num('contract.pph23_pct') });

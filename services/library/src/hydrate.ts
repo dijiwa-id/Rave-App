@@ -68,3 +68,53 @@ export async function hydrateTracks(ids: string[], log?: { warn: (o: object, m: 
   for (const id of ids) if (!out.has(id)) out.set(id, stub(id));
   return out;
 }
+
+/**
+ * Lagu yang benar-benar tayang di katalog (rilis LIVE) — untuk MENULIS ke library (like, item playlist).
+ * Beda dengan `hydrateTracks`: katalog gagal → galat 502/504 dilempar (fail closed), tanpa stub, sehingga track_id
+ * acak atau lagu DRAFT/REJECTED/TAKEN_DOWN tidak tersimpan. Memakai cache hidrasi yang sama (hit < 60 dtk → tanpa
+ * panggilan) dan batch 100 per panggilan untuk penambahan banyak item.
+ */
+export async function liveTracks(ids: string[]): Promise<Map<string, Track>> {
+  const out = new Map<string, Track>();
+  const now = Date.now();
+  const missing: string[] = [];
+  for (const id of new Set(ids)) {
+    const c = cache.get(id);
+    if (c && now - c.at < TTL) out.set(id, c.t);
+    else missing.push(id);
+  }
+  for (let i = 0; i < missing.length; i += 100) {
+    const chunk = missing.slice(i, i + 100);
+    const r = await callService<{ data: Track[] }>('library', 'catalog', `/v1/catalog/tracks?ids=${chunk.join(',')}`);
+    prune(now);
+    for (const t of r.data ?? []) {
+      out.set(t.id, t);
+      cache.set(t.id, { t, at: now });
+    }
+  }
+  return out;
+}
+
+/** ID yang tidak tayang di katalog (urutan permintaan, tanpa duplikat). */
+export async function unavailableTracks(ids: string[]): Promise<string[]> {
+  const live = await liveTracks(ids);
+  return [...new Set(ids)].filter((id) => !live.has(id));
+}
+
+/** Artis ada di katalog? 404 dari catalog → false; galat lain (catalog tak terjangkau) dilempar. */
+export async function artistExists(id: string): Promise<boolean> {
+  try {
+    await callService('library', 'catalog', `/internal/artists/${id}`);
+    return true;
+  } catch (e: any) {
+    if (e?.status === 404) return false;
+    throw e;
+  }
+}
+
+/** Rilis tayang di katalog? (rilis DRAFT/REJECTED/TAKEN_DOWN → false) */
+export async function releaseLive(id: string): Promise<boolean> {
+  const r = await callService<{ data: { id: string }[] }>('library', 'catalog', `/v1/catalog/releases?ids=${id}`);
+  return (r.data ?? []).some((x) => x.id === id);
+}

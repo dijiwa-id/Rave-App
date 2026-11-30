@@ -55,7 +55,7 @@ Endpoint internal antar-service memakai prefix `/internal/...` (TIDAK diekspos g
 | `GET /v1/me/consents` / `PUT /v1/me/consents` | ✓ | `{ purpose: "marketing"\|"personalization"\|"ads"\|"aggregate_sharing", granted: bool }` | `{ data: Consent[] }` |
 | `POST /v1/me/kyc` | ✓ | `{ level:"INDIVIDUAL"\|"BUSINESS", full_name, id_number, org_id?, business_name?, nib? }` | `KycSubmission` (status PENDING) |
 | `GET /v1/me/kyc` | ✓ | | `KycSubmission \| null` |
-| `POST /v1/orgs` | ✓ | `{ type: "ARTIST"\|"MANAGEMENT"\|"LABEL"\|"PROMOTOR", name, city?, genres? }` → ARTIST juga membuat profil artis (event `iam.org.created` → catalog) | `Org` (+ `artist_id` untuk ARTIST). **Klien wajib refresh token** agar `orgs` di JWT terbarui |
+| `POST /v1/orgs` | ✓ | `{ type: "ARTIST"\|"MANAGEMENT"\|"LABEL"\|"PROMOTOR"\|"VENUE"\|"CREATOR", name, city?, genres? }` (daftar = `ORG_TYPES` di `@rave/domain`; CREATOR = Podcaster) → ARTIST juga membuat profil artis (event `iam.org.created` → catalog) | `Org` (+ `artist_id` untuk ARTIST). **Klien wajib refresh token** agar `orgs` di JWT terbarui |
 | `GET /v1/me/devices` | ✓ | | `{ data: Device[], limit, active }` — perangkat unduhan offline aktif (§12) |
 | `POST /v1/me/devices` | ✓ | `{ platform: "desktop"\|"android"\|"ios"\|"web", name (1–80), public_key, app_version? }` | `201 Device` baru · `200 Device` kunci sama sudah terdaftar (upsert) · `403 offline_disabled` / `rollout_not_included` / `premium_required` / `tier_not_allowed` / `account_suspended` (hak unduhan sama dengan penerbitan lisensi) · `403 device_revoked` `{ retry_after_s }` kunci ini baru dicabut (< `download.device_reregister_block_days`) · `409 device_limit` `{ limit, devices: Device[] }` · `422 invalid_public_key` · `429 device_rate_limited` `{ retry_after_s }` > `download.devices_per_day` pendaftaran baru / 24 jam (§12) |
 | `DELETE /v1/me/devices/:id` | ✓ pemilik | | `Device` (dengan `revoked_at`; idempoten) — milik orang lain `404`. Semua lisensi offline perangkat dicabut |
@@ -138,16 +138,16 @@ Split = { id, type: "MASTER"|"PUBLISHING", party_name, email, pct, approved_at }
 | `GET /v1/library/summary` | | `{ liked_count, playlists: PlaylistSummary[], followed_artists: string[], saved_releases: string[], recent_track_ids: string[] }` |
 | `GET /v1/library/likes` | | `{ data: Track[] }` (hydrated dari catalog) |
 | `GET /v1/library/likes/contains` | `ids=a,b` | `{ ids: string[] }` |
-| `PUT /v1/library/likes/:trackId` / `DELETE` | | `{ liked: bool }` |
-| `PUT /v1/library/follows/:artistId` / `DELETE` | | `{ following: bool }` |
+| `PUT /v1/library/likes/:trackId` / `DELETE` | | `{ liked: bool }`. PUT: lagu harus tayang di katalog → selain itu 404; katalog tak terjangkau → 502/504 |
+| `PUT /v1/library/follows/:artistId` / `DELETE` | | `{ following: bool }`. PUT: artis tak ada di katalog → 404 |
 | `GET /v1/library/follows/:artistId` | | `{ following: bool }` |
-| `PUT /v1/library/releases/:releaseId` / `DELETE` | | `{ saved: bool }` |
+| `PUT /v1/library/releases/:releaseId` / `DELETE` | | `{ saved: bool }`. PUT: rilis tidak tayang → 404 |
 | `GET /v1/library/playlists` | | `{ data: PlaylistSummary[] }` (milik user) |
 | `GET /v1/library/playlists/featured` | `tag?` | `{ data: PlaylistSummary[] }` (editorial, publik) |
 | `POST /v1/library/playlists` | `{ title, description?, visibility?: "PUBLIC"\|"PRIVATE"\|"COLLAB" }` | `Playlist` |
 | `GET /v1/library/playlists/:id` | | `Playlist` (publik boleh tanpa token) |
 | `PATCH /v1/library/playlists/:id` / `DELETE` | `{ title?, description?, visibility?, cover_url?: string\|null }` | `Playlist` — `cover_url` = berkas unggahan (`/v1/catalog/media/<file>.jpg\|png`, dari `POST /v1/studio/uploads` `purpose: "playlist"`) atau URL https; `null` = kembali ke sampul otomatis (lagu pertama). `PlaylistSummary.has_custom_cover` menandai sampul kustom. |
-| `POST /v1/library/playlists/:id/items` | `{ track_id }` | `PlaylistItem` (batas 10.000) |
+| `POST /v1/library/playlists/:id/items` | `{ track_id }` | `PlaylistItem` (batas 10.000). Lagu tidak ada/tidak tayang (DRAFT, REJECTED, TAKEN_DOWN) → 422 |
 | `DELETE /v1/library/playlists/:id/items/:itemId` | | `{ ok }` |
 | `POST /v1/library/playlists/:id/items/:itemId/move` | `{ after_item_id: string\|null }` | `{ ok }` (fractional index) |
 | `GET /v1/library/history` | | `{ data: Track[] }` |
@@ -315,9 +315,10 @@ Dispute = { id, booking_id, by_party, reason, status: "OPEN"|"RESOLVED", outcome
 - Tambahan endpoint: `GET /v1/booking/artists/:artistId/fee-splits` (manajemen).
 - `Booking` juga memuat `cancellation` (hasil matriks §7.3 bila dibatalkan) dan `payment: { dp_paid, settlement_paid }`.
 - `Epk.stats.*` bernilai `null`/`[]` bila metrik tidak ada di `public_metrics` dan viewer bukan manajemen/promotor terverifikasi/link share. `top_cities` hanya segmen ≥ k=50.
+- `EpkContent.rider` (semua opsional): `{ personnel?: { performers, crew, total_travel }, stage?: { min_width_m, min_depth_m, riser: string[] }, pa_system?: { min_spl_db, foh_console: string[] }, monitors?: { wedges, iem_channels }, backline?: { item, spec, substitutable }[], input_list?: { ch, source, mic }[], soundcheck_minutes?, hospitality?: { green_room, meals, hotel_rooms, transport } }`. PUT menolak bentuk lain (mis. `backline` string → 400; baris backline dengan `item` kosong dibuang; kunci tak dikenal diabaikan). GET menormalisasi data lama (string → daftar, angka teks → angka, bentuk rusak dibuang) sehingga daftar selalu array.
 - Share link: `url` = `/epk/<slug>?token=<token>`; FE memanggil `GET /v1/booking/artists/<slug>/epk?token=`.
 - Discovery dengan `date` hanya mengembalikan artis yang available. Tanpa data playback, Audience Match memakai heuristik kota asal artis.
-- `cancel` sebelum SIGNED → `DECLINED` (kontrak SENT di-VOID). Setelah SIGNED → `CANCELLED_BY_*`/`FORCE_MAJEURE` + event `booking.cancelled` berisi jumlah refund/forfeit.
+- `cancel`/`decline` sebelum SIGNED → `WITHDRAWN` ("Ditarik Promotor") bila dipanggil promotor, `DECLINED` ("Ditolak") bila dipanggil pihak artis/manajemen (kontrak SENT di-VOID; tanpa dana/escrow, tanpa `booking.cancelled`). Status `WITHDRAWN` (baru, terminal) melepas slot kalender seperti `DECLINED`; booking lama tetap `DECLINED`. Setelah SIGNED → `CANCELLED_BY_*`/`FORCE_MAJEURE` + event `booking.cancelled` berisi jumlah refund/forfeit.
 - `show-done`: normalnya hanya saat `SHOW_DAY` (job memajukan BOOKED_AND_SECURED → SHOW_DAY pada hari-H). **Dev fast clock** (`RAVE_FAST_CLOCK=1`, default aktif bila NODE_ENV≠production): show-done boleh kapan saja setelah BOOKED_AND_SECURED, auto-complete 60 dtk, jendela dispute finance 30 dtk.
 - Admin resolve dispute: `RELEASE_TO_ARTIST` → SETTLED + pencairan; `REFUND_PROMOTOR` → CANCELLED_BY_ARTIST + refund penuh (event `booking.dispute.resolved`).
 
@@ -379,15 +380,15 @@ Pemilik: **finance** (`royalty_periods`, `royalty_tracks`, `royalty_lines`, `roy
 
 | Endpoint | Akses | Keterangan |
 |---|---|---|
-| `GET /v1/royalty/statements?party_id=` | anggota org / akun sendiri / admin keuangan | Daftar statement terbit, ringkasan (diterima, cadangan, dibawa, ditahan), lagu tertahan, periode berikutnya |
-| `GET /v1/royalty/statements/:period?party_id=` · `/export.csv` | idem | Statement: waterfall bruto→saldo, per sumber, per kota, per lagu × hak |
+| `GET /v1/royalty/statements?party_id=` | anggota org / akun sendiri / admin keuangan | Daftar statement terbit, ringkasan (diterima, cadangan, dibawa, ditahan), lagu tertahan `held_tracks: { period, track_id, title, total, held_reason: "SPLIT_PENDING"\|"NO_RIGHTS"\|"NO_PAYEE" }[]` (periode terbit, belum dilepas; muncul walau org belum punya statement), periode berikutnya |
+| `GET /v1/royalty/statements/:period?party_id=` · `/export.csv` | idem | Statement: waterfall bruto→saldo, per sumber, per kota, per lagu × hak, `held_tracks: { track_id, title, total, held_reason, released_in }[]` lagu org yang ditahan di periode itu (aditif) |
 | `GET /v1/admin/royalty/periods` · `/:period` | `royalty.manage` / `finance.view` | Daftar & detail periode (parameter beku, pendapatan, anomali, lagu teratas, statement pihak, pihak belum terdaftar) |
 | `POST /v1/admin/royalty/periods/:period/compute` `{ad_revenue_idr, premium_revenue_idr?, note?}` | `royalty.manage` | Hitung/hitung ulang draf (hanya periode yang sudah berakhir; dev: `ROYALTY_ALLOW_OPEN_PERIOD`) |
 | `POST …/approve` · `/reopen` · `/publish` | `royalty.manage` | Setujui (penyetuju ≠ penghitung kecuali Super Admin) · kembali ke draf · terbitkan (idempoten) |
 | `GET …/lines.csv` · `/lmkn.xlsx` · `/usage.csv` | `royalty.manage` / `finance.view` | Rincian per pihak · **Laporan Penggunaan Musik LMKN** (template resmi `services/finance/assets/lmkn-template.xlsx` terisi: identitas & ringkasan, log harian per lagu — tanggal, jam pertama, judul, pencipta, artis, label, frekuensi, durasi, jenis "Rekaman", ISRC) · log yang sama sebagai CSV untuk unggah massal SILM |
 | `GET /v1/admin/reports/royalty` | Super Admin | Laporan layanan |
 
-Aturan: pihak split tanpa email → org artis; email terdaftar → akun pengguna; email belum terdaftar → **tak bertuan** (ditahan, diklaim di periode berikutnya setelah mendaftar). Split belum disetujui / registri kosong → lagu **ditahan** dan dilepas otomatis saat lengkap. Jurnal terbit: `expense:royalty:streaming` (+ pelepasan `liability:royalty:held|unclaimed`, + `liability:royalty:carry:<pihak>`) → `liability:payable:<pihak>:royalty`, `liability:royalty:reserve:<pihak>`, `liability:tax_withholding:pph`, `liability:royalty:carry:<pihak>`. Job `royalty-cycle`: draf otomatis tgl `royalty.compute_day`, terbit otomatis tgl `royalty.statement_day` bila sudah disetujui, pelepasan cadangan setelah `royalty.reserve_release_months`. Event: `finance.royalty.statement_issued`, `finance.royalty.reserve_released` (notifikasi), `finance.royalty.period_published` `{ period, closedThrough, publishedAt }` saat periode terbit (playback: batas retensi log putar mentah `play_events`).
+Aturan: pihak split tanpa email → org artis; email terdaftar → akun pengguna; email belum terdaftar → **tak bertuan** (ditahan, diklaim di periode berikutnya setelah mendaftar). Split belum disetujui / registri kosong → lagu **ditahan** dan dilepas otomatis saat lengkap. Jurnal terbit: `expense:royalty:streaming` (+ pelepasan `liability:royalty:held|unclaimed`, + `liability:royalty:carry:<pihak>`) → `liability:payable:<pihak>:royalty`, `liability:royalty:reserve:<pihak>`, `liability:tax_withholding:pph`, `liability:royalty:carry:<pihak>`. Job `royalty-cycle`: draf otomatis tgl `royalty.compute_day`, terbit otomatis tgl `royalty.statement_day` bila sudah disetujui, pelepasan cadangan setelah `royalty.reserve_release_months`. Event: `finance.royalty.statement_issued`, `finance.royalty.reserve_released`, `finance.royalty.held` `{ period, orgId, count, total, tracks[≤20] }` (sekali per org artis per periode terbit bila ada lagu tertahan) (notifikasi), `finance.royalty.period_published` `{ period, closedThrough, publishedAt }` saat periode terbit (playback: batas retensi log putar mentah `play_events`).
 
 ## 7. Ticketing (REQ-EVT-01, REQ-TIX-01..05)
 
@@ -399,7 +400,7 @@ Aturan: pihak split tanpa email → org artis; email terdaftar → akun pengguna
 | `POST /v1/ticketing/events` | promotor | `{ org_id, booking_id?, title, description, city, venue_name, venue_address, starts_at, ends_at, poster_url?, artist_ids, rules?, ticket_types: { name, price, quota, max_per_account, sale_starts_at?, presale?: bool }[] }` | `EventDetail` (DRAFT) |
 | `PATCH /v1/ticketing/events/:id` | promotor | subset body `POST` tanpa `org_id`; `ticket_types` hanya saat DRAFT (diganti seluruhnya) | `EventDetail` |
 | `POST /v1/ticketing/events/:id/publish` | promotor | | `EventDetail` (PUBLISHED, event `ticketing.event.published`) |
-| `POST /v1/ticketing/orders` | ✓ **Idempotency-Key** | `{ event_id, items: { ticket_type_id, quantity }[] }` | `{ order: Order, invoice: Invoice }` — kuota ditahan 10 menit, atomik (tanpa oversell) |
+| `POST /v1/ticketing/orders` | ✓ **Idempotency-Key** | `{ event_id, items: { ticket_type_id, quantity }[] }` | `{ order: Order, invoice: Invoice \| null }` — kuota ditahan 10 menit, atomik (tanpa oversell). Order **gratis** (total Rp 0): `order.status = "PAID"`, tiket langsung terbit, `invoice: null` (tanpa pembayaran) |
 | `GET /v1/ticketing/orders/:id` | pemilik | | `Order` |
 | `GET /v1/ticketing/tickets/mine` | ✓ | | `{ data: Ticket[] }` |
 | `GET /v1/ticketing/tickets/:id/qr` | pemilik | | `{ payload: "RAVE1.<ticket_id>.<code>", expires_in }` (berputar 15 dtk) |
@@ -426,6 +427,8 @@ Aturan: pihak split tanpa email → org artis; email terdaftar → akun pengguna
 | `POST /v1/admin/finance/refunds/:referenceId/complete-manual` | admin | `{ transfer_ref, note }` | `Refund` `COMPLETED` (`settled_by: manual:<admin>`) — bila dana dikembalikan lewat transfer bank manual |
 
 **Order dua fase** (`POST /v1/ticketing/orders`, kontrak klien tetap): (1) transaksi pendek memvalidasi & mereservasi kuota → order `RESERVED` (`invoice_id` belum terisi), (2) invoice dibuat di finance **di luar transaksi** (idempoten per `TICKET_ORDER` + `reference_id = order.id`), (3) transaksi pendek menempelkan `invoice_id` dan menyimpan respons. Retry dengan `Idempotency-Key` sama memutar ulang respons `201` yang sama (`Idempotent-Replayed: true`) atau melanjutkan order yang sama — tidak pernah reservasi ganda. Finance gagal/timeout → reservasi dilepas (order `CANCELLED`) dan klien menerima `503` (atau `502` bila finance menolak) dengan `order_id`; retry dengan key sama membuat order baru. Order yatim (proses mati di antara fase) dipulihkan job reservasi: invoice dicoba ulang setelah ±60 dtk, dilepas (`EXPIRED`) bila tetap gagal.
+
+**Order gratis** (semua kategori yang dipesan berharga Rp 0): fase 1 langsung mengubah reservasi menjadi terjual, menerbitkan tiket, menandai order `PAID`, menerbitkan `ticketing.order.paid` (`amount: 0`), dan menyimpan respons idempoten — tanpa invoice, payment gateway, atau jurnal ledger (tidak ada uang berpindah). Kuota dan `max_per_account` berlaku sama seperti berbayar. Refund/pembatalan event untuk order gratis selesai lokal (`refund.status = COMPLETED`, `amount = 0`, tiket dibatalkan, kuota kembali) tanpa `ticketing.order.refund_requested`. Order campuran (ada kategori berbayar) tetap lewat alur dua fase.
 
 ```ts
 EventSummary = { id, slug, title, poster_url, city, venue_name, starts_at, min_price, status, artists: { id, name }[] }

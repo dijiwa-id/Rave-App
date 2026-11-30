@@ -45,7 +45,7 @@ import {
   sha256,
   type Q,
 } from './core.js';
-import { PLAN_LABEL, rosterLimit, type ProPlan } from '@rave/domain';
+import { ORG_TYPES, PLAN_LABEL, rosterLimit, type ProPlan } from '@rave/domain';
 import { consumeLoginCode } from './oauth.js';
 import { checkSecondFactor, clearMfa, completeLogin, MFA_MAX_ATTEMPTS, recoveryRemaining, replaceRecoveryCodes, USER_MFA_COLS } from './mfa.js';
 import { newTotpSecret, otpauthUri, TOTP_LOCK_MIN, verifyTotp } from './totp.js';
@@ -70,7 +70,6 @@ const factorBody = z
   .refine((b) => !!b.code !== !!b.recovery_code, 'Isi kode authenticator atau kode pemulihan');
 const totpCodeBody = z.object({ code: z.string().regex(/^\d{6}$/, 'Kode harus 6 digit') });
 const MFA_LOCKED = `Terlalu banyak kode salah. Coba lagi dalam ${TOTP_LOCK_MIN} menit.`;
-const ORG_TYPES = ['ARTIST', 'MANAGEMENT', 'LABEL', 'PROMOTOR'] as const;
 
 const ip = (req: FastifyRequest) => (req.headers['x-forwarded-for'] as string) ?? req.ip;
 
@@ -245,7 +244,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     const b = z
       .object({
         email: z.string().email(),
-        name: z.string().max(120).optional(),
+        name: z.string().trim().max(120).optional(),
         segment: z.enum(['fan', 'artist', 'management', 'label', 'promotor']),
         city: z.string().max(80).optional().nullable(),
         consent_marketing: z.boolean(),
@@ -293,7 +292,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     authed.patch('/v1/me', async (req) => {
       const b = z
         .object({
-          display_name: z.string().min(1).max(80).optional(),
+          display_name: z.string().trim().min(1, 'Nama tampilan wajib diisi').max(80).optional(),
           // URL http(s) atau berkas unggahan RAVE (/v1/catalog/media/…, purpose 'avatar').
           avatar_url: z
             .string()
@@ -551,7 +550,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const b = z
         .object({
           type: z.enum(ORG_TYPES),
-          name: z.string().min(2).max(120),
+          name: z.string().trim().min(2).max(120),
           city: z.string().max(80).optional().nullable(),
           genres: z.array(z.string().max(40)).max(10).optional(),
         })

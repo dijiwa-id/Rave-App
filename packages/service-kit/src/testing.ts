@@ -5,9 +5,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { attachUser, serviceHeaders, signAccessToken, type AuthUser } from './auth.js';
 import type { Db } from './db.js';
 import { errorHandler } from './errors.js';
+import { MAX_PARAM_LENGTH } from './http-limits.js';
 
 export async function testApp(register: (app: FastifyInstance) => Promise<void> | void): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, routerOptions: { maxParamLength: MAX_PARAM_LENGTH } });
   app.decorateRequest('user', null);
   app.addHook('onRequest', attachUser);
   app.setErrorHandler(errorHandler);

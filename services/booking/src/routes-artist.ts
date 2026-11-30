@@ -27,6 +27,7 @@ import {
   type ServiceContext,
 } from '@rave/service-kit';
 import { assertManageArtist, canManageArtist, isVerifiedPromotor } from './common.js';
+import { normalizeRider, riderSchema } from './rider.js';
 
 /** Batas kandidat discovery yang diperkaya statistik (selaras EPK_BATCH_MAX di playback). */
 const DISCOVERY_MAX_CANDIDATES = 200;
@@ -160,8 +161,13 @@ const epkSchema = z.object({
   videos: z.array(z.string().url()).max(20).default([]),
   press_quotes: z.array(z.object({ quote: z.string(), source: z.string() })).max(20).default([]),
   achievements: z.array(z.string()).max(30).default([]),
-  rider: z.record(z.string(), z.unknown()).default({}),
-  members: z.array(z.object({ name: z.string(), role: z.string() })).max(30).default([]),
+  rider: riderSchema.default({}),
+  // Baris anggota tanpa nama (hanya spasi) dari editor dibuang, bukan disimpan sebagai nama kosong.
+  members: z
+    .array(z.object({ name: z.string().trim().max(120), role: z.string().trim().max(120) }))
+    .max(30)
+    .transform((a) => a.filter((m) => m.name !== ''))
+    .default([]),
   public_metrics: z.array(z.enum(METRIC_KEYS)).default(['monthly_listeners', 'top_cities', 'shows_12m', 'avg_rating']),
   contact: z.object({ name: z.string(), email: z.string(), phone: z.string() }).partial().optional(),
 });
@@ -196,6 +202,7 @@ export async function artistRoutes(app: FastifyInstance, { db, log }: ServiceCon
     const reveal = manage || (await contactVisibleToPromotor(db, a.id, req.user));
     return {
       ...content,
+      rider: normalizeRider(content.rider),
       artist: artistSummary(a, pb.monthly_listeners),
       stats,
       rate_card: { from_fee: rc.from_fee, visibility: rc.visibility },

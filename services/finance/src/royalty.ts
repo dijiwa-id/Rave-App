@@ -379,6 +379,32 @@ export async function closedThrough(c: Pick<Client, 'query'>): Promise<string | 
   return r.rows[0]?.through ?? null;
 }
 
+/**
+ * Sinyal royalti tertahan ke org artis (bug-hunt #7): satu event `finance.royalty.held` per org per periode, di transaksi
+ * penerbitan yang sama (publishPeriod hanya sekali per periode → tidak ada duplikat; notifikasi idempoten per event).
+ * Hanya baris periode ini — tahanan periode lama yang masih tertahan tidak diumumkan ulang.
+ */
+const HELD_EVENT_TRACKS = 20;
+async function publishHeld(c: Client, period: string) {
+  const rows = (
+    await c.query(
+      `SELECT artist_org_id, track_id, title, held_reason, total FROM royalty_tracks
+        WHERE period = $1 AND held_reason IS NOT NULL AND artist_org_id IS NOT NULL ORDER BY artist_org_id, total DESC, track_id`,
+      [period],
+    )
+  ).rows;
+  const byOrg = new Map<string, typeof rows>();
+  for (const r of rows) byOrg.set(r.artist_org_id, [...(byOrg.get(r.artist_org_id) ?? []), r]);
+  for (const [orgId, list] of byOrg)
+    await publish(c, 'finance.royalty.held', orgId, {
+      period,
+      orgId,
+      count: list.length,
+      total: list.reduce((a, r) => a + Number(r.total), 0),
+      tracks: list.slice(0, HELD_EVENT_TRACKS).map((r) => ({ trackId: r.track_id, title: r.title, reason: r.held_reason, total: Number(r.total) })),
+    });
+}
+
 export async function publishPeriod(db: Db, period: string, by: string | null) {
   await serial(db, async (c) => {
     const p = (await c.query(`SELECT * FROM royalty_periods WHERE period=$1 FOR UPDATE`, [period])).rows[0];
@@ -426,6 +452,7 @@ export async function publishPeriod(db: Db, period: string, by: string | null) {
         period, partyId: s.party_id, partyType: s.party_type, gross: Number(s.gross), payable: Number(s.payable), carryOut: Number(s.carry_out), held: 0,
       });
     }
+    await publishHeld(c, period);
     for (const [hp, ht] of rel.held) await c.query(`UPDATE royalty_tracks SET released_in=$3 WHERE period=$1 AND track_id=$2`, [hp, ht, period]);
     if (rel.claimed.length) await c.query(`UPDATE royalty_lines SET claimed_in=$2 WHERE id = ANY($1::uuid[])`, [rel.claimed, period]);
     await c.query(`UPDATE royalty_statements SET issued_at=now() WHERE period=$1`, [period]);
@@ -579,7 +606,13 @@ export async function royaltyRoutes(app: FastifyInstance, { db }: ServiceContext
         for (const c of cs) city.set(c.city, (city.get(c.city) ?? 0) + (Number(l.total) * c.n) / (tot || 1));
       }
       const src = lines.reduce((a, l) => ({ premium: a.premium + Number(l.premium), ads: a.ads + Number(l.ads), pool: a.pool + Number(l.pool) }), { premium: 0, ads: 0, pool: 0 });
+      // Lagu org ini yang royaltinya ditahan di periode ini (mis. SPLIT_PENDING) — `released_in` terisi bila sudah dilepas.
+      const held = await db.query(
+        `SELECT track_id, title, total, held_reason, released_in FROM royalty_tracks WHERE period=$1 AND artist_org_id=$2 AND held_reason IS NOT NULL ORDER BY total DESC LIMIT 50`,
+        [period, q.party_id],
+      );
       return {
+        held_tracks: held.map((h) => ({ ...h, total: Number(h.total) })),
         period,
         party: { id: st.party_id, name: st.party_name, type: st.party_type },
         published_at: st.published_at,

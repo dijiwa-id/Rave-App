@@ -114,6 +114,18 @@ export interface DomainEvents {
    * sebelumnya juga sudah terbit (tidak ada periode DRAFT/APPROVED ≤ nilai ini) — batas aman retensi data mentah di playback.
    */
   'finance.royalty.period_published': { period: string; closedThrough: string; publishedAt: string };
+  /**
+   * Royalti lagu-lagu org artis DITAHAN di periode yang baru terbit (sekali per org per periode, saat terbit).
+   * `tracks` dibatasi 20 lagu terbesar; `count`/`total` mencakup semuanya. Dilepas otomatis di periode berikutnya
+   * setelah penyebab diselesaikan (mis. semua pihak menyetujui split).
+   */
+  'finance.royalty.held': {
+    period: string;
+    orgId: string;
+    count: number;
+    total: number;
+    tracks: { trackId: string; title: string; reason: RoyaltyHeldReason; total: number }[];
+  };
   /** Cadangan koreksi periode lama dilepas ke wallet. */
   'finance.royalty.reserve_released': { period: string; partyId: string; partyType: 'org' | 'user'; amount: number; payable: number };
 
@@ -138,7 +150,12 @@ export interface DomainEvents {
 }
 
 export type Topic = keyof DomainEvents;
-export type OrgType = 'ARTIST' | 'MANAGEMENT' | 'LABEL' | 'PROMOTOR' | 'VENUE' | 'CREATOR';
+/** Sumber tunggal jenis organisasi — selaras CHECK `orgs.type` di migrasi IAM 001. */
+export const ORG_TYPES = ['ARTIST', 'MANAGEMENT', 'LABEL', 'PROMOTOR', 'VENUE', 'CREATOR'] as const;
+export type OrgType = (typeof ORG_TYPES)[number];
+export const isOrgType = (t: string): t is OrgType => (ORG_TYPES as readonly string[]).includes(t);
+/** Alasan royalti lagu ditahan (CHECK `royalty_tracks.held_reason`, migrasi finance 010). */
+export type RoyaltyHeldReason = 'SPLIT_PENDING' | 'NO_RIGHTS' | 'NO_PAYEE';
 export type PaymentPurpose = 'BOOKING_DP' | 'BOOKING_SETTLEMENT' | 'TICKET_ORDER' | 'SUBSCRIPTION' | 'TIP';
 
 export interface EventEnvelope<T extends Topic = Topic> {

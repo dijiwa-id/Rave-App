@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { audit, badRequest, notFound, requirePermission, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
-import { hydrateTracks } from './hydrate.js';
+import { hydrateTracks, unavailableTracks } from './hydrate.js';
 
 /**
  * Editor playlist editorial — Back Office, izin `library.curate` (Super Admin selalu boleh; default juga peran Editorial).
@@ -172,10 +172,10 @@ export async function editorialRoutes(app: FastifyInstance, { db, log }: Service
       const { id } = req.params as { id: string };
       const { track_ids } = z.object({ track_ids: z.array(uuid).min(1).max(MAX_BATCH) }).parse(req.body);
       const wanted = [...new Set(track_ids)];
-      // Hanya lagu yang tersedia di katalog (bukan stub "Lagu tidak tersedia").
-      const tracks = await hydrateTracks(wanted, log);
-      const missing = wanted.filter((t) => !tracks.get(t) || tracks.get(t)!.unavailable);
+      // Hanya lagu yang tayang di katalog (batch); katalog tak terjangkau → 502/504, bukan 422 menyesatkan.
+      const missing = await unavailableTracks(wanted);
       if (missing.length) throw unprocessable(`Lagu tidak ditemukan / tidak tersedia: ${missing.join(', ')}`);
+      const tracks = await hydrateTracks(wanted, log);
       const added = await db.tx(async (tx) => {
         const p = (await tx.query(`SELECT * FROM playlists WHERE id = $1 AND is_editorial FOR UPDATE`, [uuid.parse(id)])).rows[0];
         if (!p) throw notFound('Playlist editorial');

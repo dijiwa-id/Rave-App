@@ -470,6 +470,14 @@ const pl = await call(F, 'POST', '/v1/library/playlists', { title: 'E2E Playlist
 await call(F, 'POST', `/v1/library/playlists/${pl.data.id}/items`, { track_id: track.id });
 const plGet = await call(F, 'GET', `/v1/library/playlists/${pl.data.id}`);
 check('playlist dibuat & berisi lagu', plGet.data?.items?.length === 1);
+{
+  // Bug-hunt #5: library memvalidasi katalog (ID acak/lagu tidak tayang ditolak).
+  const ghost = '00000000-0000-7000-8000-00000000dead';
+  const ghostItem = await call(F, 'POST', `/v1/library/playlists/${pl.data.id}/items`, { track_id: ghost });
+  const ghostLike = await call(F, 'PUT', `/v1/library/likes/${ghost}`);
+  const ghostFollow = await call(F, 'PUT', `/v1/library/follows/${ghost}`);
+  check('library: item/like/follow untuk ID yang tidak ada di katalog ditolak', ghostItem.status === 422 && ghostLike.status === 404 && ghostFollow.status === 404, [ghostItem.status, ghostLike.status, ghostFollow.status]);
+}
 await call(F, 'DELETE', `/v1/library/playlists/${pl.data.id}`);
 const hist = await until(
   () => call(F, 'GET', '/v1/library/history'),
@@ -566,6 +574,11 @@ const dup = await call(P, 'POST', '/v1/booking/inquiries', { ...inqBody, event_n
 check('inquiry kedua di tanggal sama → HOLD_2 (antre), bukan dobel', dup.status === 201, [dup.status, dup.data]);
 const cal = await call(M, 'GET', `/v1/booking/artists/${senja}/calendar?from=${date}&to=${date}`);
 check('kalender: HOLD_1 + HOLD_2', ['HOLD_1', 'HOLD_2'].every((s) => cal.data?.data?.some((c: any) => c.status === s)), cal.data?.data?.map((c: any) => c.status));
+{
+  // Bug-hunt #9: promotor menarik inquiry sebelum kontrak → WITHDRAWN (bukan DECLINED = ditolak artis), slot HOLD_2 dilepas.
+  const wd = await call(P, 'POST', `/v1/booking/bookings/${dup.data?.id}/cancel`, { reason: 'Promotor menarik inquiry (uji e2e)' });
+  check('promotor membatalkan sebelum kontrak → WITHDRAWN', wd.status === 200 && wd.data?.status === 'WITHDRAWN', [wd.status, wd.data?.status]);
+}
 const off = await call(M, 'POST', `/v1/booking/bookings/${B}/offers`, { fee: 32_000_000, dp_pct: 50, settlement_days_before: 7, message: 'Offer dari manajemen' }, true);
 check('manajer kirim offer (NEGOTIATING)', off.data?.status === 'NEGOTIATING', off.data?.status);
 const self = await call(M, 'POST', `/v1/booking/bookings/${B}/accept`);

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { badRequest, forbidden, hasPermission, notFound, publish, requireAuth, requireService, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
-import { hydrateTracks } from './hydrate.js';
+import { artistExists, hydrateTracks, releaseLive, unavailableTracks } from './hydrate.js';
 
 const MAX_ITEMS = 10_000;
 const uuid = z.string().uuid();
@@ -126,6 +126,9 @@ export async function routes(app: FastifyInstance, { db, log }: ServiceContext) 
     });
     a.put('/v1/library/likes/:trackId', async (req) => {
       const trackId = uuid.parse((req.params as any).trackId);
+      // Sudah disukai → idempoten tanpa memanggil katalog; selain itu lagu wajib tayang di katalog.
+      if (await db.one(`SELECT 1 FROM likes WHERE user_id = $1 AND track_id = $2`, [uid(req), trackId])) return { liked: true };
+      if ((await unavailableTracks([trackId])).length) throw notFound('Lagu');
       await db.tx(async (tx) => {
         const r = await tx.query(`INSERT INTO likes (user_id, track_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [uid(req), trackId]);
         if (r.rowCount) await publish(tx, 'library.track.liked', uid(req), { userId: uid(req), trackId });
@@ -144,6 +147,8 @@ export async function routes(app: FastifyInstance, { db, log }: ServiceContext) 
     });
     a.put('/v1/library/follows/:artistId', async (req) => {
       const artistId = uuid.parse((req.params as any).artistId);
+      if (await db.one(`SELECT 1 FROM follows WHERE user_id = $1 AND artist_id = $2`, [uid(req), artistId])) return { following: true };
+      if (!(await artistExists(artistId))) throw notFound('Artis');
       await db.tx(async (tx) => {
         const r = await tx.query(`INSERT INTO follows (user_id, artist_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [uid(req), artistId]);
         if (r.rowCount) await publish(tx, 'library.artist.followed', artistId, { userId: uid(req), artistId });
@@ -161,7 +166,10 @@ export async function routes(app: FastifyInstance, { db, log }: ServiceContext) 
 
     // Saved releases
     a.put('/v1/library/releases/:releaseId', async (req) => {
-      await db.query(`INSERT INTO saved_releases (user_id, release_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [uid(req), uuid.parse((req.params as any).releaseId)]);
+      const releaseId = uuid.parse((req.params as any).releaseId);
+      if (await db.one(`SELECT 1 FROM saved_releases WHERE user_id = $1 AND release_id = $2`, [uid(req), releaseId])) return { saved: true };
+      if (!(await releaseLive(releaseId))) throw notFound('Rilis');
+      await db.query(`INSERT INTO saved_releases (user_id, release_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [uid(req), releaseId]);
       return { saved: true };
     });
     a.delete('/v1/library/releases/:releaseId', async (req) => {
@@ -223,6 +231,10 @@ export async function routes(app: FastifyInstance, { db, log }: ServiceContext) 
     a.post('/v1/library/playlists/:id/items', async (req, reply) => {
       const { id } = req.params as { id: string };
       const { track_id } = z.object({ track_id: z.string().uuid() }).parse(req.body);
+      const pl = await loadPlaylist(uuid.parse(id));
+      if (!(await canEdit(pl, req, true))) throw forbidden('Tidak dapat mengubah playlist ini');
+      // Validasi katalog di luar transaksi (tidak menahan kunci baris playlist selama panggilan HTTP).
+      if ((await unavailableTracks([track_id])).length) throw unprocessable('Lagu tidak ditemukan atau belum/tidak lagi tayang');
       const item = await db.tx(async (tx) => {
         const p = (await tx.query(`SELECT * FROM playlists WHERE id = $1 FOR UPDATE`, [uuid.parse(id)])).rows[0];
         if (!p) throw notFound('Playlist');
