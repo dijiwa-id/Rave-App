@@ -138,7 +138,10 @@ export interface DomainEvents {
 }
 
 export type Topic = keyof DomainEvents;
-export type OrgType = 'ARTIST' | 'MANAGEMENT' | 'LABEL' | 'PROMOTOR' | 'VENUE' | 'CREATOR';
+/** Sumber tunggal jenis organisasi — selaras CHECK `orgs.type` di migrasi IAM 001. */
+export const ORG_TYPES = ['ARTIST', 'MANAGEMENT', 'LABEL', 'PROMOTOR', 'VENUE', 'CREATOR'] as const;
+export type OrgType = (typeof ORG_TYPES)[number];
+export const isOrgType = (t: string): t is OrgType => (ORG_TYPES as readonly string[]).includes(t);
 export type PaymentPurpose = 'BOOKING_DP' | 'BOOKING_SETTLEMENT' | 'TICKET_ORDER' | 'SUBSCRIPTION' | 'TIP';
 
 export interface EventEnvelope<T extends Topic = Topic> {

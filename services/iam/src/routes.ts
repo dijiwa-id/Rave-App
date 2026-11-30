@@ -45,7 +45,7 @@ import {
   sha256,
   type Q,
 } from './core.js';
-import { PLAN_LABEL, rosterLimit, type ProPlan } from '@rave/domain';
+import { ORG_TYPES, PLAN_LABEL, rosterLimit, type ProPlan } from '@rave/domain';
 import { consumeLoginCode } from './oauth.js';
 import { checkSecondFactor, clearMfa, completeLogin, MFA_MAX_ATTEMPTS, recoveryRemaining, replaceRecoveryCodes, USER_MFA_COLS } from './mfa.js';
 import { newTotpSecret, otpauthUri, TOTP_LOCK_MIN, verifyTotp } from './totp.js';
@@ -70,7 +70,6 @@ const factorBody = z
   .refine((b) => !!b.code !== !!b.recovery_code, 'Isi kode authenticator atau kode pemulihan');
 const totpCodeBody = z.object({ code: z.string().regex(/^\d{6}$/, 'Kode harus 6 digit') });
 const MFA_LOCKED = `Terlalu banyak kode salah. Coba lagi dalam ${TOTP_LOCK_MIN} menit.`;
-const ORG_TYPES = ['ARTIST', 'MANAGEMENT', 'LABEL', 'PROMOTOR'] as const;
 
 const ip = (req: FastifyRequest) => (req.headers['x-forwarded-for'] as string) ?? req.ip;
 
