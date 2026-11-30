@@ -238,7 +238,7 @@ export async function premiumRoutes(app: FastifyInstance, { db }: ServiceContext
           institution: z.string().trim().min(3, 'Nama sekolah/kampus minimal 3 karakter').max(120),
           document: z.object({
             content_type: z.enum(DOC_TYPES, { message: 'Bukti harus JPG, PNG, atau PDF' }),
-            data_base64: z.string().min(16).max(Math.ceil((STUDENT_DOC_MAX_BYTES * 4) / 3) + 8),
+            data_base64: z.string().min(16).max(Math.ceil((STUDENT_DOC_MAX_BYTES * 4) / 3) + 128),
           }),
         })
         .parse(req.body);
