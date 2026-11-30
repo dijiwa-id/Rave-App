@@ -443,3 +443,13 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS refresh_tokens_expires_idx ON iam.refres
 
 `catalog.releases` (`releases_live_date_idx`, parsial status LIVE) dan `live.streams` (`streams_not_ended_idx`, parsial
 status ≠ ENDED) kecil — aman lewat migrasi.
+
+### 5.3 Retensi `play_events` — playback `010` (#5)
+
+Migrasi hanya menambah tabel kecil (`play_events_daily`, `royalty_closed`) dan view `play_events_monthly` — aman di
+transaksi migrasi. Job `play-events-retention` (tiap 10 mnt) baru menghapus setelah playback menerima event
+`finance.royalty.period_published`, yang terbit saat sebuah periode royalti **diterbitkan setelah deploy ini**. Periode
+yang sudah PUBLISHED sebelum deploy tidak diumumkan ulang, jadi tanpa langkah tambahan penghapusan pertama menunggu
+publish bulan berikutnya (aman — tidak ada data yang hilang, tabel hanya belum menyusut). Batas hapus = min(akhir periode
+tertutup terakhir, now − `streaming.play_events_retention_days` (≥ 90)). Backlog pertama dihapus ±600 ribu baris/jam
+(WAL & autovacuum naik sementara; ruang dipakai ulang, file tabel tidak mengecil tanpa `VACUUM FULL`/`pg_repack`).

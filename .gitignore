@@ -24,3 +24,6 @@ storage/
 
 # Izin Claude Code lokal (pribadi)
 .claude/settings.local.json
+
+# Worktree agent (Claude Code)
+.claude/worktrees/
