@@ -144,6 +144,8 @@ const EN = () => currentLocale() === 'en';
 /** Format angka/tanggal mengikuti bahasa aktif (lib/i18n). Mata uang tetap Rupiah. */
 export const fmt = {
   idr: (n: number | null | undefined) => (n == null ? '—' : 'Rp ' + Math.round(n).toLocaleString(T())),
+  /** Harga jual (tiket dll.): 0 → "Gratis"/"Free"; selain itu Rupiah utuh (`short` → idrShort). */
+  price: (n: number | null | undefined, short = false): string => (n === 0 ? dict('common').money.free : short ? fmt.idrShort(n) : fmt.idr(n)),
   idrShort: (n: number | null | undefined) => {
     if (n == null) return '—';
     const f = (v: number, d: number) => v.toLocaleString(T(), { maximumFractionDigits: d });

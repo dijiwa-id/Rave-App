@@ -202,7 +202,7 @@ function UpcomingEvents() {
               <div className="mt-auto flex items-center justify-between">
                 <span className="text-sm">
                   <span className="text-white/50">{t.from}</span>
-                  <span className="font-bold">{e.min_price != null ? fmt.idrShort(e.min_price) : '—'}</span>
+                  <span className="font-bold">{e.min_price != null ? fmt.price(e.min_price, true) : '—'}</span>
                 </span>
                 <span className="grid size-9 place-items-center rounded-full bg-white/10 transition group-hover:bg-rave-primary group-hover:text-rave-on-primary">
                   <ArrowUpRight className="size-4" />

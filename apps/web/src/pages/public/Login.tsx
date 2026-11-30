@@ -182,7 +182,7 @@ function Showcase({ intent }: { intent: Intent }) {
               <span className="block truncate text-sm font-bold">{next.title}</span>
               <span className="flex items-center gap-1 truncate text-xs text-white/70">
                 <MapPin className="size-3" /> {next.city}
-                {next.min_price != null && <> · {d.from(fmt.idrShort(next.min_price))}</>}
+                {next.min_price != null && <> · {next.min_price === 0 ? fmt.price(0) : d.from(fmt.idrShort(next.min_price))}</>}
               </span>
             </span>
           </Link>

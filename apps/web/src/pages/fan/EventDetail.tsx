@@ -149,18 +149,34 @@ export default function EventDetail() {
   const e = q.data;
   const total = e.ticket_types.reduce((s, t) => s + (qty[t.id] ?? 0) * t.price, 0);
   const count = Object.values(qty).reduce((a, b) => a + b, 0);
+  const free = count > 0 && total === 0;
   const start = new Date(e.starts_at);
   const now = Date.now();
+
+  /** Tiket gratis: tiket terbit asinkron setelah order PAID — tunggu sebentar lalu buka Tiket Saya. */
+  async function issuedFree(o: Order) {
+    let paid = o.status === 'PAID';
+    for (let i = 0; !paid && i < 8; i++) {
+      await new Promise((res) => setTimeout(res, 700));
+      paid = (await api<Order>(`/v1/ticketing/orders/${o.id}`).catch(() => null))?.status === 'PAID';
+    }
+    if (paid) toast.success(d.event.freeIssued);
+    else toast.info(d.event.freePending);
+    setQty({});
+    nav('/app/tickets');
+  }
 
   async function order() {
     if (!token) return nav(`/login?next=${encodeURIComponent(`/app/events/${key}`)}`);
     setBusy(true);
     try {
-      const r = await api<{ order: Order; invoice: Invoice }>('/v1/ticketing/orders', {
+      // Order bertotal 0 (tier gratis) langsung PAID tanpa invoice → tidak pernah dibawa ke Midtrans/simulasi bayar.
+      const r = await api<{ order: Order; invoice: Invoice | null }>('/v1/ticketing/orders', {
         body: { event_id: e.id, items: Object.entries(qty).filter(([, n]) => n > 0).map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity })) },
         idempotencyKey: true,
       });
-      setCheckout(r);
+      if (r.order.status === 'PAID' || r.order.total === 0 || !r.invoice) return await issuedFree(r.order);
+      setCheckout({ order: r.order, invoice: r.invoice });
     } catch (err) {
       toast.error(err);
       q.refetch();
@@ -272,7 +288,7 @@ export default function EventDetail() {
                           {t.name}
                           {t.presale && <span className="ml-2 rounded-none bg-rave-primary/20 px-1.5 py-0.5 text-[10px] font-bold text-rave-primary-text uppercase">{d.event.presale}</span>}
                         </p>
-                        <p className="text-sm">{fmt.idr(t.price)}</p>
+                        <p className={cx('text-sm', t.price === 0 && 'font-bold text-rave-primary-text')}>{fmt.price(t.price)}</p>
                         <p className="text-xs text-rave-muted">
                           {soldOut ? d.event.soldOut : notYet ? d.event.opens(fmt.dateTime(t.sale_starts_at)) : d.event.remaining(fmt.num(t.remaining), t.max_per_account)}
                         </p>
@@ -295,10 +311,10 @@ export default function EventDetail() {
             </ul>
             <div className="mt-5 flex items-center justify-between">
               <span className="text-sm text-rave-muted">{d.event.ticketCount(count)}</span>
-              <span className="text-lg font-black">{fmt.idr(total)}</span>
+              <span className="text-lg font-black">{count ? fmt.price(total) : fmt.idr(0)}</span>
             </div>
             <button disabled={!count || busy} onClick={order} className="mt-4 w-full rounded-none bg-rave-primary py-3.5 font-bold text-rave-on-primary transition hover:scale-[1.02] disabled:opacity-40">
-              {busy ? d.event.holding : token ? d.event.buy : d.event.signInToBuy}
+              {busy ? (free ? d.event.freeIssuing : d.event.holding) : !token ? d.event.signInToBuy : free ? d.event.getFree : d.event.buy}
             </button>
             <RefundPolicyNote />
             </>
