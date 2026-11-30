@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canTransition } from '@rave/domain';
+import { BOOKING_STATUS_LABEL, TERMINAL_STATUSES, calendarStatusFor, canTransition, contactRevealed } from '@rave/domain';
 import { renderContract, TEMPLATE_VERSION } from './contract.js';
 
 const b: any = {
@@ -29,8 +29,23 @@ describe('templat kontrak booking (§8.7)', () => {
   it('hash deterministik', () => {
     expect(renderContract({ b, fee: 20_000_000, artistName: 'Senja', artistCity: 'Bandung', promotorName: 'Pensi', rider: { soundcheck_minutes: 45 }, riderNotes: null }).sha256).toBe(sha256);
   });
-  it('batal sebelum tanda tangan diizinkan, setelah SIGNED tidak lewat DECLINED', () => {
-    expect(canTransition('CONTRACT_SENT', 'DECLINED', 'promotor')).toBe(true);
-    expect(canTransition('SIGNED', 'DECLINED', 'promotor')).toBe(false);
+  it('batal sebelum tanda tangan diizinkan, setelah SIGNED tidak lewat DECLINED/WITHDRAWN', () => {
+    expect(canTransition('CONTRACT_SENT', 'DECLINED', 'management')).toBe(true);
+    expect(canTransition('CONTRACT_SENT', 'WITHDRAWN', 'promotor')).toBe(true);
+    expect(canTransition('SIGNED', 'DECLINED', 'management')).toBe(false);
+    expect(canTransition('SIGNED', 'WITHDRAWN', 'promotor')).toBe(false);
+  });
+  // Bug-hunt #9: "ditarik promotor" dibedakan dari "ditolak artis".
+  it.each(['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT'] as const)('%s: promotor → WITHDRAWN, bukan DECLINED; manajemen → DECLINED, bukan WITHDRAWN', (s) => {
+    expect(canTransition(s, 'WITHDRAWN', 'promotor')).toBe(true);
+    expect(canTransition(s, 'DECLINED', 'promotor')).toBe(false);
+    expect(canTransition(s, 'DECLINED', 'management')).toBe(true);
+    expect(canTransition(s, 'WITHDRAWN', 'management')).toBe(false);
+  });
+  it('WITHDRAWN terminal, berlabel, tanpa slot kalender & kontak tetap tersamar', () => {
+    expect(TERMINAL_STATUSES).toContain('WITHDRAWN');
+    expect(BOOKING_STATUS_LABEL.WITHDRAWN).toBe('Ditarik Promotor');
+    expect(calendarStatusFor('WITHDRAWN')).toBeNull();
+    expect(contactRevealed('WITHDRAWN')).toBe(false);
   });
 });

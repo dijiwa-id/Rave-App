@@ -327,7 +327,8 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
     return db.tx(async (c) => {
       const b = await loadBooking(c, id, true);
       const party = requireParty(req.user, b, false) as Exclude<Party, 'admin'>;
-      await transition(c, b, 'DECLINED', party, { actorId: req.user!.sub, note: reason });
+      // Promotor menolak/menarik → WITHDRAWN; pihak artis menolak → DECLINED (bug-hunt #9).
+      await transition(c, b, party === 'promotor' ? 'WITHDRAWN' : 'DECLINED', party, { actorId: req.user!.sub, note: reason });
       return view(id, req.user, c);
     });
   });
@@ -397,7 +398,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
       if (['DRAFT', 'INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT'].includes(b.status)) {
         // Sebelum kontrak sah: cukup tolak/batalkan negosiasi (tanpa dana); kontrak yang belum ditandatangani di-VOID.
         await c.query(`UPDATE contracts SET status = CASE WHEN status='SENT' THEN 'VOID' ELSE 'CANCELLED' END WHERE booking_id=$1 AND status IN ('SENT','CONTRACT_GENERATED','AWAITING_PROMOTOR_SIGN','AWAITING_MANAGEMENT_SIGN','AWAITING_ARTIST_ACK')`, [id]);
-        await transition(c, b, 'DECLINED', party, { actorId: req.user!.sub, note: p.reason });
+        await transition(c, b, party === 'promotor' ? 'WITHDRAWN' : 'DECLINED', party, { actorId: req.user!.sub, note: p.reason });
         return view(id, req.user, c);
       }
       const days = daysUntil(b.event_date);

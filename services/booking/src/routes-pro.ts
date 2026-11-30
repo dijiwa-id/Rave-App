@@ -6,7 +6,7 @@ import { PLAN_LABEL, PRO_FEATURES, pct, type ProPlan } from '@rave/domain';
 import { HttpError, forbidden, notFound, orgMembership, requireAuth, settings, type AuthUser, type Db, type ServiceContext } from '@rave/service-kit';
 
 const WON = ['SIGNED', 'BOOKED', 'BOOKED_AND_SECURED', 'AT_RISK', 'SHOW_DAY', 'COMPLETED', 'SETTLED', 'DISPUTED'];
-const LOST = ['DECLINED', 'EXPIRED', 'CANCELLED_BY_PROMOTOR', 'CANCELLED_BY_ARTIST', 'FORCE_MAJEURE'];
+const LOST = ['DECLINED', 'WITHDRAWN', 'EXPIRED', 'CANCELLED_BY_PROMOTOR', 'CANCELLED_BY_ARTIST', 'FORCE_MAJEURE'];
 const OPEN = ['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT'];
 const sqlList = (xs: string[]) => xs.map((x) => `'${x}'`).join(',');
 

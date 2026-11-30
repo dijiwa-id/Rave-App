@@ -2,7 +2,7 @@ import { assertTransition, calendarStatusFor, type BookingActor, type BookingSta
 import { notFound, publish, settings, uuidv7, type Client } from '@rave/service-kit';
 import type { BookingRow } from './common.js';
 
-const TERMINAL_FREE: BookingStatus[] = ['DECLINED', 'EXPIRED', 'CANCELLED_BY_PROMOTOR', 'CANCELLED_BY_ARTIST', 'FORCE_MAJEURE'];
+const TERMINAL_FREE: BookingStatus[] = ['DECLINED', 'WITHDRAWN', 'EXPIRED', 'CANCELLED_BY_PROMOTOR', 'CANCELLED_BY_ARTIST', 'FORCE_MAJEURE'];
 
 export async function loadBooking(c: Client, id: string, lock = false): Promise<BookingRow> {
   const r = await c.query(`SELECT * FROM bookings WHERE id=$1 ${lock ? 'FOR UPDATE' : ''}`, [id]);
