@@ -66,6 +66,8 @@ const common = {
     maintenanceDefault: 'transaksi ditutup sementara. Coba lagi nanti.',
     moduleDisabled: 'Fitur ini sedang dinonaktifkan sementara oleh admin.',
   },
+  /** Harga tiket/produk: 0 ditampilkan sebagai teks, bukan "Rp 0" (fmt.price). */
+  money: { free: 'Gratis' },
   pricing: {
     months: (n: number) => `${n} bulan`,
     days: (n: number) => `${n} hari`,

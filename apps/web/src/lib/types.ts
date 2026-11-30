@@ -290,7 +290,9 @@ export type BookingStatus =
   | 'CANCELLED_BY_PROMOTOR'
   | 'CANCELLED_BY_ARTIST'
   | 'FORCE_MAJEURE'
-  | 'DISPUTED';
+  | 'DISPUTED'
+  /** Ditarik promotor sebelum kontrak (status baru backend). */
+  | 'WITHDRAWN';
 export interface RateItem {
   category: string;
   format: string;

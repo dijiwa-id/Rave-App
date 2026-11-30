@@ -4,6 +4,7 @@ import type { Epk } from '@/lib/types';
 import { Badge, Card } from '@/components/ui';
 import { BarList } from './charts';
 import { useDict } from '@/lib/i18n';
+import { isRiderEmpty, normalizeRider } from '@/lib/rider';
 
 /** Kunci metrik EPK; label dibaca dari kamus `b2b.epk.metrics`. */
 export const METRICS = ['monthly_listeners', 'growth_90d_pct', 'top_cities', 'age_groups', 'shows_12m', 'avg_rating'] as const;
@@ -16,7 +17,7 @@ function youtubeEmbed(url: string) {
 /** Tampilan EPK dinamis (REQ-B2B-01, Lampiran B). Data streaming agregat, tanpa data pribadi pendengar. */
 export function EpkView({ epk }: { epk: Epk }) {
   const s = epk.stats;
-  const rider = (epk.rider ?? {}) as any;
+  const rider = normalizeRider(epk.rider);
   const d = useDict('b2b').epk;
   return (
     <div className="space-y-6">
@@ -133,7 +134,7 @@ export function EpkView({ epk }: { epk: Epk }) {
         )}
       </div>
 
-      {Object.keys(rider).length > 0 && (
+      {!isRiderEmpty(rider) && (
         <Card title={d.riderTitle}>
           <div className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
             {rider.personnel && (
@@ -143,12 +144,12 @@ export function EpkView({ epk }: { epk: Epk }) {
             )}
             {rider.stage && (
               <RiderBlock title={d.stage}>
-                {d.stageMin(rider.stage.min_width_m, rider.stage.min_depth_m)}{rider.stage.riser?.length ? ` · riser: ${rider.stage.riser.join(', ')}` : ''}
+                {d.stageMin(rider.stage.min_width_m, rider.stage.min_depth_m)}{rider.stage.riser.length ? ` · riser: ${rider.stage.riser.join(', ')}` : ''}
               </RiderBlock>
             )}
             {rider.pa_system && (
               <RiderBlock title={d.pa}>
-                min {rider.pa_system.min_spl_db} dB SPL · FOH {rider.pa_system.foh_console?.join(' / ')}
+                min {rider.pa_system.min_spl_db} dB SPL · FOH {rider.pa_system.foh_console.join(' / ')}
               </RiderBlock>
             )}
             {rider.monitors && (
@@ -156,32 +157,34 @@ export function EpkView({ epk }: { epk: Epk }) {
                 {d.monitorLine(rider.monitors.wedges, rider.monitors.iem_channels)}
               </RiderBlock>
             )}
-            {rider.soundcheck_minutes && <RiderBlock title={d.soundcheck}>{d.soundcheckMin(rider.soundcheck_minutes)}</RiderBlock>}
+            {rider.soundcheck_minutes != null && <RiderBlock title={d.soundcheck}>{d.soundcheckMin(rider.soundcheck_minutes)}</RiderBlock>}
             {rider.hospitality && (
               <RiderBlock title={d.hospitality}>
                 {rider.hospitality.green_room ? 'Green room · ' : ''}
-                {d.hospitalityLine(rider.hospitality.meals, rider.hospitality.hotel_rooms)} · {rider.hospitality.transport}
+                {d.hospitalityLine(rider.hospitality.meals, rider.hospitality.hotel_rooms)}
+                {rider.hospitality.transport ? ` · ${rider.hospitality.transport}` : ''}
               </RiderBlock>
             )}
           </div>
-          {rider.backline?.length > 0 && (
+          {rider.backline.length > 0 && (
             <div className="mt-4">
               <p className="mb-1 text-xs font-bold text-b2b-muted uppercase">Backline</p>
               <ul className="text-sm">
-                {rider.backline.map((b: any, i: number) => (
+                {rider.backline.map((b, i) => (
                   <li key={i}>
-                    {b.item} — <span className="text-b2b-muted">{b.spec}</span> {b.substitutable && <Badge>{d.substitutable}</Badge>}
+                    {b.item}
+                    {b.spec && <span className="text-b2b-muted"> — {b.spec}</span>} {b.substitutable && <Badge>{d.substitutable}</Badge>}
                   </li>
                 ))}
               </ul>
             </div>
           )}
-          {rider.input_list?.length > 0 && (
+          {rider.input_list.length > 0 && (
             <div className="mt-4">
               <p className="mb-1 text-xs font-bold text-b2b-muted uppercase">Input list</p>
               <div className="grid grid-cols-[40px_1fr_1fr] gap-x-3 text-sm">
-                {rider.input_list.map((r: any) => (
-                  <div key={r.ch} className="contents">
+                {rider.input_list.map((r, i) => (
+                  <div key={i} className="contents">
                     <span className="text-b2b-muted">{r.ch}</span>
                     <span>{r.source}</span>
                     <span className="text-b2b-muted">{r.mic}</span>

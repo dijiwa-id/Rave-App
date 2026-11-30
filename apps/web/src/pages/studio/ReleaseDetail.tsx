@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, FileText, Pencil, Play, Plus, Trash2, Undo2, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, FileText, Pencil, Play, Plus, Trash2, Undo2, Upload } from 'lucide-react';
 import { api, ApiError, fmt } from '@/lib/api';
 import type { Release, Split, Track, TrackAudio } from '@/lib/types';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, toast } from '@/components/ui';
@@ -361,6 +361,10 @@ function TrackSplits({ track, editable, lyricsEditable }: { track: Track; editab
     }
   }
   const q = useQuery({ queryKey: ['splits', track.id], queryFn: () => api<SplitsRes>(`/v1/studio/tracks/${track.id}/splits`) });
+  // Tautan dari Royalti (`#track-<id>`): gulir ke lagu yang royaltinya ditahan setelah datanya termuat.
+  useEffect(() => {
+    if (q.data && window.location.hash === `#track-${track.id}`) document.getElementById(`track-${track.id}`)?.scrollIntoView({ block: 'start' });
+  }, [q.data, track.id]);
   const [edit, setEdit] = useState<null | { master: any[]; publishing: any[] }>(null);
   const [busy, setBusy] = useState(false);
   async function save() {
@@ -408,7 +412,7 @@ function TrackSplits({ track, editable, lyricsEditable }: { track: Track; editab
     </div>
   );
   return (
-    <div className="rounded-none border border-b2b-line p-4">
+    <div id={`track-${track.id}`} className="scroll-mt-24 rounded-none border border-b2b-line p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-bold">
           {track.track_number}. {track.title} <span className="ml-2 text-xs font-normal text-b2b-muted">{fmt.duration(track.duration_ms)}</span>
@@ -439,6 +443,18 @@ function TrackSplits({ track, editable, lyricsEditable }: { track: Track; editab
           )}
         </div>
       </div>
+      {q.data && !q.data.fully_approved && (
+        <div role="note" className="mt-3 flex gap-2 border border-amber-500/60 bg-amber-500/10 p-3 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />
+          <div>
+            <p className="font-bold">{t.royaltyHeld}</p>
+            <p className="mt-0.5 text-b2b-muted">{t.royaltyHeldBody}</p>
+            <Link to="/studio/royalty" className="mt-1 inline-flex min-h-11 items-center text-xs font-bold underline underline-offset-4">
+              {t.royaltyHeldLink}
+            </Link>
+          </div>
+        </div>
+      )}
       {editTrack && <TrackEditor track={track} onDone={() => setEditTrack(false)} />}
       {lyricsEditable && <LyricsEditor track={track} open={lyricsOpen} onClose={() => setLyricsOpen(false)} />}
       {edit ? (

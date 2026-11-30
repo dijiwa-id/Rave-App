@@ -255,6 +255,10 @@ const fan = {
     buy: 'Beli tiket',
     signInToBuy: 'Masuk untuk membeli',
     payment: 'Pembayaran',
+    getFree: 'Ambil tiket gratis',
+    freeIssuing: 'Menerbitkan tiket…',
+    freeIssued: 'Tiket gratis terbit! Lihat di Tiket Saya.',
+    freePending: 'Pesanan gratis tercatat — tiket sedang diterbitkan. Cek Tiket Saya sebentar lagi.',
   },
   tickets: {
     paymentConfirming: 'Mengonfirmasi pembayaranmu…',

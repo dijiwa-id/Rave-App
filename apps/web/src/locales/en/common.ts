@@ -66,6 +66,7 @@ const common: Shape<typeof id> = {
     maintenanceDefault: 'transactions are temporarily closed. Please try again later.',
     moduleDisabled: 'This feature has been temporarily disabled by an admin.',
   },
+  money: { free: 'Free' },
   pricing: {
     months: (n) => `${n} ${n === 1 ? 'month' : 'months'}`,
     days: (n) => `${n} ${n === 1 ? 'day' : 'days'}`,

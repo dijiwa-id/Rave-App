@@ -49,6 +49,38 @@ export function yScale(maxValue: number, targetTicks = 4) {
   return { max, ticks };
 }
 
+/** Perkiraan lebar label sumbu (px) untuk teks 11px font label + letter-spacing. */
+export function estimateLabelWidth(text: string) {
+  return Math.ceil(text.length * 6.8 + 4);
+}
+
+/**
+ * Indeks label sumbu X yang ditampilkan tanpa tabrakan. Label pertama (rata kiri) & terakhir (rata kanan) selalu
+ * ada; label di antaranya (rata tengah) disebar merata — jumlah label diturunkan sampai setiap kotak label berjarak
+ * ≥ `gap` px dari tetangganya (sebelumnya label "29 Nov"/"30 Nov" bisa bertumpuk di ujung kanan).
+ */
+export function xTickIndices(n: number, innerW: number, labelW: number, gap = 12): number[] {
+  if (n <= 0) return [];
+  if (n === 1) return [0];
+  // Terlalu sempit untuk dua label → hanya label terakhir (nilai terkini paling relevan).
+  if (innerW < 2 * labelW + gap) return [n - 1];
+  const step = innerW / (n - 1);
+  const box = (i: number): [number, number] => {
+    const x = i * step;
+    if (i === n - 1) return [x - labelW, x];
+    if (i === 0) return [x, x + labelW];
+    return [x - labelW / 2, x + labelW / 2];
+  };
+  const maxK = Math.min(n, Math.floor((innerW + gap) / (labelW + gap)) + 1);
+  for (let k = maxK; k >= 2; k--) {
+    const idx = [...new Set(Array.from({ length: k }, (_, j) => Math.round((j * (n - 1)) / (k - 1))))];
+    let ok = true;
+    for (let m = 1; m < idx.length && ok; m++) ok = box(idx[m]!)[0] >= box(idx[m - 1]!)[1] + gap;
+    if (ok) return idx;
+  }
+  return [0, n - 1];
+}
+
 /**
  * Line/area chart satu seri (satu sumbu — jangan dual-axis). Crosshair snap ke titik terdekat + tooltip;
  * keyboard: fokus lalu ←/→ (Home/End). Tombol "Lihat tabel" menampilkan semua nilai.
@@ -87,14 +119,15 @@ export function LineChart({
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('');
   const base = pad.t + innerH;
   const area = `${line}L${pts[pts.length - 1]!.x.toFixed(1)},${base}L${pts[0]!.x.toFixed(1)},${base}Z`;
-  // Label tanggal: jarak minimum ~72px agar tidak bertabrakan; selalu tampilkan titik pertama & terakhir.
-  const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(innerW / 72))));
-  const showX = (i: number) => i === 0 || i === data.length - 1 || (i % every === 0 && data.length - 1 - i >= every / 2);
   const last = data.length - 1;
   const first = data[0]!.y;
   const change = first > 0 ? (data[last]!.y - first) / first : null;
   const h = hover != null ? pts[hover]! : null;
   const xLabel = (x: string) => (/^\d{4}-\d{2}-\d{2}/.test(x) ? fmt.date(x, { day: 'numeric', month: 'short' }) : x);
+  // Label tanggal tanpa tabrakan: lebar label diperkirakan dari teks terpanjang, dijarangkan sesuai lebar plot.
+  const labelW = Math.max(...data.map((p) => estimateLabelWidth(xLabel(p.x))));
+  const xTicks = new Set(xTickIndices(data.length, innerW, labelW));
+  const showX = (i: number) => xTicks.has(i);
 
   const pick = (clientX: number, el: SVGSVGElement) => {
     const r = el.getBoundingClientRect();
@@ -186,7 +219,7 @@ export function LineChart({
             {/* label sumbu X tanpa tabrakan */}
             {data.map((p, i) =>
               showX(i) ? (
-                <text key={p.x} x={pts[i]!.x} y={H - 9} textAnchor={i === 0 ? 'start' : i === last ? 'end' : 'middle'} {...TICK}>
+                <text key={p.x} x={pts[i]!.x} y={H - 9} textAnchor={last === 0 ? 'middle' : i === last ? 'end' : i === 0 ? 'start' : 'middle'} {...TICK}>
                   {xLabel(p.x)}
                 </text>
               ) : null,

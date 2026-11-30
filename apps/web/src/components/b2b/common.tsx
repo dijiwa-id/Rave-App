@@ -45,7 +45,7 @@ export function OrgSwitcher({ orgs, value, onChange, label }: { orgs: OrgClaim[]
 }
 
 // ---------- Status booking ----------
-const TONE: Partial<Record<BookingStatus, 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple'>> = {
+const TONE: Partial<Record<BookingStatus | 'WITHDRAWN', 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple'>> = {
   INQUIRY: 'blue',
   NEGOTIATING: 'amber',
   AGREED: 'purple',
@@ -63,13 +63,22 @@ const TONE: Partial<Record<BookingStatus, 'neutral' | 'green' | 'blue' | 'amber'
   CANCELLED_BY_ARTIST: 'red',
   FORCE_MAJEURE: 'amber',
   DISPUTED: 'red',
+  WITHDRAWN: 'neutral',
 };
 export function BookingStatusBadge({ status }: { status: string }) {
-  return <Badge tone={TONE[status as BookingStatus] ?? 'neutral'}>{bookingStatusLabel(status)}</Badge>;
+  return (
+    <span title={status}>
+      <Badge tone={TONE[status as BookingStatus | 'WITHDRAWN'] ?? 'neutral'}>{bookingStatusLabel(status)}</Badge>
+    </span>
+  );
 }
 
-// Label dibaca dari kamus saat render (bahasa aktif) — bukan konstanta modul.
-export const bookingStatusLabel = (s: string) => (dict('b2b').bookingStatus as Record<string, string>)[s] ?? s;
+// Label dibaca dari kamus saat render (bahasa aktif) — bukan konstanta modul. Status tak dikenal (API lebih baru
+// dari web) → label generik, tidak pernah melempar atau menampilkan kode mentah.
+export const bookingStatusLabel = (s: string | null | undefined) => {
+  const b2b = dict('b2b');
+  return (s && Object.hasOwn(b2b.bookingStatus, s) ? (b2b.bookingStatus as Record<string, string>)[s] : undefined) ?? b2b.bookingStatusUnknown;
+};
 export const categoryLabels = (): Record<string, string> => dict('b2b').category;
 export const formatLabels = (): Record<string, string> => dict('b2b').format;
 export const zoneLabels = (): Record<string, string> => dict('b2b').zone;

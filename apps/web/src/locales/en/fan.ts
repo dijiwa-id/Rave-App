@@ -259,6 +259,10 @@ const fan: Shape<typeof id> = {
     buy: 'Buy tickets',
     signInToBuy: 'Sign in to buy',
     payment: 'Payment',
+    getFree: 'Get free tickets',
+    freeIssuing: 'Issuing tickets…',
+    freeIssued: 'Free tickets issued! See them in My Tickets.',
+    freePending: 'Free order recorded — tickets are being issued. Check My Tickets shortly.',
   },
   tickets: {
     paymentConfirming: 'Confirming your payment…',

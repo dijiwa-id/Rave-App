@@ -31,7 +31,7 @@ export function EventCard({ e }: { e: EventSummary }) {
       <p className="mt-1 flex items-center gap-1 truncate text-sm text-rave-muted">
         <MapPin className="size-3" /> {e.venue_name}, {e.city}
       </p>
-      {e.min_price != null && <p className="mt-2 text-sm font-bold">{d.shared.from(fmt.idr(e.min_price))}</p>}
+      {e.min_price != null && <p className="mt-2 text-sm font-bold">{e.min_price === 0 ? fmt.price(0) : d.shared.from(fmt.idr(e.min_price))}</p>}
     </Link>
   );
 }

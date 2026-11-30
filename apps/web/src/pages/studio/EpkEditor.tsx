@@ -7,17 +7,8 @@ import { Button, Card, cx, Field, Input, Modal, PageHeader, Select, Textarea, to
 import { QueryState, useCurrentArtist } from '@/components/b2b/common';
 import { EpkView, METRICS } from '@/components/b2b/EpkView';
 import { useDict } from '@/lib/i18n';
+import { riderForEditor, type FullRider } from '@/lib/rider';
 
-const DEFAULT_RIDER = {
-  personnel: { performers: 4, crew: 2, total_travel: 6 },
-  stage: { min_width_m: 6, min_depth_m: 4, riser: [] as string[] },
-  pa_system: { min_spl_db: 100, foh_console: ['Yamaha CL5', 'setara'] },
-  monitors: { wedges: 4, iem_channels: 0 },
-  backline: [] as { item: string; spec: string; substitutable: boolean }[],
-  input_list: [] as { ch: number; source: string; mic: string }[],
-  soundcheck_minutes: 45,
-  hospitality: { green_room: true, meals: 6, hotel_rooms: 0, transport: '' },
-};
 
 function ListEditor({ items, onChange, placeholder }: { items: string[]; onChange: (v: string[]) => void; placeholder: string }) {
   const t = useDict('b2b').studio.epkEditor;
@@ -63,7 +54,7 @@ export default function EpkEditor() {
         achievements: q.data.achievements ?? [],
         members: q.data.members ?? [],
         public_metrics: q.data.public_metrics ?? ['monthly_listeners', 'top_cities'],
-        rider: { ...DEFAULT_RIDER, ...(q.data.rider ?? {}) },
+        rider: riderForEditor(q.data.rider) as unknown as Record<string, unknown>,
       });
   }, [q.data, f]);
 
@@ -89,8 +80,9 @@ export default function EpkEditor() {
     }
   }
 
-  const rider = (f?.rider ?? DEFAULT_RIDER) as typeof DEFAULT_RIDER;
-  const setRider = (r: Partial<typeof DEFAULT_RIDER>) => setF({ ...f!, rider: { ...rider, ...r } });
+  // Normalisasi ulang tiap render murah & aman: rider di state selalu berbentuk lengkap.
+  const rider: FullRider = riderForEditor(f?.rider);
+  const setRider = (r: Partial<FullRider>) => setF({ ...f!, rider: { ...rider, ...r } });
 
   return (
     <div>
