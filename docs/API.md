@@ -315,6 +315,7 @@ Dispute = { id, booking_id, by_party, reason, status: "OPEN"|"RESOLVED", outcome
 - Tambahan endpoint: `GET /v1/booking/artists/:artistId/fee-splits` (manajemen).
 - `Booking` juga memuat `cancellation` (hasil matriks §7.3 bila dibatalkan) dan `payment: { dp_paid, settlement_paid }`.
 - `Epk.stats.*` bernilai `null`/`[]` bila metrik tidak ada di `public_metrics` dan viewer bukan manajemen/promotor terverifikasi/link share. `top_cities` hanya segmen ≥ k=50.
+- `EpkContent.rider` (semua opsional): `{ personnel?: { performers, crew, total_travel }, stage?: { min_width_m, min_depth_m, riser: string[] }, pa_system?: { min_spl_db, foh_console: string[] }, monitors?: { wedges, iem_channels }, backline?: { item, spec, substitutable }[], input_list?: { ch, source, mic }[], soundcheck_minutes?, hospitality?: { green_room, meals, hotel_rooms, transport } }`. PUT menolak bentuk lain (mis. `backline` string → 400; baris backline dengan `item` kosong dibuang; kunci tak dikenal diabaikan). GET menormalisasi data lama (string → daftar, angka teks → angka, bentuk rusak dibuang) sehingga daftar selalu array.
 - Share link: `url` = `/epk/<slug>?token=<token>`; FE memanggil `GET /v1/booking/artists/<slug>/epk?token=`.
 - Discovery dengan `date` hanya mengembalikan artis yang available. Tanpa data playback, Audience Match memakai heuristik kota asal artis.
 - `cancel` sebelum SIGNED → `DECLINED` (kontrak SENT di-VOID). Setelah SIGNED → `CANCELLED_BY_*`/`FORCE_MAJEURE` + event `booking.cancelled` berisi jumlah refund/forfeit.
