@@ -433,6 +433,14 @@ export function UploadMeter({
           ⚠ {w}
         </p>
       ))}
+      {up.stage === 'ready' &&
+        up.meta?.qc?.flags
+          ?.filter((f) => t.qc[f])
+          .map((f) => (
+            <p key={f} className="text-xs font-semibold text-amber-700">
+              ⓘ {t.qc[f]!(up.meta?.sample_rate ? String(+(up.meta.sample_rate / 1000).toFixed(1)) : '', up.meta?.qc?.bandwidth_hz ? String(Math.round(up.meta.qc.bandwidth_hz / 1000)) : '')}
+            </p>
+          ))}
     </div>
   );
 }

@@ -982,3 +982,10 @@ Indeks: playback `008_offline_report` (BRIN `created_at`/`received_at`, parsial 
 - `POST /v1/admin/podcasts/shows/:id/changes` `{ action: approve|reject, reason?, expected_pending_at? }` — terapkan/tolak `shows.pending_changes`. `GET /v1/admin/podcasts/shows?pending=1` menyaring acara dengan perubahan tertunda; `GET .../episodes` kini memuat `pending_shows` dan metadata acara lengkap.
 - Studio `PATCH /v1/studio/podcasts/:id` pada acara tayang + `podcast.require_review` → respons memuat `pending_changes` (versi publik tidak berubah). Respons acara menambah `pending_changes`, `pending_at`, `pending_note`.
 - `cover_url` acara/episode hanya menerima `/v1/catalog/media/<unggahan artwork milik sendiri>` (atau nilai yang tidak berubah) → 422 selain itu.
+
+
+### Audio: QC master & loudness (catatan perubahan)
+- `uploads.audio_meta` (dan `GET /v1/studio/uploads/:id`) kini dapat memuat (aditif): `loudness { integrated_lufs, lra, true_peak_dbtp }`, `qc { version, flags[], bandwidth_hz, slope_db, analyzed_s, effective_sample_rate?, effective_bit_depth? }`, serta `effective_sample_rate` / `effective_bit_depth` di tingkat atas. `flags`: `upsampled_rate`, `padded_bit_depth`, `lossy_origin_suspect`, `true_peak_over`, `too_quiet`, `analysis_partial`. Hanya informasi — master tidak ditolak.
+- `GET /internal/tracks/:id/media` → `loudness_gain_db` dihitung dari `loudness` + `transcoding.loudness_target_lufs` / `transcoding.true_peak_dbtp` bila ada pengukuran (selain itu nilai kolom `tracks.loudness_gain_db`).
+- `streaming.lossless_max_resolution` default `16_44`. Rendisi FLAC dibuat pada min(plafon, resolusi efektif hasil QC).
+- `GET /v1/admin/reports/streaming` menambah KPI egress (`bytes`) dan `extra_tables[0]` "Estimasi egress per kualitas".

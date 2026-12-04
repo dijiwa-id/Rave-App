@@ -11,6 +11,7 @@ export * from './settings.js';
 export * from './ads.js';
 export * from './contract.js';
 export * from './audio.js';
+export * from './audio-qc.js';
 export * from './integrations.js';
 export * from './reports.js';
 export * from './share.js';

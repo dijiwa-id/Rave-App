@@ -2,7 +2,7 @@
 // Antrean = kolom uploads.transcode_status (diklaim FOR UPDATE SKIP LOCKED) → aman untuk banyak replika & pulih setelah restart.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { rename, rm, stat } from 'node:fs/promises';
+import { readdir, rename, rm, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import {
@@ -17,6 +17,7 @@ import {
   type RenditionQuality,
   type Renditions,
 } from '@rave/domain/audio';
+import { AvgSpectrum, analyzeBandwidth, paddedBitDepth, parseEbur128, qcVerdict, QC_VERSION, type AudioQc, type LoudnessMeasure } from '@rave/domain/audio-qc';
 import { qualityPolicy, settings, wakeJob, type Job } from '@rave/service-kit';
 import { UPLOAD_DIR } from './storage.js';
 import { enqueueSpectrumForUpload } from './spectrum.js';
@@ -66,7 +67,7 @@ export function decodePcm(
   src: string,
   sampleRate: number,
   onChunk: (pcm: Float32Array) => void,
-  opts: { timeoutMs: number; maxSeconds: number },
+  opts: { timeoutMs: number; maxSeconds: number; startSeconds?: number },
 ): Promise<void> {
   const bin = ffmpegPath();
   if (!bin) return Promise.reject(new Error('ffmpeg tidak tersedia di server (set FFMPEG_PATH)'));
@@ -74,6 +75,7 @@ export function decodePcm(
   const remote = /^https?:\/\//i.test(src);
   const args = [
     '-hide_banner', '-loglevel', 'error', ...(remote ? [] : ['-nostdin']),
+    ...(opts.startSeconds && !remote ? ['-ss', String(opts.startSeconds)] : []),
     '-i', remote ? 'pipe:0' : src, '-map', '0:a:0', '-vn', '-t', String(opts.maxSeconds),
     '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', '-acodec', 'pcm_f32le', 'pipe:1',
   ];
@@ -179,7 +181,9 @@ async function encode(src: string, stored: string, q: RenditionQuality, m: Audio
   if (q === 'lossless') {
     // FLAC dari master lossless; resolusi dibatasi kebijakan `streaming.lossless_max_resolution` (default 24/96).
     const { sample_rate: rate, bit_depth: depth } = losslessTarget(m, qualityPolicy().losslessCap);
-    args = [...common, '-c:a', 'flac', '-compression_level', '5', '-ar', String(rate), '-sample_fmt', depth > 16 ? 's32' : 's16', ...(depth > 16 ? ['-bits_per_raw_sample', '24'] : []), '-f', 'flac', part];
+    // Turun dari >16 ke 16 bit: dither segitiga (tanpa dither, pemangkasan menambah distorsi kuantisasi).
+    const dither = depth <= 16 && m.bit_depth > 16 ? ['-af', 'aresample=dither_method=triangular_hp'] : [];
+    args = [...common, ...dither, '-c:a', 'flac', '-compression_level', '5', '-ar', String(rate), '-sample_fmt', depth > 16 ? 's32' : 's16', ...(depth > 16 ? ['-bits_per_raw_sample', '24'] : []), '-f', 'flac', part];
     label = losslessLabel('FLAC', { bit_depth: depth, sample_rate: rate });
   } else {
     const p = LOSSY_PROFILE[q];
@@ -196,6 +200,148 @@ async function encode(src: string, stored: string, q: RenditionQuality, m: Audio
   }
   return { url: `/v1/catalog/media/${name}`, codec_label: label, bytes: (await stat(out)).size };
 }
+
+// ───────────────────────── QC teknis & loudness (analisa: docs/ANALISA-AUDIO-PIPELINE.md §4.1–4.2) ─────────────────────────
+const QC_WINDOW_S = 60;
+
+/** Loudness EBU R128 seluruh berkas (ffmpeg `ebur128`); null bila senyap/tak terbaca. */
+export async function measureLoudness(src: string, timeoutMs: number): Promise<LoudnessMeasure | null> {
+  const r = await runFfmpeg(['-nostats', '-i', src, '-map', '0:a:0', '-vn', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], timeoutMs);
+  return parseEbur128(r.stderr);
+}
+
+/** Sampel kanal kiri 32-bit rata-kiri (24-bit → byte terendah = bit 8–15) selama `seconds` dari `start`. */
+function decodeLeftS32(src: string, start: number, seconds: number, timeoutMs: number): Promise<Int32Array> {
+  const bin = ffmpegPath();
+  if (!bin) return Promise.reject(new Error('ffmpeg tidak tersedia di server (set FFMPEG_PATH)'));
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...(start > 0 ? ['-ss', String(start)] : []), '-i', src, '-map', '0:a:0', '-vn', '-t', String(seconds), '-af', 'pan=mono|c0=c0', '-f', 's32le', '-acodec', 'pcm_s32le', 'pipe:1'];
+  return new Promise((resolve, reject) => {
+    const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks: Buffer[] = [];
+    let err = '';
+    p.stdout!.on('data', (c: Buffer) => chunks.push(c));
+    p.stderr!.on('data', (c: Buffer) => (err = (err + c.toString()).slice(-2000)));
+    const t = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    p.on('error', (e) => (clearTimeout(t), reject(e)));
+    p.on('close', (code) => {
+      clearTimeout(t);
+      if (code !== 0) return reject(new Error(`dekode s32 gagal: ${err.trim().slice(-200)}`));
+      const buf = Buffer.concat(chunks);
+      const usable = buf.length - (buf.length % 4);
+      const out = new Int32Array(usable / 4);
+      new Uint8Array(out.buffer).set(buf.subarray(0, usable));
+      resolve(out);
+    });
+  });
+}
+
+/**
+ * Analisis master: loudness (seluruh berkas), bandwidth efektif (jendela 60 dtk di tengah lagu), bit-depth efektif.
+ * Setiap langkah terisolasi — kegagalan satu langkah tidak menggagalkan yang lain, dan fungsi ini TIDAK PERNAH melempar
+ * (QC adalah informasi, bukan gerbang). Hasil selalu memuat objek `qc` agar upload tidak dianalisis berulang.
+ */
+export async function analyzeMaster(src: string, m: AudioMeta, log?: { warn: (o: object, msg: string) => void }): Promise<{ loudness: LoudnessMeasure | null; qc: AudioQc }> {
+  const durS = (m.duration_ms || 0) / 1000;
+  const timeoutMs = Math.min(MAX_RENDITION_TIMEOUT_MS, Math.max(120_000, durS * 4000));
+  let loudness: LoudnessMeasure | null = null;
+  let bandwidth: ReturnType<typeof analyzeBandwidth> = null;
+  let padded: { effective: number } | null = null;
+  let partial = false;
+  let analyzedS = 0;
+  try {
+    loudness = await measureLoudness(src, timeoutMs);
+  } catch (e) {
+    partial = true;
+    log?.warn({ err: (e as Error).message }, 'pengukuran loudness gagal');
+  }
+  if (m.lossless) {
+    const start = Math.max(0, Math.min(durS * 0.3, durS - QC_WINDOW_S));
+    const secs = Math.min(QC_WINDOW_S, durS || QC_WINDOW_S);
+    try {
+      const rate = Math.min(m.sample_rate || 44_100, 96_000);
+      const spec = new AvgSpectrum(4096);
+      await decodePcm(src, rate, (pcm) => spec.push(pcm), { timeoutMs: Math.max(60_000, secs * 4000), maxSeconds: secs, startSeconds: start });
+      const avg = spec.result();
+      bandwidth = avg ? analyzeBandwidth(avg, rate) : null;
+      analyzedS = secs;
+    } catch (e) {
+      partial = true;
+      log?.warn({ err: (e as Error).message }, 'analisis spektrum gagal');
+    }
+    if (m.bit_depth > 16) {
+      try {
+        padded = paddedBitDepth(await decodeLeftS32(src, start, Math.min(30, secs), 60_000), m.bit_depth);
+      } catch (e) {
+        partial = true;
+        log?.warn({ err: (e as Error).message }, 'analisis bit-depth gagal');
+      }
+    }
+  }
+  const qc = qcVerdict({ sampleRate: m.sample_rate, bitDepth: m.bit_depth, lossless: m.lossless, bandwidth, padded, loudness, analyzedS, tpLimit: settings.num('transcoding.true_peak_dbtp') });
+  if (partial) qc.flags.push('analysis_partial');
+  return { loudness, qc };
+}
+
+/** Simpan hasil QC ke uploads.audio_meta (jsonb merge; resolusi efektif di tingkat atas dipakai kebijakan rendisi). */
+export async function saveQc(db: { query: (sql: string, params?: unknown[]) => Promise<unknown[]> }, uploadId: string, r: { loudness: LoudnessMeasure | null; qc: AudioQc }): Promise<Partial<AudioMeta>> {
+  const patch: Partial<AudioMeta> = { qc: r.qc };
+  if (r.loudness) patch.loudness = r.loudness;
+  if (r.qc.effective_sample_rate) patch.effective_sample_rate = r.qc.effective_sample_rate;
+  if (r.qc.effective_bit_depth) patch.effective_bit_depth = r.qc.effective_bit_depth;
+  await db.query(`UPDATE uploads SET audio_meta = coalesce(audio_meta, '{}'::jsonb) || $2::jsonb WHERE id = $1`, [uploadId, JSON.stringify(patch)]);
+  return patch;
+}
+
+/**
+ * Backfill QC untuk upload lama (sebelum fitur ini): satu upload per putaran agar tidak membebani VPS kecil; upload yang
+ * masih antre transcoding dianalisis oleh transcodeJob sendiri. Gagal pun tetap menyimpan `qc` (flag analysis_partial) → tidak diulang.
+ */
+export const qcBackfillJob: Job = {
+  name: 'audio-qc-backfill',
+  everyMs: 2 * 60_000,
+  async run({ db, log }) {
+    if (!settings.bool('transcoding.qc_enabled') || !ffmpegPath()) return;
+    const u = await db.one<{ id: string; stored_name: string; audio_meta: AudioMeta }>(
+      `SELECT id, stored_name, audio_meta FROM uploads
+        WHERE kind = 'audio' AND completed_at IS NOT NULL AND audio_meta IS NOT NULL AND NOT (audio_meta ? 'qc')
+          AND transcode_status IN ('done', 'skipped', 'failed') ORDER BY created_at DESC LIMIT 1`,
+    );
+    if (!u) return;
+    const src = join(UPLOAD_DIR, u.stored_name);
+    const r = existsSync(src)
+      ? await analyzeMaster(src, u.audio_meta, log)
+      : { loudness: null, qc: { version: QC_VERSION, analyzed_s: 0, flags: ['analysis_partial'] } as AudioQc };
+    await saveQc(db, u.id, r);
+    log.info({ uploadId: u.id, flags: r.qc.flags }, 'QC audio (backfill) selesai');
+  },
+};
+
+/**
+ * Hapus berkas `.part` (encode yang terhenti: proses mati/disk penuh) yang lebih tua dari `maxAgeMs`. Encode normal menulis ke `.part`
+ * lalu rename atomik, jadi `.part` tua = sisa yang tidak akan pernah dipakai → membebani storage tanpa nilai.
+ */
+export async function purgeStaleParts(dir: string, maxAgeMs: number, now = Date.now()): Promise<number> {
+  let n = 0;
+  for (const f of await readdir(dir).catch(() => [] as string[])) {
+    if (!f.endsWith('.part')) continue;
+    const st = await stat(join(dir, f)).catch(() => null);
+    if (st?.isFile() && now - st.mtimeMs > maxAgeMs) {
+      await rm(join(dir, f), { force: true }).catch(() => {});
+      n++;
+    }
+  }
+  return n;
+}
+
+export const partCleanupJob: Job = {
+  name: 'audio-part-cleanup',
+  everyMs: 60 * 60_000,
+  async run({ log }) {
+    // Batas 6 jam > batas waktu terburuk satu encode (30 mnt) & STALE_MIN job (2 jam): encode yang masih berjalan tidak tersentuh.
+    const n = await purgeStaleParts(UPLOAD_DIR, 6 * 3600_000);
+    if (n) log.info({ removed: n }, 'berkas .part sisa encode dibersihkan');
+  },
+};
 
 /** Status transcoding untuk upload audio yang baru selesai diunggah. */
 export function initialTranscodeStatus(): 'pending' | 'skipped' {
@@ -239,13 +385,20 @@ export const transcodeJob: Job = {
         const src = join(UPLOAD_DIR, j.stored_name);
         // Kebijakan: FLAC hanya dibuat bila mode eager atau sudah diminta Premium; rendisi yang sudah ada tidak di-encode ulang.
         const have = j.renditions ?? {};
-        const plan = plannedRenditions(j.audio_meta, enabledRenditions(), qualityPolicy(), !!j.lossless_requested_at).filter((q) => !have[q]?.url);
+        // QC dulu (sekali per upload): resolusi efektif memengaruhi rencana rendisi lossless. Tidak pernah melempar.
+        let meta = j.audio_meta;
+        if (settings.bool('transcoding.qc_enabled') && !meta.qc && existsSync(src)) {
+          const r = await analyzeMaster(src, meta, log);
+          meta = { ...meta, ...(await saveQc(db, j.id, r)) };
+          if (r.qc.flags.length) log.info({ uploadId: j.id, flags: r.qc.flags }, 'QC audio: master ditandai');
+        }
+        const plan = plannedRenditions(meta, enabledRenditions(), qualityPolicy(), !!j.lossless_requested_at).filter((q) => !have[q]?.url);
         // Batas waktu per rendisi: 4× durasi lagu, minimal 2 menit.
-        const timeoutMs = Math.min(MAX_RENDITION_TIMEOUT_MS, Math.max(120_000, (j.audio_meta.duration_ms || 0) * 4));
+        const timeoutMs = Math.min(MAX_RENDITION_TIMEOUT_MS, Math.max(120_000, (meta.duration_ms || 0) * 4));
         const out: Renditions = {};
         try {
           if (!existsSync(src)) throw new Error('berkas master tidak ditemukan');
-          for (const q of plan) out[q] = await encode(src, j.stored_name, q, j.audio_meta, timeoutMs);
+          for (const q of plan) out[q] = await encode(src, j.stored_name, q, meta, timeoutMs);
           await db.query(
             `UPDATE uploads SET renditions = coalesce(renditions, '{}'::jsonb) || $2::jsonb, transcode_status = 'done', transcode_error = NULL, transcoded_at = now() WHERE id = $1`,
             [j.id, JSON.stringify(out)],

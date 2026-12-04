@@ -52,6 +52,12 @@ export interface AudioMeta {
   channels: number;
   bitrate_kbps: number;
   duration_ms: number;
+  /** Hasil QC (catalog, transcoding): resolusi yang SEBENARNYA membawa informasi — lebih rendah dari label bila master upsample/padded. */
+  effective_sample_rate?: number;
+  effective_bit_depth?: number;
+  /** Pengukuran loudness (EBU R128); gain dihitung saat dibaca dari target di pengaturan. */
+  loudness?: { integrated_lufs: number; lra: number; true_peak_dbtp: number };
+  qc?: { version: number; flags: string[]; bandwidth_hz?: number; slope_db?: number; analyzed_s: number; effective_sample_rate?: number; effective_bit_depth?: number };
 }
 
 export interface Rendition {
@@ -95,7 +101,8 @@ export interface QualityPolicy {
   losslessCap: LosslessCap;
   losslessMode: LosslessMode;
 }
-export const DEFAULT_QUALITY_POLICY: QualityPolicy = { freeMax: 'normal', premiumMax: 'lossless', losslessEnabled: true, losslessCap: '24_96', losslessMode: 'on_demand' };
+// Default plafon lossless = CD 16/44.1: Hi-Res 24/96 ≈ 3× bandwidth & storage per jam dengar (analisa: docs/ANALISA-AUDIO-PIPELINE.md §4.3).
+export const DEFAULT_QUALITY_POLICY: QualityPolicy = { freeMax: 'normal', premiumMax: 'lossless', losslessEnabled: true, losslessCap: '16_44', losslessMode: 'on_demand' };
 
 const rank = (q: RenditionQuality) => RENDITION_ORDER.indexOf(q);
 const minQ = (a: RenditionQuality, b: RenditionQuality) => (rank(a) <= rank(b) ? a : b);
@@ -120,17 +127,22 @@ export function tierMax(policy: QualityPolicy, o: { premium: boolean; preview: b
   return policy.losslessEnabled ? policy.premiumMax : minQ(policy.premiumMax, 'high');
 }
 
-/** Master FLAC yang sudah di dalam batas resolusi bisa langsung disajikan sebagai versi Lossless (hemat storage). */
+/**
+ * Master FLAC yang resolusinya tidak melebihi target lossless (batas kebijakan ∩ resolusi efektif) langsung disajikan sebagai
+ * versi Lossless (hemat storage). Master yang "kelihatan" hi-res tetapi efektifnya CD tidak dipakai ulang → dibuat versi 16/44.1.
+ */
 export function masterReusableAsLossless(m: AudioMeta | null | undefined, cap: LosslessCap): boolean {
   if (!m?.lossless || m.codec !== 'flac') return false;
-  const c = LOSSLESS_CAPS[cap];
-  return (m.bit_depth || 16) <= c.bit_depth && (m.sample_rate || 44_100) <= c.sample_rate;
+  const t = losslessTarget(m, cap);
+  return (m.bit_depth || 16) <= t.bit_depth && (m.sample_rate || 44_100) <= t.sample_rate;
 }
 
-/** Resolusi FLAC yang dihasilkan dari master lossless dengan batas kebijakan. */
-export function losslessTarget(m: Pick<AudioMeta, 'bit_depth' | 'sample_rate'>, cap: LosslessCap) {
+/** Resolusi FLAC yang dihasilkan dari master lossless: dibatasi kebijakan DAN resolusi efektif hasil QC (tanpa menyimpan "udara"). */
+export function losslessTarget(m: Pick<AudioMeta, 'bit_depth' | 'sample_rate'> & Partial<Pick<AudioMeta, 'effective_bit_depth' | 'effective_sample_rate'>>, cap: LosslessCap) {
   const c = LOSSLESS_CAPS[cap];
-  return { bit_depth: Math.min(m.bit_depth > 16 ? 24 : 16, c.bit_depth), sample_rate: Math.min(m.sample_rate || 44_100, c.sample_rate) };
+  const bits = Math.min(m.effective_bit_depth ?? m.bit_depth, m.bit_depth);
+  const rate = Math.min(m.effective_sample_rate ?? m.sample_rate ?? 44_100, m.sample_rate || 44_100);
+  return { bit_depth: Math.min(bits > 16 ? 24 : 16, c.bit_depth), sample_rate: Math.min(rate || 44_100, c.sample_rate) };
 }
 
 /**

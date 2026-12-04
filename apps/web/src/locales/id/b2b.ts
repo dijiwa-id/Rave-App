@@ -913,6 +913,14 @@ const b2b = {
         eta: (t: string) => `±${t}`,
         network: 'Koneksi terputus saat mengunggah. Cek internetmu lalu coba lagi.',
         transcodeFailed: (msg: string) => `Pengolahan audio gagal${msg ? ` (${msg})` : ''}. Unggah ulang master ya.`,
+        // Hasil QC teknis (informasi — master tidak pernah ditolak karenanya).
+        qc: {
+          upsampled_rate: (khz: string, bw: string) => `Master ${khz} kHz ini tampak hasil upsample (isi audio hanya sampai ±${bw} kHz). Disajikan pada resolusi efektifnya agar hemat bandwidth — unggah master asli bila ada.`,
+          padded_bit_depth: () => 'Master 24-bit ini tampak berasal dari 16-bit (bit rendah kosong). Disajikan sebagai 16-bit.',
+          lossy_origin_suspect: () => 'Pita frekuensi terpotong tajam seperti sumber MP3/AAC. Pastikan ini master asli, bukan hasil konversi.',
+          true_peak_over: () => 'Puncak sinyal melewati 0 dBTP (clipping antar-sampel). Beri headroom saat mastering.',
+          too_quiet: () => 'Master sangat pelan (< −30 LUFS). Volume akan dikoreksi saat pemutaran.',
+        } as Record<string, (a: string, b: string) => string>,
       },
     },
     profile: {

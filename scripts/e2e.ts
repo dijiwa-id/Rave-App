@@ -233,9 +233,9 @@ console.log('\n▶ Master multi-format & rendisi (Artist Studio)');
   const up = await put.json();
   check('upload master FLAC 24/96: probe lossless + antre transcoding', put.status === 200 && up.meta?.lossless === true && up.meta?.bit_depth === 24 && up.meta?.sample_rate === 96000 && up.transcode_status === 'pending', up);
   const done = await until(() => call(AT, 'GET', `/v1/studio/uploads/${init.data?.upload_id}`), (r) => ['done', 'failed'].includes(r.data?.transcode_status), 90_000, 1000);
-  // Kebijakan kualitas (default transcoding.lossless_mode = on_demand, batas 24/96): master FLAC 24/96 sudah di dalam batas
-  // → dipakai ulang sebagai versi Lossless, tidak ada salinan FLAC kedua (hemat storage). Rendisi lossy tetap dibuat.
-  check('transcoding → AAC 64/160/320; master FLAC 24/96 dipakai ulang (tanpa salinan FLAC)', done.data?.transcode_status === 'done' && Object.keys(done.data.renditions ?? {}).sort().join() === 'high,low,normal', done.data);
+  // Kebijakan kualitas (default transcoding.lossless_mode = on_demand, batas 16/44,1): FLAC 16/44,1 dibuat saat diminta Premium,
+  // bukan saat unggah (hemat storage & bandwidth). Rendisi lossy tetap dibuat; QC teknis tersimpan di audio_meta.qc.
+  check('transcoding → AAC 64/160/320 (FLAC on-demand, tidak eager); QC & loudness terukur', done.data?.transcode_status === 'done' && Object.keys(done.data.renditions ?? {}).sort().join() === 'high,low,normal' && done.data?.audio_meta?.qc?.version === 1 && Number.isFinite(done.data?.audio_meta?.loudness?.integrated_lufs), done.data);
   const baseUrl = String(up.public_url).replace(/\.flac$/, '');
   // Batch 2 — split hak wajib disetujui semua pihak sebelum QC meloloskan rilis; undangan dikirim ke pihak.
   {

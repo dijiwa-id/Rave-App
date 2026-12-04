@@ -9,7 +9,7 @@ import { seed } from './seed.js';
 import { syncGenres } from './genres-sync.js';
 import { studioRoutes } from './studio.js';
 import { podcastRoutes } from './podcasts.js';
-import { transcodeJob } from './audio.js';
+import { partCleanupJob, qcBackfillJob, transcodeJob } from './audio.js';
 import { spectrumJob, spectrumRoutes } from './spectrum.js';
 import { offlineArtifactJob, offlineRoutes } from './offline.js';
 
@@ -32,7 +32,7 @@ const svc = createService({
   migrationsDir: new URL('../migrations/', import.meta.url),
   routes,
   consumers,
-  jobs: [scheduledReleaseJob, listenersDecayJob, transcodeJob, spectrumJob, offlineArtifactJob],
+  jobs: [scheduledReleaseJob, listenersDecayJob, transcodeJob, qcBackfillJob, partCleanupJob, spectrumJob, offlineArtifactJob],
   stats: async ({ db }) =>
     (await db.one(
       `SELECT (SELECT count(*) FROM artists)::int AS artists,

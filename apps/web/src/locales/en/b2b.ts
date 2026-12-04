@@ -913,6 +913,14 @@ const b2b: Shape<typeof id> = {
         eta: (t: string) => `~${t}`,
         network: 'The connection dropped while uploading. Check your internet and try again.',
         transcodeFailed: (msg: string) => `Audio processing failed${msg ? ` (${msg})` : ''}. Please re-upload the master.`,
+        // Technical QC results (informational — masters are never rejected because of them).
+        qc: {
+          upsampled_rate: (khz: string, bw: string) => `This ${khz} kHz master looks upsampled (audio content only reaches ±${bw} kHz). It is served at its effective resolution to save bandwidth — upload the original master if you have it.`,
+          padded_bit_depth: () => 'This 24-bit master looks like 16-bit audio (empty low bits). It is served as 16-bit.',
+          lossy_origin_suspect: () => 'The frequency band is cut off sharply like an MP3/AAC source. Make sure this is the original master, not a conversion.',
+          true_peak_over: () => 'Peak level exceeds 0 dBTP (inter-sample clipping). Leave some headroom when mastering.',
+          too_quiet: () => 'Very quiet master (< −30 LUFS). Volume will be corrected on playback.',
+        } as Record<string, (a: string, b: string) => string>,
       },
     },
     profile: {

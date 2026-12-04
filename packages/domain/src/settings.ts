@@ -539,7 +539,8 @@ export const SETTINGS: SettingDef[] = [
 
   // ---- Transcoding ----
   { key: 'transcoding.enabled', group: 'transcoding', label: 'Transcoding otomatis', description: 'Master yang diunggah diolah menjadi rendisi streaming (AAC 64/160/320 + FLAC dari master lossless). Mati = master diputar apa adanya; master lossless tidak bisa diputar pengguna Gratis sampai rendisi standar tersedia.', type: 'boolean', default: true, consumers: ['catalog'], dangerous: true },
-  { key: 'transcoding.loudness_target_lufs', group: 'transcoding', label: 'Target loudness', description: 'Normalisasi integrated loudness (ITU-R BS.1770 / EBU R128). Standar layanan streaming: −14 LUFS.', type: 'number', default: -14, min: -23, max: -9, step: 0.5, unit: 'LUFS', consumers: ['catalog', 'playback'], planned: 'Butuh worker transcoding (ffmpeg).' },
+  { key: 'transcoding.qc_enabled', group: 'transcoding', label: 'QC teknis & pengukuran loudness', description: 'Saat transcoding, ukur loudness (EBU R128), bandwidth efektif, dan bit-depth efektif master. Hi-Res palsu (upsample/padding) ditandai & tidak disimpan/dikirim pada resolusi semu; gain normalisasi dihitung dari pengukuran. Tidak pernah menolak master. Mati = lewati analisis.', type: 'boolean', default: true, consumers: ['catalog'] },
+  { key: 'transcoding.loudness_target_lufs', group: 'transcoding', label: 'Target loudness', description: 'Normalisasi integrated loudness (ITU-R BS.1770 / EBU R128). Standar layanan streaming: −14 LUFS.', type: 'number', default: -14, min: -23, max: -9, step: 0.5, unit: 'LUFS', consumers: ['catalog', 'playback'], planned: 'Belum dipakai: VOD disajikan sebagai berkas progresif (HTTP Range); HLS/CMAF dijadwalkan setelah CDN & klien native.' },
   { key: 'transcoding.true_peak_dbtp', group: 'transcoding', label: 'Batas true peak', description: 'Puncak maksimum setelah normalisasi untuk mencegah clipping saat dikodekan ke format lossy.', type: 'number', default: -1, min: -3, max: 0, step: 0.1, unit: 'dBTP', consumers: ['catalog'], planned: 'Butuh worker transcoding (ffmpeg).' },
   { key: 'transcoding.renditions', group: 'transcoding', label: 'Rendisi streaming', description: 'Format yang dihasilkan dari master. Pilihan: aac_48 (Hemat, AAC 64), aac_160 (Normal), aac_320 (Tinggi — Premium), flac (Lossless — Premium, hanya dari master lossless).', type: 'list', default: ['aac_48', 'aac_160', 'aac_320', 'flac'], consumers: ['catalog', 'playback'] },
   {
@@ -609,9 +610,9 @@ export const SETTINGS: SettingDef[] = [
     key: 'streaming.lossless_max_resolution',
     group: 'streaming',
     label: 'Resolusi Lossless maksimum',
-    description: 'Batas resolusi FLAC yang di-stream & disimpan. Hi-Res 24/96 ≈ 3× ukuran CD 16/44.1 — turunkan untuk menghemat storage & bandwidth. Master FLAC di dalam batas dipakai ulang tanpa salinan kedua.',
+    description: 'Batas resolusi FLAC yang di-stream & disimpan. Default CD 16/44.1; Hi-Res 24/96 ≈ 3× bandwidth & storage per jam dengar — naikkan hanya bila CDN murah atau Hi-Res dijual sebagai tier berbayar. Master FLAC di dalam batas (dan resolusi efektif hasil QC) dipakai ulang tanpa salinan kedua.',
     type: 'enum',
-    default: '24_96',
+    default: '16_44',
     options: [
       { value: '16_44', label: 'CD — 16-bit / 44.1 kHz' },
       { value: '24_48', label: 'Studio — 24-bit / 48 kHz' },

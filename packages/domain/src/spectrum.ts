@@ -49,7 +49,7 @@ export function bandOf(f: number, bands = SPECTRUM_BANDS, fMin = SPECTRUM_F_MIN,
 }
 
 /** FFT kompleks in-place radix-2 (re/im panjang 2^k). */
-function fft(re: Float64Array, im: Float64Array, cos: Float64Array, sin: Float64Array) {
+export function fft(re: Float64Array, im: Float64Array, cos: Float64Array, sin: Float64Array) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
