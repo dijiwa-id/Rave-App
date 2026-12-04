@@ -202,7 +202,8 @@ function Workspace({ period, manage, t }: { period: string; manage: boolean; t: 
             {/* Input & aksi */}
             <Card title={t.inputs}>
               <div className="space-y-4">
-                <p className="text-xs text-b2b-muted">{t.premiumAuto(fmt.idr(p.revenue.premium_auto))}</p>
+                <p className={cx('text-xs', p.revenue.source === 'estimate' ? 'text-amber-500' : 'text-b2b-muted')}>{t.premiumAuto(fmt.idr(p.revenue.premium_auto), p.revenue.source === 'billing')}</p>
+                {p.reopened && <p className="text-xs text-b2b-muted">{t.reopenedNote(p.reopened.count, p.reopened.by ?? '—')}</p>}
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={override} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setOverride(e.target.checked)} /> {t.premiumOverride}
                 </label>

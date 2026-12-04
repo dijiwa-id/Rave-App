@@ -620,6 +620,7 @@ export const SETTINGS: SettingDef[] = [
     public: true,
     consumers: ['playback', 'catalog', 'web'],
   },
+  { key: 'streaming.fraud_max_same_track_per_day', group: 'streaming', label: 'Batas stream lagu sama per hari', description: 'Stream qualified dari satu pendengar untuk lagu yang sama dalam satu hari WIB di atas batas ini tidak dihitung royalti (pola putar berulang/farming). Stream tetap tercatat di analitik.', type: 'number', default: 50, min: 10, max: 1000, unit: 'stream', consumers: ['playback'] },
   { key: 'streaming.fraud_max_streams_per_hour', group: 'streaming', label: 'Batas stream qualified per jam', description: 'Di atas ini stream ditandai fraud (RATE_LIMIT) dan tidak dihitung royalti.', type: 'number', default: 120, min: 10, max: 1000, unit: 'stream', consumers: ['playback'] },
   { key: 'streaming.play_events_retention_days', group: 'streaming', label: 'Retensi log putar mentah', description: 'Log putar mentah (start/progress/complete/skip) lebih tua dari ini diringkas ke agregat harian per lagu/episode lalu dihapus — hanya bila periode royalti waktunya sudah diterbitkan (periode terbuka tidak pernah disentuh). Royalti & analitik tidak membaca log mentah. Minimum 90 hari.', type: 'number', default: 90, min: 90, max: 730, unit: 'hari', consumers: ['playback'] },
 

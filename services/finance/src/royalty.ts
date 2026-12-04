@@ -11,6 +11,7 @@ import {
   PERIOD_RE,
   periodRange,
   premiumRevenue,
+  premiumRevenueFromOrders,
   previousPeriod,
   adRevenue,
   scaleTo,
@@ -39,6 +40,7 @@ import {
   requirePermission,
   requireSuperAdmin,
   settings,
+  audit,
   unprocessable,
   uuidv7,
   type AuthUser,
@@ -49,6 +51,7 @@ import {
 } from '@rave/service-kit';
 import { C, D, payableAccount, post, serial } from './ledger.js';
 import { FAST_CLOCK } from './jobs.js';
+import { premiumOrdersForPeriod } from './premium.js';
 import { readFile } from 'node:fs/promises';
 import { buildLmknWorkbook, LMKN_LOG_COLUMNS, lmknLogValues, mmss, type LmknIdentity, type LmknLogRow } from './lmkn.js';
 
@@ -97,7 +100,7 @@ interface Party {
 // Perhitungan draf
 // ---------------------------------------------------------------------------------------------------------------------
 
-export async function computePeriod(db: Db, period: string, input: { adRevenue: number; premiumRevenue: number | null; note?: string | null; by: AuthUser | null }) {
+export async function computePeriod(db: Db, period: string, input: { adRevenue: number; premiumRevenue: number | null; note?: string | null; by: AuthUser | null; ip?: string }) {
   const { from, to } = periodRange(period);
   if (to.getTime() > Date.now() && !(ALLOW_OPEN_PERIOD && period === currentPeriod())) throw conflict('Periode belum berakhir — royalti dihitung setelah bulan ditutup');
   const existing = await db.one(`SELECT status FROM royalty_periods WHERE period=$1`, [period]);
@@ -105,18 +108,30 @@ export async function computePeriod(db: Db, period: string, input: { adRevenue: 
 
   // 1. Data mentah dari service pemilik.
   const q = `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
-  const [streamRes, premRes, impRes] = await Promise.all([
-    callService<{ rows: { user_id: string; track_id: string; artist_id: string; n: number }[]; cities: { track_id: string; city: string; n: number }[]; usage: { day: string; track_id: string; first_time: string; plays: number; listeners: number }[]; excluded: { streams: number; listeners: number }; offline?: { streams: number; listeners: number; played_before_period: number } }>('finance', 'playback', `/internal/royalty/streams?${q}`),
-    callService<{ data: { user_id: string; member_type: PremiumMember['memberType']; member_updated_at: string | null; member_until: string | null }[] }>('finance', 'iam', '/internal/royalty/premium'),
+  const [streamRes, impRes, billedOrders] = await Promise.all([
+    callService<{ rows: { user_id: string; track_id: string; artist_id: string; n: number }[]; cities: { track_id: string; city: string; n: number }[]; usage: { day: string; track_id: string; first_time: string; plays: number; listeners: number }[]; excluded: { streams: number; listeners: number; by_reason?: { reason: string; streams: number; listeners: number }[]; top?: { user_id: string; reason: string; streams: number }[] }; offline?: { streams: number; listeners: number; played_before_period: number } }>('finance', 'playback', `/internal/royalty/streams?${q}`),
     callService<{ data: { user_id: string; n: number }[] }>('finance', 'ads', `/internal/royalty/impressions?${q}`),
+    premiumOrdersForPeriod(db, period),
   ]);
 
-  // 2. Atribusi pendapatan per pendengar (DPP Premium prorata; iklan menurut impresi) → angka final Finance.
-  const premAuto = premiumRevenue(
-    premRes.data.map((m) => ({ userId: m.user_id, memberType: m.member_type, since: m.member_updated_at ? new Date(m.member_updated_at) : null, until: m.member_until ? new Date(m.member_until) : null })),
-    { INDIVIDUAL: num('subscription.price_individual_idr'), STUDENT: num('subscription.price_student_idr'), DUO: num('subscription.price_duo_idr'), ppnPct: num('finance.subscription_ppn_pct') },
-    period,
-  );
+  // 2. Atribusi pendapatan per pendengar → angka final Finance. Premium: DPP pesanan lunas (historis) bila ada tagihan di periode;
+  //    tanpa tagihan (dev/seed) jatuh ke estimasi dari keanggotaan saat ini dan ditandai sebagai anomali agar Finance tahu.
+  let premiumSource: 'billing' | 'estimate' = 'estimate';
+  let premAuto: Map<string, number>;
+  if (billedOrders.length) {
+    const duo = billedOrders.some((o) => o.plan === 'DUO')
+      ? await callService<{ data: { owner_id: string; member_id: string; accepted_at: string; ended_at: string | null }[] }>('finance', 'iam', `/internal/royalty/duo?${q}`)
+      : { data: [] };
+    premAuto = premiumRevenueFromOrders(billedOrders, duo.data.map((d) => ({ ownerId: d.owner_id, memberId: d.member_id, from: new Date(d.accepted_at), to: d.ended_at ? new Date(d.ended_at) : null })), period);
+    premiumSource = 'billing';
+  } else {
+    const premRes = await callService<{ data: { user_id: string; member_type: PremiumMember['memberType']; member_updated_at: string | null; member_until: string | null }[] }>('finance', 'iam', '/internal/royalty/premium');
+    premAuto = premiumRevenue(
+      premRes.data.map((m) => ({ userId: m.user_id, memberType: m.member_type, since: m.member_updated_at ? new Date(m.member_updated_at) : null, until: m.member_until ? new Date(m.member_until) : null })),
+      { INDIVIDUAL: num('subscription.price_individual_idr'), STUDENT: num('subscription.price_student_idr'), DUO: num('subscription.price_duo_idr'), ppnPct: num('finance.subscription_ppn_pct') },
+      period,
+    );
+  }
   const premAutoTotal = Math.round([...premAuto.values()].reduce((a, b) => a + b, 0));
   const prem = scaleTo(premAuto, input.premiumRevenue);
   const ads = adRevenue(input.adRevenue, new Map(impRes.data.map((r) => [r.user_id, r.n])));
@@ -267,7 +282,16 @@ export async function computePeriod(db: Db, period: string, input: { adRevenue: 
       anomalies.push({ kind: 'RATE_OUTLIER', severity: 'warn', message: `Tarif per stream ${r.toFixed(2)} (> 5× median ${median.toFixed(2)}) — konsentrasi pendengar Premium kecil`, ref: t.trackId });
     if (t.listeners === 1 && t.streams >= 50) anomalies.push({ kind: 'SINGLE_LISTENER', severity: 'warn', message: `${t.streams} stream dari satu pendengar`, ref: t.trackId });
   }
-  if (streamRes.excluded.streams) anomalies.push({ kind: 'FRAUD_EXCLUDED', severity: 'info', message: `${streamRes.excluded.streams} stream dari ${streamRes.excluded.listeners} pendengar dikecualikan (fraud)` });
+  if (streamRes.excluded.streams) {
+    const why = (streamRes.excluded.by_reason ?? []).map((r) => `${r.reason}: ${r.streams}`).join(', ');
+    anomalies.push({ kind: 'FRAUD_EXCLUDED', severity: 'info', message: `${streamRes.excluded.streams} stream dari ${streamRes.excluded.listeners} pendengar dikecualikan (fraud)${why ? ` — ${why}` : ''}` });
+    // Antrean tinjauan: pendengar dengan stream dikecualikan terbanyak (rujukan untuk investigasi akun).
+    for (const t of (streamRes.excluded.top ?? []).slice(0, 5)) anomalies.push({ kind: 'FRAUD_TOP_USER', severity: 'warn', message: `${t.streams} stream dikecualikan (${t.reason}) dari satu akun — tinjau akun`, ref: t.user_id });
+  }
+  if (premiumSource === 'estimate')
+    anomalies.push({ kind: 'PREMIUM_ESTIMATED', severity: 'warn', message: 'Tidak ada pesanan Premium lunas di periode ini — pendapatan Premium memakai ESTIMASI dari keanggotaan saat ini. Isi angka final Finance sebelum menyetujui.' });
+  else if (input.premiumRevenue != null && premAutoTotal > 0 && Math.abs(input.premiumRevenue - premAutoTotal) > premAutoTotal * 0.02)
+    anomalies.push({ kind: 'PREMIUM_OVERRIDE_DIFF', severity: 'warn', message: `Angka Premium manual ${input.premiumRevenue} berbeda ${Math.round(((input.premiumRevenue - premAutoTotal) * 100) / premAutoTotal)}% dari DPP tagihan ${premAutoTotal}` });
   const heldCount = trackRows.filter((t) => t.held_reason).length;
   if (heldCount) anomalies.push({ kind: 'HELD', severity: 'warn', message: `${heldCount} lagu ditahan (split belum disetujui / registri hak tidak lengkap)` });
   const unclaimedEmails = new Set(lines.filter((l) => l.party.type === 'unclaimed').map((l) => l.party.email));
@@ -299,15 +323,15 @@ export async function computePeriod(db: Db, period: string, input: { adRevenue: 
       `INSERT INTO royalty_periods (period, status, model, rightsholder_share_pct, publishing_share_pct, reserve_pct, withholding_pct, min_payable, hybrid_floor,
          premium_revenue_auto, premium_revenue, premium_override, ad_revenue, attributed_revenue, rightsholder_pool, distributed, held, unclaimed, released_held,
          streams, listeners, listeners_direct, listeners_pooled, premium_listeners, excluded_streams, excluded_listeners, tracks, parties, anomalies, note,
-         computed_at, computed_by, computed_by_name)
-       VALUES ($1,'DRAFT',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29, now(), $30, $31)`,
+         computed_at, computed_by, computed_by_name, premium_source)
+       VALUES ($1,'DRAFT',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29, now(), $30, $31, $32)`,
       [
         period, cfg.model, cfg.rightsholderSharePct, pubPct, stCfg.reservePct, stCfg.withholdingPct, stCfg.minPayable, cfg.hybridFloor,
         premAutoTotal, input.premiumRevenue ?? premAutoTotal, input.premiumRevenue != null, input.adRevenue, result.revenue.total, result.rightsholderPool,
         distributed, held, unclaimed, releasedHeldTotal,
         result.tracks.reduce((a, t) => a + t.streams, 0), result.listeners.total, result.listeners.direct, result.listeners.pooled,
         [...byUser.values()].filter((l) => l.premium > 0).length, streamRes.excluded.streams, streamRes.excluded.listeners, result.tracks.length, statements.length,
-        JSON.stringify(anomalies), input.note ?? null, input.by?.sub && isUuid(input.by.sub) ? input.by.sub : null, input.by?.name ?? (input.by ? input.by.email : 'Sistem'),
+        JSON.stringify(anomalies), input.note ?? null, input.by?.sub && isUuid(input.by.sub) ? input.by.sub : null, input.by?.name ?? (input.by ? input.by.email : 'Sistem'), premiumSource,
       ],
     );
     for (const t of trackRows)
@@ -341,6 +365,14 @@ export async function computePeriod(db: Db, period: string, input: { adRevenue: 
     await c.query(`UPDATE royalty_periods SET anomalies = anomalies || $2::jsonb WHERE period=$1`, [
       period, JSON.stringify(releasedHeld.length || claimed.length ? [{ kind: 'RELEASES', severity: 'info', message: `${releasedHeld.length} lagu tertahan dilepas, ${claimed.length} baris tak bertuan diklaim`, ref: JSON.stringify({ held: releasedHeld.map((r) => [r.period, r.track_id]), claimed }) }] : []),
     ]);
+    await audit(c, {
+      actorId: input.by?.sub && isUuid(input.by.sub) ? input.by.sub : null,
+      action: 'royalty.compute',
+      entity: 'royalty_period',
+      entityId: period,
+      data: { ad_revenue: input.adRevenue, premium_override: input.premiumRevenue, premium_source: premiumSource, pool: result.rightsholderPool, distributed, held, unclaimed, streams: result.tracks.reduce((a, t) => a + t.streams, 0), anomalies: anomalies.length, auto: !input.by },
+      ip: input.ip,
+    });
   });
   return periodDetail(db, period);
 }
@@ -349,7 +381,7 @@ export async function computePeriod(db: Db, period: string, input: { adRevenue: 
 // Persetujuan & penerbitan
 // ---------------------------------------------------------------------------------------------------------------------
 
-export async function approvePeriod(db: Db, period: string, u: AuthUser) {
+export async function approvePeriod(db: Db, period: string, u: AuthUser, ip?: string) {
   await serial(db, async (c) => {
     const p = (await c.query(`SELECT * FROM royalty_periods WHERE period=$1 FOR UPDATE`, [period])).rows[0];
     if (!p) throw notFound('Periode royalti');
@@ -357,13 +389,25 @@ export async function approvePeriod(db: Db, period: string, u: AuthUser) {
     // Kontrol ganda: penyetuju ≠ penghitung (Super Admin boleh, tercatat atas namanya).
     if (p.computed_by && p.computed_by === u.sub && !isSuperAdmin(u)) throw forbidden('Persetujuan harus oleh anggota Finance lain (kontrol ganda)');
     await c.query(`UPDATE royalty_periods SET status='APPROVED', approved_at=now(), approved_by=$2, approved_by_name=$3 WHERE period=$1`, [period, u.sub, u.name ?? u.email]);
+    await audit(c, { actorId: isUuid(u.sub) ? u.sub : null, action: 'royalty.approve', entity: 'royalty_period', entityId: period, data: { computed_by: p.computed_by_name ?? null, distributed: Number(p.distributed), held: Number(p.held), pool: Number(p.rightsholder_pool) }, ip });
   });
   return periodDetail(db, period);
 }
 
-export async function reopenPeriod(db: Db, period: string) {
-  const r = await db.query(`UPDATE royalty_periods SET status='DRAFT', approved_at=NULL, approved_by=NULL, approved_by_name=NULL WHERE period=$1 AND status='APPROVED' RETURNING period`, [period]);
-  if (!r.length) throw conflict('Hanya periode berstatus disetujui yang dapat dibuka kembali');
+export async function reopenPeriod(db: Db, period: string, u?: AuthUser | null, ip?: string) {
+  await serial(db, async (c) => {
+    const r = (
+      await c.query(
+        `UPDATE royalty_periods p SET status='DRAFT', approved_at=NULL, approved_by=NULL, approved_by_name=NULL,
+                reopened_at=now(), reopened_by=$2, reopened_by_name=$3, reopen_count=p.reopen_count+1
+           FROM (SELECT period, approved_by_name FROM royalty_periods WHERE period=$1 AND status='APPROVED' FOR UPDATE) o
+          WHERE p.period = o.period RETURNING o.approved_by_name AS prev_approver, p.reopen_count`,
+        [period, u?.sub && isUuid(u.sub) ? u.sub : null, u ? (u.name ?? u.email) : 'Sistem'],
+      )
+    ).rows[0];
+    if (!r) throw conflict('Hanya periode berstatus disetujui yang dapat dibuka kembali');
+    await audit(c, { actorId: u?.sub && isUuid(u.sub) ? u.sub : null, action: 'royalty.reopen', entity: 'royalty_period', entityId: period, data: { reopen_count: r.reopen_count, previously_approved_by: r.prev_approver ?? null }, ip });
+  });
   return periodDetail(db, period);
 }
 
@@ -405,7 +449,7 @@ async function publishHeld(c: Client, period: string) {
     });
 }
 
-export async function publishPeriod(db: Db, period: string, by: string | null) {
+export async function publishPeriod(db: Db, period: string, by: string | null, ip?: string) {
   await serial(db, async (c) => {
     const p = (await c.query(`SELECT * FROM royalty_periods WHERE period=$1 FOR UPDATE`, [period])).rows[0];
     if (!p) throw notFound('Periode royalti');
@@ -462,6 +506,7 @@ export async function publishPeriod(db: Db, period: string, by: string | null) {
         [period, by],
       )
     ).rows[0];
+    await audit(c, { actorId: by && isUuid(by) ? by : null, action: 'royalty.publish', entity: 'royalty_period', entityId: period, data: { pool: Number(p.rightsholder_pool), distributed: Number(p.distributed), held: Number(p.held), unclaimed: Number(p.unclaimed), parties: sts.length, approved_by: p.approved_by_name ?? null, premium_source: p.premium_source }, ip });
     const through = await closedThrough(c);
     if (through) await publish(c, 'finance.royalty.period_published', period, { period, closedThrough: through, publishedAt: new Date(done.published_at).toISOString() });
   });
@@ -479,7 +524,7 @@ function periodOut(p: any) {
     status: p.status,
     model: p.model,
     params: { rightsholder_share_pct: n('rightsholder_share_pct'), publishing_share_pct: n('publishing_share_pct'), reserve_pct: n('reserve_pct'), withholding_pct: n('withholding_pct'), min_payable: n('min_payable'), hybrid_floor: n('hybrid_floor') },
-    revenue: { premium_auto: n('premium_revenue_auto'), premium: n('premium_revenue'), premium_override: p.premium_override, ads: n('ad_revenue'), attributed: n('attributed_revenue') },
+    revenue: { source: p.premium_source ?? 'estimate', premium_auto: n('premium_revenue_auto'), premium: n('premium_revenue'), premium_override: p.premium_override, ads: n('ad_revenue'), attributed: n('attributed_revenue') },
     rightsholder_pool: n('rightsholder_pool'),
     distributed: n('distributed'),
     held: n('held'),
@@ -492,6 +537,7 @@ function periodOut(p: any) {
     parties: n('parties'),
     anomalies: ((p.anomalies ?? []) as any[]).filter((a) => a.kind !== 'RELEASES').concat(((p.anomalies ?? []) as any[]).filter((a) => a.kind === 'RELEASES').map((a) => ({ ...a, ref: undefined }))),
     note: p.note,
+    reopened: p.reopened_at ? { at: p.reopened_at, by: p.reopened_by_name ?? null, count: Number(p.reopen_count ?? 0) } : null,
     computed: p.computed_at ? { at: p.computed_at, by: p.computed_by_name ?? 'Sistem', by_id: p.computed_by ?? null } : null,
     approved: p.approved_at ? { at: p.approved_at, by: p.approved_by_name } : null,
     published_at: p.published_at,
@@ -667,11 +713,11 @@ export async function royaltyRoutes(app: FastifyInstance, { db }: ServiceContext
         note: z.string().trim().max(1000).optional(),
       })
       .parse(req.body ?? {});
-    return computePeriod(db, period, { adRevenue: b.ad_revenue_idr, premiumRevenue: b.premium_revenue_idr ?? null, note: b.note, by: req.user! });
+    return computePeriod(db, period, { adRevenue: b.ad_revenue_idr, premiumRevenue: b.premium_revenue_idr ?? null, note: b.note, by: req.user!, ip: req.ip });
   });
-  app.post('/v1/admin/royalty/periods/:period/approve', { preHandler: manage }, async (req) => approvePeriod(db, periodParam.parse(req.params).period, req.user!));
-  app.post('/v1/admin/royalty/periods/:period/reopen', { preHandler: manage }, async (req) => reopenPeriod(db, periodParam.parse(req.params).period));
-  app.post('/v1/admin/royalty/periods/:period/publish', { preHandler: manage }, async (req) => publishPeriod(db, periodParam.parse(req.params).period, req.user!.sub));
+  app.post('/v1/admin/royalty/periods/:period/approve', { preHandler: manage }, async (req) => approvePeriod(db, periodParam.parse(req.params).period, req.user!, req.ip));
+  app.post('/v1/admin/royalty/periods/:period/reopen', { preHandler: manage }, async (req) => reopenPeriod(db, periodParam.parse(req.params).period, req.user!, req.ip));
+  app.post('/v1/admin/royalty/periods/:period/publish', { preHandler: manage }, async (req) => publishPeriod(db, periodParam.parse(req.params).period, req.user!.sub, req.ip));
 
   // Ekspor: rincian per pihak × lagu, dan laporan penggunaan untuk LMK/penerbit (REQ-ROY-04).
   app.get('/v1/admin/royalty/periods/:period/lines.csv', { preHandler: view }, async (req, reply) => {
@@ -773,6 +819,7 @@ export async function releaseReserves(db: Db, now = new Date()) {
       await post(c, { key: `royalty-reserve:${r.period}:${r.party_key}`, kind: 'royalty.reserve_release', referenceId: `royalty:${r.period}`, description: `Pelepasan cadangan koreksi royalti ${r.period}`, lines });
       await c.query(`UPDATE royalty_reserves SET released_at=now(), withholding=$3, payable=$4 WHERE period=$1 AND party_key=$2`, [r.period, r.party_key, tax, payable]);
       await publish(c, 'finance.royalty.reserve_released', r.party_id, { period: r.period, partyId: r.party_id, partyType: r.party_type, amount, payable });
+      await audit(c, { actorId: null, action: 'royalty.reserve_release', entity: 'royalty_reserve', entityId: `${r.period}:${r.party_key}`, data: { amount, withholding: tax, payable } });
     });
   }
   return due.length;

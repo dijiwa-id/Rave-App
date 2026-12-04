@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { kSafe } from '@rave/domain';
-import { callService, forbidden, isAdmin, managedArtistIds, requireAuth, unauthorized, z, type Db, type Job, type ServiceContext } from '@rave/service-kit';
+import { callService, forbidden, isAdmin, managedArtistIds, requireAuth, settings, unauthorized, z, type Db, type Job, type ServiceContext } from '@rave/service-kit';
 import { todayWib, UNKNOWN } from './util.js';
 
 const OTHERS = 'Lainnya';
@@ -242,20 +242,43 @@ export async function analyticsRoutes(app: FastifyInstance, ctx: ServiceContext)
     // Cutoff periode memakai `at` (online: saat qualified; offline: saat laporan diterima — ADR-0004).
     s.get('/internal/royalty/streams', async (req) => {
       const q = z.object({ from: z.string().datetime(), to: z.string().datetime() }).parse(req.query);
-      const rows = await db.query(
-        `SELECT user_id, track_id, artist_id, count(*)::int AS n FROM qualified_streams
-          WHERE NOT suspicious AND at >= $1 AND at < $2 GROUP BY 1, 2, 3`,
-        [q.from, q.to],
+      // Pola putar berulang: stream ke-(cap+1) dst. dari satu pendengar untuk lagu yang sama dalam sehari WIB tidak dibayar
+      // (dihitung saat baca → tanpa mengubah jalur tulis online/offline; analitik tetap memuat semuanya).
+      const capRaw = settings.num('streaming.fraud_max_same_track_per_day');
+      const cap = Number.isFinite(capRaw) && capRaw >= 1 ? Math.floor(capRaw) : 50;
+      const ranked = `WITH q AS (
+          SELECT user_id, track_id, artist_id, city,
+                 row_number() OVER (PARTITION BY user_id, track_id, (coalesce(played_at, at) AT TIME ZONE 'Asia/Jakarta')::date ORDER BY at, session_id) AS rn
+            FROM qualified_streams WHERE NOT suspicious AND at >= $1 AND at < $2)`;
+      const rows = await db.query(`${ranked} SELECT user_id, track_id, artist_id, count(*)::int AS n FROM q WHERE rn <= $3 GROUP BY 1, 2, 3`, [q.from, q.to, cap]);
+      const cities = await db.query(`${ranked} SELECT track_id, coalesce(city, '—') AS city, count(*)::int AS n FROM q WHERE rn <= $3 GROUP BY 1, 2`, [q.from, q.to, cap]);
+      const reasons = await db.query(
+        `${ranked}
+         SELECT reason, sum(n)::int AS streams, count(DISTINCT user_id)::int AS listeners FROM (
+           SELECT coalesce(fraud_reason, 'SUSPICIOUS') AS reason, user_id, count(*)::int AS n FROM qualified_streams WHERE suspicious AND at >= $1 AND at < $2 GROUP BY 1, 2
+           UNION ALL
+           SELECT 'TRACK_REPEAT', user_id, count(*)::int FROM q WHERE rn > $3 GROUP BY 2
+         ) x GROUP BY reason ORDER BY streams DESC`,
+        [q.from, q.to, cap],
       );
-      const cities = await db.query(
-        `SELECT track_id, coalesce(city, '—') AS city, count(*)::int AS n FROM qualified_streams
-          WHERE NOT suspicious AND at >= $1 AND at < $2 GROUP BY 1, 2`,
-        [q.from, q.to],
+      const exTotal = await db.one(
+        `${ranked}
+         SELECT count(*)::int AS streams, count(DISTINCT user_id)::int AS listeners FROM (
+           SELECT user_id FROM qualified_streams WHERE suspicious AND at >= $1 AND at < $2
+           UNION ALL SELECT user_id FROM q WHERE rn > $3
+         ) x`,
+        [q.from, q.to, cap],
       );
-      const ex = await db.one(
-        `SELECT count(*)::int AS streams, count(DISTINCT user_id)::int AS listeners FROM qualified_streams WHERE suspicious AND at >= $1 AND at < $2`,
-        [q.from, q.to],
+      const topUsers = await db.query(
+        `${ranked}
+         SELECT user_id, reason, n AS streams FROM (
+           SELECT user_id, coalesce(fraud_reason, 'SUSPICIOUS') AS reason, count(*)::int AS n FROM qualified_streams WHERE suspicious AND at >= $1 AND at < $2 GROUP BY 1, 2
+           UNION ALL
+           SELECT user_id, 'TRACK_REPEAT', count(*)::int FROM q WHERE rn > $3 GROUP BY 1
+         ) x ORDER BY n DESC LIMIT 10`,
+        [q.from, q.to, cap],
       );
+      const ex = exTotal;
       // Log harian untuk laporan penggunaan LMKN: per tanggal (WIB) × lagu, jam pemutaran pertama & frekuensi.
       const usage = await db.query(
         `SELECT to_char((at AT TIME ZONE 'Asia/Jakarta')::date, 'YYYY-MM-DD') AS day, track_id,
@@ -274,7 +297,7 @@ export async function analyticsRoutes(app: FastifyInstance, ctx: ServiceContext)
         rows,
         cities,
         usage,
-        excluded: { streams: ex?.streams ?? 0, listeners: ex?.listeners ?? 0 },
+        excluded: { streams: ex?.streams ?? 0, listeners: ex?.listeners ?? 0, by_reason: reasons, top: topUsers },
         offline: { streams: off?.streams ?? 0, listeners: off?.listeners ?? 0, played_before_period: off?.played_before ?? 0 },
       };
     });

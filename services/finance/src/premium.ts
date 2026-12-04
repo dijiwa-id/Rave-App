@@ -15,6 +15,7 @@ import {
   PREMIUM_SETTING,
   lifecycleAction,
   monthlyDpp,
+  periodRange,
   premiumChangeMode,
   premiumEntitled,
   premiumQuote,
@@ -538,10 +539,20 @@ export async function adminSummary(db: Db) {
   };
 }
 
+/** Pesanan Premium lunas yang masanya beririsan dengan periode — bahan atribusi royalti per akun (lihat premiumRevenueFromOrders). */
+export async function premiumOrdersForPeriod(db: Db, period: string) {
+  const { from, to } = periodRange(period);
+  const rows = await db.query(
+    `SELECT user_id, plan, dpp, period_start, period_end FROM premium_orders WHERE status='PAID' AND period_start < $2 AND period_end > $1`,
+    [from, to],
+  );
+  return rows.map((o) => ({ userId: o.user_id as string, plan: o.plan as PremiumPlan, dpp: Number(o.dpp), periodStart: new Date(o.period_start), periodEnd: new Date(o.period_end) }));
+}
+
 /**
  * Pendapatan Premium satu bulan kalender WIB: (a) kas — DPP yang dijurnal ke `revenue:subscription:premium` dalam bulan
  * itu; (b) diakui — DPP tiap pesanan lunas dibagi prorata hari masa yang dibelinya yang jatuh di bulan itu (tahunan
- * tersebar 12 bulan). Informasi untuk Finance; perhitungan royalti otomatis TIDAK berubah.
+ * tersebar 12 bulan). Informasi untuk Finance; royalti otomatis memakai pesanan yang sama per akun (premiumOrdersForPeriod).
  */
 export async function premiumRevenueForPeriod(db: Db, period: string) {
   const [y, m] = period.split('-').map(Number);

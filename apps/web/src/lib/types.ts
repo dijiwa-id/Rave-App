@@ -1057,7 +1057,7 @@ export interface RoyaltyPeriod {
   status: 'DRAFT' | 'APPROVED' | 'PUBLISHED';
   model: 'user_centric' | 'pro_rata';
   params: { rightsholder_share_pct: number; publishing_share_pct: number; reserve_pct: number; withholding_pct: number; min_payable: number; hybrid_floor: number };
-  revenue: { premium_auto: number; premium: number; premium_override: boolean; ads: number; attributed: number };
+  revenue: { source: 'billing' | 'estimate'; premium_auto: number; premium: number; premium_override: boolean; ads: number; attributed: number };
   rightsholder_pool: number;
   distributed: number;
   held: number;
@@ -1069,6 +1069,7 @@ export interface RoyaltyPeriod {
   tracks: number;
   parties: number;
   anomalies: RoyaltyAnomaly[];
+  reopened?: { at: string; by: string | null; count: number } | null;
   note: string | null;
   computed: { at: string; by: string; by_id: string | null } | null;
   approved: { at: string; by: string } | null;

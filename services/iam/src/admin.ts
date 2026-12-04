@@ -44,6 +44,17 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
     return { data: rows };
   });
 
+  // Internal (finance — royalti): tautan Duo yang aktif sebagian/seluruh periode — membagi DPP paket Duo ke pemilik & anggota.
+  app.get('/internal/royalty/duo', { preHandler: requireService }, async (req) => {
+    const q = z.object({ from: z.string().datetime(), to: z.string().datetime() }).parse(req.query);
+    const rows = await db.query(
+      `SELECT owner_id, member_id, accepted_at, ended_at FROM duo_invites
+        WHERE member_id IS NOT NULL AND accepted_at IS NOT NULL AND accepted_at < $2 AND (ended_at IS NULL OR ended_at > $1)`,
+      [q.from, q.to],
+    );
+    return { data: rows };
+  });
+
   // Internal (finance — royalti): email pihak split → akun RAVE (pihak yang belum terdaftar tidak dikembalikan).
   app.post('/internal/users/resolve-emails', { preHandler: requireService }, async (req) => {
     const b = z.object({ emails: z.array(z.string().email()).max(2000) }).parse(req.body);

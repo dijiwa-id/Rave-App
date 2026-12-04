@@ -64,6 +64,52 @@ export function premiumRevenue(members: PremiumMember[], prices: PremiumPrices, 
   return out;
 }
 
+export interface PremiumOrderRow {
+  userId: string;
+  plan: 'INDIVIDUAL' | 'STUDENT' | 'DUO';
+  /** DPP (di luar PPN) pesanan lunas — dibekukan saat terbit. */
+  dpp: number;
+  periodStart: Date;
+  periodEnd: Date;
+}
+export interface DuoLinkRow {
+  ownerId: string;
+  memberId: string;
+  from: Date;
+  to: Date | null;
+}
+
+/**
+ * Pendapatan Premium per akun dari TAGIHAN NYATA: DPP tiap pesanan lunas dibagi prorata hari masa yang dibelinya yang jatuh
+ * di periode (tahunan tersebar 12 bulan). Historis & deterministik — tidak bergantung status keanggotaan saat dihitung.
+ * Paket Duo: DPP dibagi dua antara pemilik dan anggota selama tautan Duo aktif (sisa waktu tanpa anggota → pemilik).
+ */
+export function premiumRevenueFromOrders(orders: PremiumOrderRow[], links: DuoLinkRow[], period: string): Map<string, number> {
+  const { from, to } = periodRange(period);
+  const out = new Map<string, number>();
+  const add = (u: string, v: number) => v > 0 && out.set(u, (out.get(u) ?? 0) + v);
+  for (const o of orders) {
+    const len = o.periodEnd.getTime() - o.periodStart.getTime();
+    const a = Math.max(from.getTime(), o.periodStart.getTime());
+    const b = Math.min(to.getTime(), o.periodEnd.getTime());
+    if (len <= 0 || b <= a || o.dpp <= 0) continue;
+    const rec = (o.dpp * (b - a)) / len;
+    let member = 0;
+    if (o.plan === 'DUO') {
+      for (const l of links.filter((x) => x.ownerId === o.userId)) {
+        const ov = Math.min(b, l.to?.getTime() ?? b) - Math.max(a, l.from.getTime());
+        if (ov > 0) {
+          const part = (rec * 0.5 * ov) / (b - a);
+          member += part;
+          add(l.memberId, part);
+        }
+      }
+    }
+    add(o.userId, rec - Math.min(member, rec * 0.5));
+  }
+  return out;
+}
+
 /** Pendapatan iklan bersih periode dibagi ke pendengar menurut impresi iklan berbayar yang selesai diputar. */
 export function adRevenue(total: number, impressions: Map<string, number>): Map<string, number> {
   const out = new Map<string, number>();

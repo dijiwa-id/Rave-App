@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adRevenue, computeRoyalty, periodRange, premiumRevenue, previousPeriod, scaleTo, splitTrack, statementMath, sumSource } from './royalty.js';
+import { adRevenue, computeRoyalty, periodRange, premiumRevenue, premiumRevenueFromOrders, previousPeriod, scaleTo, splitTrack, statementMath, sumSource } from './royalty.js';
 
 describe('royalti — periode', () => {
   it('bulan WIB: 1 Nov 00:00 WIB = 31 Okt 17:00 UTC', () => {
@@ -96,5 +96,42 @@ describe('royalti — split & statement', () => {
     expect(b.payable).toBe(0);
     expect(b.carryOut).toBe(5_000 - 500 - 675 + 2_000);
     for (const m of [a, b]) expect(m.gross + m.carryIn).toBe(m.reserve + m.withholding + m.payable + m.carryOut);
+  });
+});
+
+describe('premiumRevenueFromOrders (atribusi dari tagihan nyata)', () => {
+  const D = (s: string) => new Date(s);
+  const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+
+  it('bulanan penuh di periode → seluruh DPP ke pembayar', () => {
+    const m = premiumRevenueFromOrders([{ userId: 'u1', plan: 'INDIVIDUAL', dpp: 45_000, periodStart: D('2026-10-31T17:00:00Z'), periodEnd: D('2026-11-30T17:00:00Z') }], [], '2026-11');
+    expect(Math.round(m.get('u1')!)).toBe(45_000);
+  });
+  it('tahunan tersebar prorata: satu bulan dari 365 hari', () => {
+    const m = premiumRevenueFromOrders([{ userId: 'u1', plan: 'INDIVIDUAL', dpp: 365_000, periodStart: D('2026-05-31T17:00:00Z'), periodEnd: D('2027-05-31T17:00:00Z') }], [], '2026-11');
+    expect(Math.round(m.get('u1')!)).toBe(30_000);
+  });
+  it('pesanan di luar periode tidak dihitung; pesanan tak valid diabaikan', () => {
+    const m = premiumRevenueFromOrders(
+      [
+        { userId: 'u1', plan: 'INDIVIDUAL', dpp: 10_000, periodStart: D('2026-08-31T17:00:00Z'), periodEnd: D('2026-09-30T17:00:00Z') },
+        { userId: 'u2', plan: 'INDIVIDUAL', dpp: 0, periodStart: D('2026-10-31T17:00:00Z'), periodEnd: D('2026-11-30T17:00:00Z') },
+      ],
+      [],
+      '2026-11',
+    );
+    expect(m.size).toBe(0);
+  });
+  it('Duo: DPP dibagi dua pemilik/anggota selama tautan aktif; total tetap = DPP', () => {
+    const o = { userId: 'own', plan: 'DUO' as const, dpp: 60_000, periodStart: D('2026-10-31T17:00:00Z'), periodEnd: D('2026-11-30T17:00:00Z') };
+    const full = premiumRevenueFromOrders([o], [{ ownerId: 'own', memberId: 'mem', from: D('2026-10-01T00:00:00Z'), to: null }], '2026-11');
+    expect(Math.round(full.get('own')!)).toBe(30_000);
+    expect(Math.round(full.get('mem')!)).toBe(30_000);
+    // Anggota bergabung di tengah periode → bagian anggota proporsional, sisanya tetap di pemilik.
+    const half = premiumRevenueFromOrders([o], [{ ownerId: 'own', memberId: 'mem', from: D('2026-11-15T17:00:00Z'), to: null }], '2026-11');
+    expect(Math.round(half.get('mem')!)).toBe(15_000);
+    expect(Math.round(total(half))).toBe(60_000);
+    // Tanpa tautan → semuanya milik pemilik.
+    expect(Math.round(premiumRevenueFromOrders([o], [], '2026-11').get('own')!)).toBe(60_000);
   });
 });
