@@ -42,10 +42,12 @@ interface ModShow {
   episode_count: number;
   published_count: number;
   pending_count: number;
+  pending_changes?: Record<string, unknown> | null;
+  pending_at?: string | null;
 }
 const TABS = ['PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN', 'shows'] as const;
 type Tab = (typeof TABS)[number];
-type Act = { kind: 'reject' | 'hide'; ep: ModEpisode } | { kind: 'hideShow'; show: ModShow };
+type Act = { kind: 'reject' | 'hide'; ep: ModEpisode } | { kind: 'hideShow'; show: ModShow } | { kind: 'rejectChange'; show: ModShow };
 
 export function AdminPodcasts() {
   const t = useDict('admin').podcasts;
@@ -58,7 +60,7 @@ export function AdminPodcasts() {
   const [busy, setBusy] = useState(false);
   const eps = useQuery({
     queryKey: ['admin-podcast-episodes', tab, search],
-    queryFn: () => api<{ data: ModEpisode[]; pending: number }>('/v1/admin/podcasts/episodes', { query: { status: tab, q: search || undefined } }),
+    queryFn: () => api<{ data: ModEpisode[]; pending: number; pending_shows?: number }>('/v1/admin/podcasts/episodes', { query: { status: tab, q: search || undefined } }),
     enabled: tab !== 'shows',
   });
   const shows = useQuery({
@@ -73,7 +75,7 @@ export function AdminPodcasts() {
 
   async function decide(ep: ModEpisode, action: 'approve' | 'reject' | 'hide', why?: string) {
     try {
-      await api(`/v1/admin/podcasts/episodes/${ep.id}/decision`, { body: { action, reason: why } });
+      await api(`/v1/admin/podcasts/episodes/${ep.id}/decision`, { body: { action, reason: why, expected_updated_at: ep.updated_at } });
       toast.success(t.done[action]);
       refresh();
       return true;
@@ -93,10 +95,26 @@ export function AdminPodcasts() {
       return false;
     }
   }
+  async function decideChange(show: ModShow, action: 'approve' | 'reject', why?: string) {
+    try {
+      await api(`/v1/admin/podcasts/shows/${show.id}/changes`, { body: { action, reason: why, expected_pending_at: show.pending_at ?? undefined } });
+      toast.success(action === 'approve' ? t.changesApproved : t.changesRejected);
+      refresh();
+      return true;
+    } catch (e) {
+      toast.error(e);
+      return false;
+    }
+  }
   async function submitAct() {
     if (!act) return;
     setBusy(true);
-    const ok = act.kind === 'hideShow' ? await setShowHidden(act.show, true, reason.trim()) : await decide(act.ep, act.kind, reason.trim());
+    const ok =
+      act.kind === 'hideShow'
+        ? await setShowHidden(act.show, true, reason.trim())
+        : act.kind === 'rejectChange'
+          ? await decideChange(act.show, 'reject', reason.trim())
+          : await decide(act.ep, act.kind, reason.trim());
     setBusy(false);
     if (ok) setAct(null);
   }
@@ -117,6 +135,7 @@ export function AdminPodcasts() {
           >
             {t.tabs[k]}
             {k === 'PENDING' && !!eps.data?.pending && tab !== 'shows' && <span className="ml-1.5 bg-amber-400 px-1.5 text-black">{eps.data.pending}</span>}
+            {k === 'shows' && !!eps.data?.pending_shows && tab !== 'shows' && <span className="ml-1.5 bg-amber-400 px-1.5 text-black">{eps.data.pending_shows}</span>}
           </button>
         ))}
         <label className="relative ml-auto w-full sm:w-72">
@@ -141,6 +160,24 @@ export function AdminPodcasts() {
                     {s.publisher} · {s.category} · {t.counts(s.published_count, s.pending_count, s.episode_count)}
                   </span>
                   {s.hidden_reason && <span className="block text-xs text-red-700">{s.hidden_reason}</span>}
+                  {s.pending_changes && (
+                    <span className="mt-2 block border border-amber-500/70 bg-amber-500/10 p-2 text-xs">
+                      <strong className="block">{t.pendingChanges}</strong>
+                      {Object.entries(s.pending_changes).map(([k, v]) => (
+                        <span key={k} className="block break-words">
+                          <span className="text-b2b-muted">{t.fields[k] ?? k}:</span> {k === 'cover_url' && v ? <img src={String(v)} alt="" className="mt-1 size-16 object-cover" /> : String(v ?? '—')}
+                        </span>
+                      ))}
+                      <span className="mt-2 flex gap-2">
+                        <Button size="sm" variant="outline-ink" onClick={() => decideChange(s, 'approve')}>
+                          {t.approveChanges}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => open({ kind: 'rejectChange', show: s })}>
+                          {t.rejectChanges}
+                        </Button>
+                      </span>
+                    </span>
+                  )}
                 </span>
                 {s.status === 'HIDDEN' ? (
                   <Button size="sm" variant="outline-ink" icon={<Eye />} onClick={() => setShowHidden(s, false)}>
@@ -217,11 +254,11 @@ export function AdminPodcasts() {
       )}
 
       {act && (
-        <Modal open onClose={() => setAct(null)} title={act.kind === 'reject' ? t.rejectTitle : act.kind === 'hide' ? t.hideEpisodeTitle : t.hideShowTitle}>
+        <Modal open onClose={() => setAct(null)} title={act.kind === 'reject' ? t.rejectTitle : act.kind === 'hide' ? t.hideEpisodeTitle : act.kind === 'rejectChange' ? t.rejectChangesTitle : t.hideShowTitle}>
           <div className="space-y-4 text-sm">
             <p>
-              <strong>{act.kind === 'hideShow' ? act.show.title : act.ep.title}</strong>
-              {act.kind !== 'hideShow' && ` — ${act.ep.show.title}`}
+              <strong>{act.kind === 'hideShow' || act.kind === 'rejectChange' ? act.show.title : act.ep.title}</strong>
+              {act.kind !== 'hideShow' && act.kind !== 'rejectChange' && ` — ${act.ep.show.title}`}
             </p>
             <Field label={t.reason} hint={t.reasonHint}>
               <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
@@ -231,7 +268,7 @@ export function AdminPodcasts() {
                 {common.cancel}
               </Button>
               <Button variant="danger" loading={busy} disabled={reason.trim().length < 5} onClick={submitAct}>
-                {act.kind === 'reject' ? common.reject : act.kind === 'hide' ? t.hideEpisode : t.hideShow}
+                {act.kind === 'reject' || act.kind === 'rejectChange' ? common.reject : act.kind === 'hide' ? t.hideEpisode : t.hideShow}
               </Button>
             </div>
           </div>

@@ -336,6 +336,13 @@ const admin: Shape<typeof id> = {
     done: { approve: 'Episode is live', reject: 'Episode rejected', hide: 'Episode hidden' },
     showHidden: 'Show hidden from the public',
     showRestored: 'Show visible again',
+    pendingChanges: 'Show changes awaiting review (not public yet)',
+    approveChanges: 'Approve changes',
+    rejectChanges: 'Reject changes',
+    rejectChangesTitle: 'Reject show changes',
+    changesApproved: 'Show changes applied',
+    changesRejected: 'Show changes rejected',
+    fields: { kind: 'Type', title: 'Title', publisher: 'Publisher', description: 'Description', category: 'Category', cover_url: 'Cover', explicit: 'Explicit', content_warning: 'Content warning' } as Record<string, string>,
   },
   news: {
     title: 'Newsroom',

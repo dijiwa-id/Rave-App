@@ -42,6 +42,8 @@ interface StudioShow {
   content_warning: string | null;
   status: 'ACTIVE' | 'HIDDEN';
   hidden_reason: string | null;
+  pending_changes?: Record<string, unknown> | null;
+  pending_note?: string | null;
   episode_count: number;
   published_count: number;
   pending_count: number;
@@ -345,6 +347,10 @@ function ShowDetail({ show, policy, onBack, onEdit, onChanged }: { show: StudioS
               <EyeOff className="mt-0.5 size-4 shrink-0" /> {t.hiddenNotice(show.hidden_reason ?? '')}
             </p>
           )}
+          {show.pending_changes && (
+            <p className="mt-3 border border-amber-500/70 bg-amber-500/10 p-2 text-sm">{t.changesPending(Object.keys(show.pending_changes).join(', '))}</p>
+          )}
+          {!show.pending_changes && show.pending_note && <p className="mt-3 border border-red-300 bg-red-50 p-2 text-sm text-red-800">{t.changesRejected(show.pending_note)}</p>}
           {show.published_count > 0 && show.status === 'ACTIVE' && (
             <Link to={`/app/show/${show.id}`} target="_blank" className="mt-2 inline-block text-sm font-bold underline">
               {t.viewPublic}

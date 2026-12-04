@@ -975,3 +975,10 @@ Indeks: playback `008_offline_report` (BRIN `created_at`/`received_at`, parsial 
 - **Perlindungan**: berkas `*.high.m4a` & `*.lossless.flac` hanya dengan URL bertanda tangan dari playback (`?exp&sig`, HMAC `MEDIA_SIGNING_SECRET`, kedaluwarsa bersama sesi) — tanpa tanda tangan 403. `GET /v1/catalog/media/:file` mendukung `Range` (206) untuk seek.
 - **Track** (publik) menyertakan `audio: { lossless, hires, sample_rate, bit_depth, codec, transcode_status } | null` — tanpa URL master.
 - **File yatim** (panel Storage): referensi digabung dari catalog (artwork, master, rendisi) dan library (sampul playlist); salah satu tak terjangkau → pemindaian dibatalkan.
+
+
+### Moderasi podcast (catatan perubahan)
+- `POST /v1/admin/podcasts/episodes/:id/decision` menerima `expected_updated_at` (ISO; dari `updated_at` episode yang ditinjau) → 409 bila episode berubah. `approve` memvalidasi ulang berkas/embed/acara & menolak konten milik moderator sendiri (403).
+- `POST /v1/admin/podcasts/shows/:id/changes` `{ action: approve|reject, reason?, expected_pending_at? }` — terapkan/tolak `shows.pending_changes`. `GET /v1/admin/podcasts/shows?pending=1` menyaring acara dengan perubahan tertunda; `GET .../episodes` kini memuat `pending_shows` dan metadata acara lengkap.
+- Studio `PATCH /v1/studio/podcasts/:id` pada acara tayang + `podcast.require_review` → respons memuat `pending_changes` (versi publik tidak berubah). Respons acara menambah `pending_changes`, `pending_at`, `pending_note`.
+- `cover_url` acara/episode hanya menerima `/v1/catalog/media/<unggahan artwork milik sendiri>` (atau nilai yang tidak berubah) → 422 selain itu.

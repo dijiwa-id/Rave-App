@@ -434,6 +434,8 @@ const b2b = {
     contentWarningHint: 'Mis. "Kekerasan, bahasa kasar". Ditampilkan di halaman acara.',
     allShows: 'Semua acara',
     hiddenNotice: (reason: string) => `Acara disembunyikan moderator RAVE${reason ? `: ${reason}` : ''}. Hubungi dukungan bila keberatan.`,
+    changesPending: (fields: string) => `Perubahan acara (${fields}) menunggu tinjauan moderator — versi yang tayang di publik belum berubah.`,
+    changesRejected: (note: string) => `Perubahan acara terakhir ditolak moderator: ${note}`,
     viewPublic: 'Lihat halaman publik',
     episodes: 'Episode',
     newEpisode: 'Episode baru',

@@ -336,6 +336,13 @@ const admin = {
     done: { approve: 'Episode tayang', reject: 'Episode ditolak', hide: 'Episode disembunyikan' },
     showHidden: 'Acara disembunyikan dari publik',
     showRestored: 'Acara ditampilkan lagi',
+    pendingChanges: 'Perubahan acara menunggu tinjauan (belum tayang publik)',
+    approveChanges: 'Setujui perubahan',
+    rejectChanges: 'Tolak perubahan',
+    rejectChangesTitle: 'Tolak perubahan acara',
+    changesApproved: 'Perubahan acara diterapkan',
+    changesRejected: 'Perubahan acara ditolak',
+    fields: { kind: 'Jenis', title: 'Judul', publisher: 'Penerbit', description: 'Deskripsi', category: 'Kategori', cover_url: 'Sampul', explicit: 'Eksplisit', content_warning: 'Peringatan konten' } as Record<string, string>,
   },
   news: {
     title: 'Ruang Berita',

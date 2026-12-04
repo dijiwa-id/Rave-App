@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { assertOrg, audit, badRequest, conflict, forbidden, notFound, requireAuth, requirePermission, settings, signProtectedMediaUrl, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
+import { assertOrg, audit, badRequest, conflict, forbidden, isSuperAdmin, notFound, requireAuth, requirePermission, settings, signProtectedMediaUrl, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
 import { EMBED_PROVIDERS, parseEmbed, publishTarget, type EmbedError } from '@rave/domain/podcast';
 import { isUuid } from './queries.js';
 import { publishOfflineRevoked } from './offline.js';
@@ -39,6 +39,8 @@ const mediaUrl = z
   .max(500)
   .refine((v) => v.startsWith('/v1/catalog/media/') || /^https:\/\//.test(v), 'Harus berkas unggahan RAVE (/v1/catalog/media/…) atau URL https');
 
+/** Kolom metadata acara yang tampil publik & wajib ditinjau saat berubah pada acara yang sudah tayang. */
+const SHOW_MODERATED = ['kind', 'title', 'publisher', 'description', 'category', 'cover_url', 'explicit', 'content_warning'] as const;
 const showBody = z.object({
   kind: z.enum(['PODCAST', 'FICTION']).default('PODCAST'),
   title: z.string().trim().min(2).max(120),
@@ -100,6 +102,9 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
     content_warning: s.content_warning,
     status: s.status,
     hidden_reason: s.hidden_reason,
+    pending_changes: s.pending_changes ?? null,
+    pending_at: s.pending_at ?? null,
+    pending_note: s.pending_note ?? null,
     episode_count: s.episode_count ?? 0,
     published_count: s.published_count ?? 0,
     pending_count: s.pending_count ?? 0,
@@ -147,6 +152,24 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
     return s;
   }
 
+  /**
+   * Sampul harus berkas gambar yang diunggah pengguna ini lewat Podcaster (kecuali tidak berubah). URL luar/berkas orang lain
+   * ditolak: isinya bisa diganti setelah moderasi sehingga tidak dapat ditinjau.
+   */
+  async function assertCover(req: FastifyRequest, url: string | null | undefined, current: string | null = null) {
+    if (!url || url === current) return;
+    const path = url.split(/[?#]/)[0];
+    if (!path.startsWith('/v1/catalog/media/')) throw unprocessable('Sampul harus gambar yang Anda unggah lewat Podcaster (URL luar tidak diizinkan agar bisa ditinjau)');
+    const u = await db.one(`SELECT kind, completed_at FROM uploads WHERE stored_name = $1 AND user_id = $2`, [path.slice('/v1/catalog/media/'.length), req.user!.sub]);
+    if (!u || u.kind !== 'artwork' || !u.completed_at) throw unprocessable('Sampul harus gambar yang selesai Anda unggah sendiri');
+  }
+  /** Moderator tidak boleh memutuskan konten organisasi/akunnya sendiri (kontrol ganda); harus moderator lain. */
+  function assertNotOwnContent(req: FastifyRequest, orgId: string | null, createdBy: string | null) {
+    const u = req.user!;
+    if ((createdBy && createdBy === u.sub) || (orgId && u.orgs.some((o) => o.id === orgId)))
+      throw forbidden('Tidak boleh menyetujui konten milik Anda/organisasi Anda sendiri — minta moderator lain (kontrol ganda)');
+  }
+
   /** Validasi sumber episode (unggahan milik user / embed yang diizinkan) → kolom yang disimpan. */
   async function resolveSource(req: FastifyRequest, b: { source: 'upload' | 'embed'; audio_url?: string; embed_code?: string; duration_ms?: number; is_premium: boolean }) {
     if (b.source === 'embed') {
@@ -190,6 +213,7 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
     s.post('/v1/studio/podcasts', async (req, reply) => {
       const b = showBody.extend({ org_id: z.string().uuid() }).parse(req.body);
       assertCreator(req, b.org_id);
+      await assertCover(req, b.cover_url);
       if (b.kind === 'FICTION' && !settings.bool('podcast.fiction_enabled')) throw forbidden('Audio fiksi oleh kreator sedang dinonaktifkan admin');
       const id = uuidv7();
       await db.tx(async (tx) => {
@@ -222,11 +246,34 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
       const b = patchOf(showBody).parse(req.body ?? {});
       if (!Object.keys(b).length) throw badRequest('Tidak ada perubahan');
       if (b.kind === 'FICTION' && sh.kind !== 'FICTION' && !settings.bool('podcast.fiction_enabled')) throw forbidden('Audio fiksi oleh kreator sedang dinonaktifkan admin');
+      if ('cover_url' in b) await assertCover(req, b.cover_url ?? null, sh.cover_url);
+      // Acara yang sudah tayang (ada episode PUBLISHED) + tinjauan wajib: perubahan metadata menunggu moderator, bukan langsung publik.
+      const live = settings.bool('podcast.require_review') && sh.status === 'ACTIVE' && sh.published_count > 0;
+      if (live) {
+        // Nilai yang dikirim: berbeda dari versi tayang → tertunda; sama dengan versi tayang → batalkan perubahan tertunda field itu.
+        const merged: Record<string, unknown> = { ...(sh.pending_changes ?? {}) };
+        for (const k of SHOW_MODERATED) {
+          if (!(k in b) || (b as any)[k] === undefined) continue;
+          const v = (b as any)[k] ?? null;
+          if (v === (sh[k] ?? null)) delete merged[k];
+          else merged[k] = v;
+        }
+        await db.tx(async (tx) => {
+          const empty = !Object.keys(merged).length;
+          await tx.query(
+            `UPDATE shows SET pending_changes = $2::jsonb, pending_at = CASE WHEN $3 THEN NULL WHEN pending_changes IS NULL OR pending_changes IS DISTINCT FROM $2::jsonb THEN now() ELSE pending_at END,
+               pending_note = NULL, updated_at = now() WHERE id = $1`,
+            [sh.id, empty ? null : JSON.stringify(merged), empty],
+          );
+          await audit(tx, { actorId: req.user!.sub, action: 'podcast.show.change_requested', entity: 'show', entityId: sh.id, data: { fields: Object.keys(merged) }, ip: ip(req) });
+        });
+        return showOut(await db.one(`${SHOW_SELECT} WHERE s.id = $1`, [sh.id]));
+      }
       await db.query(
         `UPDATE shows SET kind = coalesce($2, kind), title = coalesce($3, title), publisher = coalesce($4, publisher),
            description = coalesce($5, description), category = coalesce($6, category),
            cover_url = CASE WHEN $7 THEN $8 ELSE cover_url END, explicit = coalesce($9, explicit),
-           content_warning = CASE WHEN $10 THEN $11 ELSE content_warning END, updated_at = now()
+           content_warning = CASE WHEN $10 THEN $11 ELSE content_warning END, pending_changes = NULL, pending_at = NULL, pending_note = NULL, updated_at = now()
          WHERE id = $1`,
         [sh.id, b.kind ?? null, b.title ?? null, b.publisher ?? null, b.description ?? null, b.category ?? null, 'cover_url' in b, b.cover_url ?? null, b.explicit ?? null, 'content_warning' in b, b.content_warning ?? null],
       );
@@ -251,6 +298,7 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
       if (sh.status === 'HIDDEN') throw conflict('Acara ini disembunyikan moderator — episode baru tidak bisa ditambahkan');
       const b = episodeBody.parse(req.body);
       if (b.is_premium && !settings.bool('podcast.premium_episodes')) throw forbidden('Episode Premium oleh kreator sedang dinonaktifkan admin');
+      await assertCover(req, b.cover_url);
       const src = await resolveSource(req, b);
       const status = b.publish ? publishTarget(settings.bool('podcast.require_review')) : 'DRAFT';
       const id = uuidv7();
@@ -281,6 +329,7 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
       const b = patchOf(episodeBody.omit({ publish: true })).extend({ publish: z.boolean().optional(), offline_allowed: z.boolean().optional() }).parse(req.body ?? {});
       // offline_allowed (P-7) bukan perubahan isi → tidak memicu tinjauan ulang.
       const contentChanged = Object.keys(b).some((k) => k !== 'publish' && k !== 'offline_allowed');
+      if ('cover_url' in b) await assertCover(req, b.cover_url ?? null, e.cover_url);
       const nextPremium = b.is_premium ?? e.is_premium;
       if (b.is_premium && !e.is_premium && !settings.bool('podcast.premium_episodes')) throw forbidden('Episode Premium oleh kreator sedang dinonaktifkan admin');
       let src: Awaited<ReturnType<typeof resolveSource>> | null = null;
@@ -350,7 +399,8 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
         .object({ status: z.enum(['PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN', 'DRAFT', 'all']).default('PENDING'), q: z.string().trim().max(100).optional() })
         .parse(req.query ?? {});
       const rows = await db.query(
-        `SELECT e.*, s.title AS show_title, s.publisher, s.kind AS show_kind, s.cover_url AS show_cover, s.org_id, s.status AS show_status
+        `SELECT e.*, s.title AS show_title, s.publisher, s.kind AS show_kind, s.cover_url AS show_cover, s.org_id, s.status AS show_status,
+                s.description AS show_description, s.category AS show_category, s.explicit AS show_explicit, s.content_warning AS show_content_warning
            FROM episodes e JOIN shows s ON s.id = e.show_id
           WHERE s.org_id IS NOT NULL AND ($1 = 'all' OR e.status = $1)
             AND ($2::text IS NULL OR e.title ILIKE '%' || $2 || '%' OR s.title ILIKE '%' || $2 || '%' OR s.publisher ILIKE '%' || $2 || '%')
@@ -361,24 +411,55 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
       return {
         data: rows.map((r) => ({
           ...episodeOut(r),
-          show: { id: r.show_id, title: r.show_title, publisher: r.publisher, kind: r.show_kind, cover_url: r.show_cover, org_id: r.org_id, status: r.show_status },
+          show: { id: r.show_id, title: r.show_title, publisher: r.publisher, kind: r.show_kind, cover_url: r.show_cover, org_id: r.org_id, status: r.show_status, description: r.show_description, category: r.show_category, explicit: r.show_explicit, content_warning: r.show_content_warning },
         })),
         pending: counts.pending,
+        pending_shows: (await db.one(`SELECT count(*)::int AS n FROM shows WHERE org_id IS NOT NULL AND pending_changes IS NOT NULL`))?.n ?? 0,
       };
     });
 
     a.post('/v1/admin/podcasts/episodes/:id/decision', async (req) => {
       const { id } = req.params as { id: string };
       if (!isUuid(id)) throw notFound('Episode');
-      const b = z.object({ action: z.enum(['approve', 'reject', 'hide']), reason: z.string().trim().max(500).optional() }).parse(req.body);
+      const b = z
+        .object({
+          action: z.enum(['approve', 'reject', 'hide']),
+          reason: z.string().trim().max(500).optional(),
+          /** `updated_at` episode saat moderator membukanya — keputusan ditolak bila kreator mengubah episode sesudahnya. */
+          expected_updated_at: z.string().datetime().optional(),
+        })
+        .parse(req.body);
       if (b.action !== 'approve' && (b.reason ?? '').length < 5) throw badRequest('Alasan wajib (min. 5 karakter) — ditampilkan ke kreator');
-      const e = await db.one(`SELECT e.status, e.title, s.org_id FROM episodes e JOIN shows s ON s.id = e.show_id WHERE e.id = $1`, [id]);
+      const e = await db.one(
+        `SELECT e.status, e.title, e.source, e.audio_url, e.embed_provider, e.embed_url, e.updated_at, e.created_by, s.org_id, s.status AS show_status
+           FROM episodes e JOIN shows s ON s.id = e.show_id WHERE e.id = $1`,
+        [id],
+      );
       if (!e || !e.org_id) throw notFound('Episode');
       if (b.action === 'approve' && !['PENDING', 'REJECTED', 'HIDDEN'].includes(e.status)) throw conflict(`Episode berstatus ${e.status}`);
       if (b.action === 'reject' && e.status !== 'PENDING') throw conflict('Hanya episode yang menunggu tinjauan yang bisa ditolak');
       if (b.action === 'hide' && e.status !== 'PUBLISHED') throw conflict('Hanya episode tayang yang bisa disembunyikan');
+      // Keputusan hanya sah atas versi yang dilihat moderator (cegah kreator menukar audio/isi setelah moderator membukanya).
+      if (b.expected_updated_at && new Date(e.updated_at).getTime() !== new Date(b.expected_updated_at).getTime()) throw conflict('Episode diubah kreator setelah Anda membukanya — muat ulang lalu tinjau versi terbaru');
+      if (b.action === 'approve') {
+        assertNotOwnContent(req, e.org_id, e.created_by);
+        if (e.show_status === 'HIDDEN') throw conflict('Acara sedang disembunyikan — tampilkan acara dulu sebelum menyetujui episode');
+        // Validasi ulang saat disetujui: kebijakan/berkas bisa berubah sejak diajukan.
+        if (e.source === 'embed') {
+          if (!settings.bool('podcast.embed_enabled')) throw conflict('Episode embed sedang dinonaktifkan admin — tidak bisa disetujui');
+          const r = parseEmbed(e.embed_url ?? '', settings.get<string[]>('podcast.embed_providers'));
+          if (!r.ok) throw conflict(`Embed tidak lagi valid: ${EMBED_MSG[r.error]}`);
+        } else {
+          const stored = String(e.audio_url ?? '').split('?')[0].slice('/v1/catalog/media/'.length);
+          const up = stored ? await db.one(`SELECT completed_at FROM uploads WHERE stored_name = $1`, [stored]) : null;
+          if (!up?.completed_at) throw conflict('Berkas audio episode tidak ditemukan/belum lengkap — tidak bisa disetujui');
+        }
+      }
       const to = { approve: 'PUBLISHED', reject: 'REJECTED', hide: 'HIDDEN' }[b.action];
       await db.tx(async (tx) => {
+        // Kunci baris lalu pastikan masih versi yang divalidasi (atomik terhadap perubahan kreator bersamaan).
+        const cur = (await tx.query(`SELECT status, updated_at FROM episodes WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!cur || cur.status !== e.status || new Date(cur.updated_at).getTime() !== new Date(e.updated_at).getTime()) throw conflict('Episode berubah saat diproses — muat ulang lalu coba lagi');
         await tx.query(
           `UPDATE episodes SET status = $2, review_note = $3, reviewed_at = now(), reviewed_by = $4,
              published_at = CASE WHEN $2 = 'PUBLISHED' THEN now() ELSE published_at END, updated_at = now() WHERE id = $1`,
@@ -390,12 +471,45 @@ export async function podcastRoutes(app: FastifyInstance, { db }: ServiceContext
       return episodeOut(await db.one(`SELECT * FROM episodes WHERE id = $1`, [id]));
     });
 
+    // Perubahan metadata acara yang sudah tayang (menunggu tinjauan): setujui → diterapkan; tolak → dibuang + alasan ke kreator.
+    a.post('/v1/admin/podcasts/shows/:id/changes', async (req) => {
+      const { id } = req.params as { id: string };
+      if (!isUuid(id)) throw notFound('Acara');
+      const b = z
+        .object({ action: z.enum(['approve', 'reject']), reason: z.string().trim().max(500).optional(), expected_pending_at: z.string().datetime().optional() })
+        .parse(req.body);
+      if (b.action === 'reject' && (b.reason ?? '').length < 5) throw badRequest('Alasan wajib (min. 5 karakter) — ditampilkan ke kreator');
+      const sh = await db.one(`SELECT * FROM shows WHERE id = $1`, [id]);
+      if (!sh || !sh.org_id || !sh.pending_changes) throw notFound('Perubahan acara');
+      if (b.expected_pending_at && new Date(sh.pending_at).getTime() !== new Date(b.expected_pending_at).getTime()) throw conflict('Perubahan diperbarui kreator setelah Anda membukanya — muat ulang lalu tinjau versi terbaru');
+      if (b.action === 'approve') assertNotOwnContent(req, sh.org_id, sh.created_by);
+      const ch = sh.pending_changes as Record<string, unknown>;
+      await db.tx(async (tx) => {
+        const clear = `pending_changes = NULL, pending_at = NULL, updated_at = now()`;
+        const cur = (await tx.query(`SELECT pending_at, pending_changes FROM shows WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!cur?.pending_changes || new Date(cur.pending_at).getTime() !== new Date(sh.pending_at).getTime()) throw conflict('Perubahan berubah saat diproses — muat ulang lalu coba lagi');
+        const r =
+          b.action === 'approve'
+            ? await tx.query(
+                `UPDATE shows SET kind = coalesce($3, kind), title = coalesce($4, title), publisher = coalesce($5, publisher), description = coalesce($6, description),
+                   category = coalesce($7, category), cover_url = CASE WHEN $8 THEN $9 ELSE cover_url END, explicit = coalesce($10, explicit),
+                   content_warning = CASE WHEN $11 THEN $12 ELSE content_warning END, pending_note = NULL, ${clear}
+                 WHERE id = $1 AND $2::timestamptz IS NOT NULL`,
+                [id, sh.pending_at, ch.kind ?? null, ch.title ?? null, ch.publisher ?? null, ch.description ?? null, ch.category ?? null, 'cover_url' in ch, ch.cover_url ?? null, ch.explicit ?? null, 'content_warning' in ch, ch.content_warning ?? null],
+              )
+            : await tx.query(`UPDATE shows SET pending_note = $3, ${clear} WHERE id = $1 AND $2::timestamptz IS NOT NULL`, [id, sh.pending_at, b.reason]);
+        await audit(tx, { actorId: req.user!.sub, action: `podcast.show.change_${b.action}`, entity: 'show', entityId: id, data: { title: sh.title, fields: Object.keys(ch), reason: b.reason ?? null }, ip: ip(req) });
+      });
+      return showOut(await db.one(`${SHOW_SELECT} WHERE s.id = $1`, [id]));
+    });
+
     a.get('/v1/admin/podcasts/shows', async (req) => {
-      const q = z.object({ q: z.string().trim().max(100).optional(), origin: z.enum(['creator', 'all']).default('all') }).parse(req.query ?? {});
+      const q = z.object({ q: z.string().trim().max(100).optional(), origin: z.enum(['creator', 'all']).default('all'), pending: z.enum(['1']).optional() }).parse(req.query ?? {});
       const rows = await db.query(
         `${SHOW_SELECT} WHERE ($1 = 'all' OR s.org_id IS NOT NULL) AND ($2::text IS NULL OR s.title ILIKE '%' || $2 || '%' OR s.publisher ILIKE '%' || $2 || '%')
-         ORDER BY s.status DESC, s.updated_at DESC LIMIT 300`,
-        [q.origin, q.q || null],
+           AND ($3::boolean IS NOT TRUE OR s.pending_changes IS NOT NULL)
+         ORDER BY (s.pending_changes IS NOT NULL) DESC, s.status DESC, s.updated_at DESC LIMIT 300`,
+        [q.origin, q.q || null, q.pending === '1'],
       );
       return { data: rows.map(showOut) };
     });

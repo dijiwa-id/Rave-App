@@ -434,6 +434,8 @@ const b2b: Shape<typeof id> = {
     contentWarningHint: 'E.g. "Violence, strong language". Shown on the show page.',
     allShows: 'All shows',
     hiddenNotice: (reason: string) => `This show was hidden by RAVE moderators${reason ? `: ${reason}` : ''}. Contact support to appeal.`,
+    changesPending: (fields: string) => `Show changes (${fields}) are awaiting moderator review — the public version has not changed yet.`,
+    changesRejected: (note: string) => `Your last show changes were rejected by a moderator: ${note}`,
     viewPublic: 'View public page',
     episodes: 'Episodes',
     newEpisode: 'New episode',
