@@ -94,6 +94,7 @@ export function useAudioUploads(patch: (key: string, p: AudioPatch) => void) {
   const poll = useCallback(
     (key: string, uploadId: string, base: AudioUpload) => {
       const gen = gens.current.get(key);
+      let fails = 0;
       const tick = async () => {
         polls.current.delete(key);
         if (!alive.current || gens.current.get(key) !== gen) return;
@@ -120,7 +121,13 @@ export function useAudioUploads(patch: (key: string, p: AudioPatch) => void) {
               },
             });
           }
-        } catch {
+        } catch (e) {
+          // Galat permanen (unggahan hilang / sesi habis) atau terlalu banyak gagal beruntun → tampilkan galat, bukan polling selamanya.
+          const permanent = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408;
+          if (permanent || ++fails > 10) {
+            if (alive.current && gens.current.get(key) === gen) patchRef.current(key, { up: { ...base, stage: 'error', error: message(e) } });
+            return;
+          }
           // Gangguan sementara: coba lagi lebih lambat (master sudah tersimpan, transcoding tetap berjalan di server).
           if (alive.current) polls.current.set(key, window.setTimeout(tick, POLL_MS * 2));
         }

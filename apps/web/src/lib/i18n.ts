@@ -100,9 +100,13 @@ function applyDocument(l: Locale) {
  * Ganti bahasa. `explicit` = pilihan pengguna (disimpan di perangkat). Penyimpanan ke akun dilakukan pemanggil
  * (lihat `useLanguageSwitch` di components/LanguageSwitch) agar lib ini tidak bergantung pada API/auth.
  */
+let localeSeq = 0;
 export async function setLocale(l: Locale, opts: { explicit?: boolean } = {}) {
   const explicit = opts.explicit ?? true;
+  const seq = ++localeSeq;
   await ensureLocale(l);
+  // Panggilan lebih baru (mis. EN lalu cepat ID saat chunk EN belum selesai) menang — jangan timpa dengan hasil lama.
+  if (seq !== localeSeq) return;
   if (explicit) writeStored(l);
   applyDocument(l);
   useLocale.setState((s) => ({ locale: l, explicit: explicit || s.explicit }));

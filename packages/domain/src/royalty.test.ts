@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adRevenue, computeRoyalty, periodRange, premiumRevenue, premiumRevenueFromOrders, previousPeriod, scaleTo, splitTrack, statementMath, sumSource } from './royalty.js';
+import { allocate } from './money.js';
 
 describe('royalti — periode', () => {
   it('bulan WIB: 1 Nov 00:00 WIB = 31 Okt 17:00 UTC', () => {
@@ -133,5 +134,21 @@ describe('premiumRevenueFromOrders (atribusi dari tagihan nyata)', () => {
     expect(Math.round(total(half))).toBe(60_000);
     // Tanpa tautan → semuanya milik pemilik.
     expect(Math.round(premiumRevenueFromOrders([o], [], '2026-11').get('own')!)).toBe(60_000);
+  });
+});
+
+describe('ketahanan data tidak valid (bobot 0)', () => {
+  it('allocate dengan total bobot 0 membagi rata, jumlah tetap persis, tanpa NaN', () => {
+    const r = allocate(100, [{ partyId: 'a', pct: 0 }, { partyId: 'b', pct: 0 }, { partyId: 'c', pct: 0 }]);
+    expect(r.reduce((a, x) => a + x.amount, 0)).toBe(100);
+    expect(r.every((x) => Number.isInteger(x.amount) && x.amount >= 33)).toBe(true);
+  });
+  it('splitTrack: share ber-pct 0 diabaikan; grup master semua 0 → ditahan', () => {
+    const amt = { premium: 1000, ads: 0, pool: 0 };
+    expect(splitTrack(amt, [{ type: 'MASTER', party: 'm', pct: 0, approved: true }], 0).held).toBe(true);
+    const ok = splitTrack(amt, [{ type: 'MASTER', party: 'm', pct: 100, approved: true }, { type: 'PUBLISHING', party: 'p', pct: 0, approved: true }], 20);
+    expect(ok.held).toBe(false);
+    expect(ok.lines.map((l) => l.party)).toEqual(['m']);
+    expect(ok.lines[0].amount.premium).toBe(1000);
   });
 });

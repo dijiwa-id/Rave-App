@@ -149,10 +149,13 @@ export const fmt = {
   idrShort: (n: number | null | undefined) => {
     if (n == null) return '—';
     const f = (v: number, d: number) => v.toLocaleString(T(), { maximumFractionDigits: d });
-    if (n >= 1_000_000_000) return `Rp ${f(n / 1_000_000_000, 1)} ${EN() ? 'B' : 'M'}`;
-    if (n >= 1_000_000) return `Rp ${f(n / 1_000_000, 1)} ${EN() ? 'M' : 'jt'}`;
-    if (n >= 1_000) return `Rp ${f(n / 1_000, 0)} ${EN() ? 'K' : 'rb'}`;
-    return `Rp ${n}`;
+    const a = Math.abs(n);
+    const sign = n < 0 ? '-' : '';
+    // Ambang dinaikkan sedikit agar nilai yang dibulatkan tidak tampil "1.000 rb"/"1.000 jt".
+    if (a >= 999_950_000) return `Rp ${sign}${f(a / 1_000_000_000, 1)} ${EN() ? 'B' : 'M'}`;
+    if (a >= 999_500) return `Rp ${sign}${f(a / 1_000_000, 1)} ${EN() ? 'M' : 'jt'}`;
+    if (a >= 1_000) return `Rp ${sign}${f(a / 1_000, 0)} ${EN() ? 'K' : 'rb'}`;
+    return `Rp ${sign}${f(a, 0)}`;
   },
   num: (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString(T())),
   compact: (n: number | null | undefined) => (n == null ? '—' : Intl.NumberFormat(T(), { notation: 'compact' }).format(n)),
@@ -165,7 +168,7 @@ export const fmt = {
   },
   minutes: (ms: number) => `${Math.round(ms / 60000)} ${EN() ? 'min' : 'mnt'}`,
   date: (iso: string | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }) =>
-    iso ? new Date(iso).toLocaleDateString(T(), opts) : '—',
+    iso ? new Date(iso).toLocaleDateString(T(), { timeZone: 'Asia/Jakarta', ...opts }) : '—',
   dateTime: (iso: string | null | undefined) =>
     iso ? new Date(iso).toLocaleString(T(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB' : '—',
 };

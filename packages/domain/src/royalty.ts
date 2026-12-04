@@ -243,8 +243,9 @@ export interface SplitLine {
  */
 export function splitTrack(amount: BySource, shares: RightsShare[], publishingPct: number): { held: boolean; lines: SplitLine[] } {
   if (!shares.length || shares.some((s) => !s.approved)) return { held: true, lines: [] };
-  const master = shares.filter((s) => s.type === 'MASTER');
-  const pub = shares.filter((s) => s.type === 'PUBLISHING');
+  // Share ber-pct ≤ 0 tidak berhak menerima (dan akan merusak pembagian bila seluruh grup 0).
+  const master = shares.filter((s) => s.type === 'MASTER' && s.pct > 0);
+  const pub = shares.filter((s) => s.type === 'PUBLISHING' && s.pct > 0);
   if (!master.length) return { held: true, lines: [] };
   const lines = new Map<string, SplitLine>();
   for (const src of ROYALTY_SOURCES) {

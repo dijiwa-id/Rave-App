@@ -65,7 +65,13 @@ export function useCountdown(until: string | null | undefined) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!until) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    const end = new Date(until).getTime();
+    setNow(Date.now());
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (n >= end) clearInterval(t); // sudah 0 → berhenti merender ulang tiap detik
+    }, 1000);
     return () => clearInterval(t);
   }, [until]);
   if (!until) return null;

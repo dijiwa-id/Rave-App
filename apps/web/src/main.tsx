@@ -82,9 +82,16 @@ function Root() {
     if (!hash) return;
     let tries = 0;
     const t = setInterval(() => {
-      const el = document.getElementById(decodeURIComponent(hash.slice(1)));
+      tries++;
+      let id = hash.slice(1);
+      try {
+        id = decodeURIComponent(id);
+      } catch {
+        // hash tidak valid (mis. `#100%`) → pakai apa adanya, jangan melempar tiap tick
+      }
+      const el = document.getElementById(id);
       if (el) el.scrollIntoView();
-      if (el || ++tries > 40) clearInterval(t);
+      if (el || tries > 40) clearInterval(t);
     }, 50);
     return () => clearInterval(t);
   }, [hash, key]);

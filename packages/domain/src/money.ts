@@ -33,9 +33,12 @@ export function validateShares(shares: Share[]): { ok: boolean; total: number } 
  */
 export function allocate(amount: Idr, shares: Share[]): { partyId: string; amount: Idr }[] {
   if (shares.length === 0) return [];
-  const totalBp = shares.reduce((s, x) => s + Math.round(x.pct * 100), 0);
+  let totalBp = shares.reduce((s, x) => s + Math.round(x.pct * 100), 0);
+  // Total bobot 0 (data tidak valid) → bagi rata, jangan menghasilkan NaN yang merusak ledger.
+  const equal = totalBp <= 0;
+  if (equal) totalBp = shares.length;
   const raw = shares.map((s) => {
-    const exact = (amount * Math.round(s.pct * 100)) / totalBp;
+    const exact = (amount * (equal ? 1 : Math.round(s.pct * 100))) / totalBp;
     return { partyId: s.partyId, floor: Math.floor(exact), rem: exact - Math.floor(exact) };
   });
   let left = amount - raw.reduce((s, r) => s + r.floor, 0);
