@@ -42,7 +42,14 @@ const svc = createService({
     {
       name: 'live-viewers-cleanup',
       everyMs: 60 * 60_000,
-      run: async ({ db }) => void (await db.query(`DELETE FROM viewers v USING streams s WHERE s.id = v.stream_id AND s.status = 'ENDED' AND s.ended_at < now() - interval '30 days'`)),
+      run: async ({ db }) => {
+        for (let i = 0; i < 100; i++) {
+          const r = await db.query(
+            `DELETE FROM viewers WHERE ctid IN (SELECT v.ctid FROM viewers v JOIN streams s ON s.id = v.stream_id WHERE s.status = 'ENDED' AND s.ended_at < now() - interval '30 days' LIMIT 5000) RETURNING 1`,
+          );
+          if (r.length < 5000) break;
+        }
+      },
     },
   ],
   stats: async ({ db }) =>

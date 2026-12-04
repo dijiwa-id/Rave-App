@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { audit, badRequest, conflict, notFound, reqLocale, requirePermission, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
+import { audit, badRequest, conflict, notFound, reqLocale, requirePermission, requireService, unprocessable, uuidv7, z, type ServiceContext, patchOf } from '@rave/service-kit';
 import { NEWS_CATEGORIES, NEWS_LIMITS, NEWS_SLUG_RE, hasEnglish, localizeNews, newsStatus, readMinutes, slugify, type NewsContent } from '@rave/domain/news';
 
 /**
@@ -111,6 +111,12 @@ function publishProblems(r: any): string[] {
 }
 
 export async function newsRoutes(app: FastifyInstance, { db }: ServiceContext) {
+  // Internal (storage platform): foto berita yang dipakai — bukan file yatim.
+  app.get('/internal/media/references', { preHandler: requireService }, async () => {
+    const rows = await db.query<{ u: string }>(`SELECT DISTINCT image_url AS u FROM news_articles WHERE image_url LIKE '%/v1/catalog/media/%'`);
+    return { files: rows.map((r) => String(r.u).split('/v1/catalog/media/')[1].split(/[?#]/)[0]) };
+  });
+
   const ip = (req: FastifyRequest) => (req.headers['x-forwarded-for'] as string) ?? req.ip;
   const actor = (req: FastifyRequest) => req.user?.name ?? req.user?.email ?? req.user?.sub ?? null;
   const LIVE = `status = 'published' AND published_at <= now()`;

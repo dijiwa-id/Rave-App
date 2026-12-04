@@ -43,8 +43,22 @@ export const deliveryJob: Job = {
     if (!rows.length) return;
 
     const contacts = new Map<string, Contact>();
+    // 4xx (mis. 404 pengguna tidak ada) = permanen → SKIPPED. Timeout/5xx/tidak terjangkau = sementara → dilempar agar baris dijadwalkan
+    // ulang dengan backoff (bukan hilang permanen saat iam restart). Sekali iam gagal di batch ini, sisa baris tidak menunggu timeout lagi.
+    let iamDown: unknown = null;
     const contactOf = async (userId: string): Promise<Contact> => {
-      if (!contacts.has(userId)) contacts.set(userId, await callService<Contact>('notification', 'iam', `/internal/users/${userId}/contact`).catch(() => null));
+      if (contacts.has(userId)) return contacts.get(userId)!;
+      if (iamDown) throw iamDown;
+      try {
+        contacts.set(userId, await callService<Contact>('notification', 'iam', `/internal/users/${userId}/contact`));
+      } catch (e: any) {
+        const permanent = typeof e?.status === 'number' && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+        if (!permanent) {
+          iamDown = e;
+          throw e;
+        }
+        contacts.set(userId, null);
+      }
       return contacts.get(userId)!;
     };
     const finish = (id: string, status: string, extra: { error?: string; provider?: string; ref?: string } = {}) =>

@@ -15,6 +15,13 @@ const svc = createService({
   routes: async (app: FastifyInstance, ctx: ServiceContext) => {
     await servingRoutes(app, ctx);
     await adminRoutes(app, ctx);
+    // Internal (platform — storage): berkas bucket uploads yang dipakai kreatif iklan; agar "bersihkan file yatim" tidak menghapusnya.
+    app.get('/internal/media/references', { preHandler: requireService }, async () => {
+      const rows = await ctx.db.query<{ u: string }>(
+        `SELECT u FROM (SELECT image_url AS u FROM campaigns UNION ALL SELECT audio_url FROM campaigns) x WHERE u LIKE '%/v1/catalog/media/%'`,
+      );
+      return { files: [...new Set(rows.map((r) => String(r.u).split('/v1/catalog/media/')[1].split(/[?#]/)[0]))] };
+    });
     // Internal (finance — royalti): impresi iklan berbayar yang selesai per pendengar → atribusi pendapatan iklan (BRD §4.3).
     app.get('/internal/royalty/impressions', { preHandler: requireService }, async (req) => {
       const q = z.object({ from: z.string().datetime(), to: z.string().datetime() }).parse(req.query);
@@ -54,7 +61,13 @@ const svc = createService({
       name: 'ads-retention',
       everyMs: 6 * 60 * 60_000,
       // Data impresi tingkat pengguna disimpan 180 hari (minimisasi data, UU PDP); agregat tetap.
-      run: async ({ db }) => void (await db.query(`DELETE FROM impressions WHERE served_at < now() - interval '180 days'`)),
+      run: async ({ db }) => {
+        // Per batch (statement_timeout 30 dtk): satu DELETE besar bisa di-rollback terus sehingga retensi 180 hari tidak pernah jalan.
+        for (let i = 0; i < 100; i++) {
+          const r = await db.query(`DELETE FROM impressions WHERE ctid IN (SELECT ctid FROM impressions WHERE served_at < now() - interval '180 days' LIMIT 5000) RETURNING 1`);
+          if (r.length < 5000) break;
+        }
+      },
     },
   ],
   stats: async ({ db }) =>

@@ -15,7 +15,11 @@ export function consumers(ctx: ServiceContext): Consumers {
       let r = await tx.query(`SELECT artist_id FROM track_artists WHERE track_id = $1`, [e.payload.trackId]);
       let artistId: string | undefined = r.rows[0]?.artist_id;
       if (!artistId) {
-        const t = await callService<{ artist_id: string }>(ctx.name, 'catalog', `/internal/tracks/${e.payload.trackId}/media`).catch(() => null);
+        // Hanya 404 (lagu sudah dihapus) yang diabaikan; timeout/5xx dilempar agar bus mencoba ulang — "saves" tidak hilang diam-diam.
+        const t = await callService<{ artist_id: string }>(ctx.name, 'catalog', `/internal/tracks/${e.payload.trackId}/media`).catch((err: any) => {
+          if (err?.status === 404) return null;
+          throw err;
+        });
         if (!t) return;
         artistId = t.artist_id;
         await tx.query(`INSERT INTO track_artists (track_id, artist_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [e.payload.trackId, artistId]);

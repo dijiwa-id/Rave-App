@@ -181,13 +181,13 @@ export function disk() {
 }
 
 /**
- * Nama file di bucket uploads yang masih dipakai: katalog (artwork, master & rendisi audio) + library (sampul playlist).
+ * Nama file di bucket uploads yang masih dipakai: katalog (artwork, master & rendisi audio) + library (sampul playlist) + iam (foto profil) + ads (kreatif iklan) + platform (foto berita).
  * null = salah satu pemilik referensi tak terjangkau → jangan hapus apa pun.
  */
 async function references(): Promise<Set<string> | null> {
   try {
     const all = await Promise.all(
-      (['catalog', 'library', 'iam'] as const).map((svc) => callService<{ files: string[] }>('platform', svc, '/internal/media/references')),
+      (['catalog', 'library', 'iam', 'ads', 'platform'] as const).map((svc) => callService<{ files: string[] }>('platform', svc, '/internal/media/references')),
     );
     return new Set(all.flatMap((r) => r.files));
   } catch {
@@ -197,7 +197,7 @@ async function references(): Promise<Set<string> | null> {
 
 async function orphans() {
   const refs = await references();
-  if (!refs) throw conflict('Service katalog/library tidak terjangkau — pemindaian file yatim dibatalkan demi keamanan');
+  if (!refs) throw conflict('Salah satu pemilik referensi media (katalog/library/iam/ads/platform) tidak terjangkau — pemindaian file yatim dibatalkan demi keamanan');
   const files = (await listBucket('uploads')).filter((f) => !refs.has(f.key));
   return files.map((f) => ({ ...f, referenced: false }));
 }

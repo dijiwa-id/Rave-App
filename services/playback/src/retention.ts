@@ -92,3 +92,37 @@ export function retentionConsumers(): Consumers {
     },
   };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Purge `sessions` (hasil pemindaian): satu baris per pemutaran (termasuk anonim) tumbuh tanpa batas. Dasar royalti
+// (qualified_streams) dan analitik (agg_*) tidak membacanya; yang masih membaca: fraudCheck (jendela dua arah putar offline,
+// umur laporan maks `download.report_max_age_days` = 35 hari) dan laporan 30 hari → simpan 45 hari lalu hapus per batch.
+// ---------------------------------------------------------------------------------------------------------------------
+export const SESSIONS_RETENTION_DAYS = 45;
+export const SESSIONS_BATCH = 5000;
+export const SESSIONS_ROUNDS = 20;
+
+export async function purgeSessions(db: Pick<Db, 'one'>, now = new Date(), opts: { batch?: number; rounds?: number } = {}): Promise<number> {
+  const cutoff = new Date(now.getTime() - SESSIONS_RETENTION_DAYS * DAY_MS);
+  const batch = opts.batch ?? SESSIONS_BATCH;
+  let total = 0;
+  for (let i = 0; i < (opts.rounds ?? SESSIONS_ROUNDS); i++) {
+    const r = await db.one<{ n: number }>(
+      `WITH del AS (DELETE FROM sessions WHERE ctid = ANY(ARRAY(SELECT ctid FROM sessions WHERE expires_at < $1 LIMIT $2)) RETURNING 1) SELECT count(*)::int AS n FROM del`,
+      [cutoff, batch],
+    );
+    const n = r?.n ?? 0;
+    total += n;
+    if (n < batch) break;
+  }
+  return total;
+}
+
+export const sessionsPurgeJob: Job = {
+  name: 'sessions-purge',
+  everyMs: 30 * 60_000,
+  async run({ db, log }) {
+    const purged = await purgeSessions(db);
+    if (purged) log.info({ purged }, 'sesi pemutaran lama dihapus');
+  },
+};

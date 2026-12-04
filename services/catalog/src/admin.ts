@@ -538,7 +538,12 @@ export const scheduledReleaseJob: Job = {
   async run({ db, log }) {
     const due = await db.query(`SELECT id FROM releases WHERE status = 'SCHEDULED' AND release_date <= $1::date`, [todayWib()]);
     for (const { id } of due) {
-      if (await db.tx((tx) => goLive(tx, id))) log.info({ releaseId: id }, 'rilis terjadwal tayang');
+      // Satu rilis bermasalah tidak boleh menghentikan rilis terjadwal lain di putaran yang sama.
+      try {
+        if (await db.tx((tx) => goLive(tx, id))) log.info({ releaseId: id }, 'rilis terjadwal tayang');
+      } catch (e: any) {
+        log.error({ releaseId: id, err: e?.message }, 'rilis terjadwal gagal tayang');
+      }
     }
   },
 };
