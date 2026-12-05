@@ -76,9 +76,35 @@ Sengaja belum dikerjakan sampai env server baru dan alamat domain tetap. Selesai
       `VITE_RAVE_API=<domain final>`), jalankan `npm run apps:publish` lalu salin folder `downloads/` ke server (bind mount
       `./downloads:/srv/downloads:ro` di service web). Tanpa manifest, tombol unduh menampilkan "segera".
 - [x] **Kosmetik**: footer & logo email `brandedEmail` kini memakai `general.platform_name` (issue #22).
-- [ ] **Uji di lingkungan nyata**: smoke + `npm run monitor:prod`, login OTP lewat email sungguhan, redirect OAuth Google
+- [ ] **Uji di lingkungan nyata** (rincian callback/webhook: bagian "Uji callback & webhook" di bawah): smoke + `npm run monitor:prod`, login OTP lewat email sungguhan, redirect OAuth Google
       dengan domain final, checkout + webhook Midtrans (sandbox → production), link email/kontrak mengarah ke domain final,
       ingest RTMP dari luar jaringan, backup off-site + `prod:backup-verify`, aplikasi mobile/desktop menunjuk domain final.
+
+## Uji callback & webhook (gerbang wajib go-live)
+
+Semua jalur **masuk dari pihak luar** (callback/webhook/redirect) hanya bisa dibuktikan dengan **kiriman asli dari vendor** — tes
+otomatis memakai tanda tangan buatan sendiri, jadi lulusnya tes tidak membuktikan skema vendor benar. Setiap baris di bawah wajib
+dicentang di **domain final**, dengan akun vendor sungguhan (sandbox dulu bila ada, lalu produksi), sebelum `general.registrations_open`
+dibuka. Catat tanggal, penguji, dan bukti (tangkapan layar / baris log) di kolom Bukti.
+
+| # | Jalur | URL / titik masuk (domain final) | Cara uji dengan kiriman asli | Lulus bila | Bukti |
+|---|---|---|---|---|---|
+| 1 | **Midtrans — notifikasi pembayaran** | `POST <PUBLIC_WEB_URL>/v1/webhooks/pg/midtrans` (Payment Notification URL di dasbor Midtrans) | Dasbor Midtrans → kirim notifikasi uji **dan** satu checkout nyata: `settlement`/`capture`, lalu `deny`, `cancel`, `expire` | `settlement` → invoice PAID + ledger seimbang; `deny` → order tetap tertunda (tidak batal); `expire` → invoice kedaluwarsa; tanda tangan salah → 401; kiriman ulang tidak menggandakan jurnal | ☐ |
+| 2 | **Midtrans — redirect kembali (finish)** | `finish_url` Snap → halaman RAVE | Selesaikan checkout Snap (sandbox lalu produksi) dari web **dan** aplikasi | Pengguna kembali ke halaman benar; status ditarik ulang bila webhook terlambat | ☐ |
+| 3 | **Midtrans — refund** | API refund + notifikasi refund | Refund satu transaksi kartu/GoPay/QRIS sandbox dari Back Office | Refund tercatat COMPLETED/PENDING→COMPLETED di Finance; wallet/ledger konsisten; VA → antrean transfer manual | ☐ |
+| 4 | **Webhook PG generik dimatikan** | `POST /v1/webhooks/pg/:provider` | Kirim `curl` tanpa/dengan tanda tangan ke provider selain `midtrans` di produksi | Ditolak (lihat GO-LIVE-VPS "matikan webhook PG generik") | ☐ |
+| 5 | **Saweria — webhook saweran** (#51) | `POST <PUBLIC_WEB_URL>/v1/webhooks/saweria/<token>` (URL dari Studio → Saweran) | Tempel URL + Stream Key di Saweria → Integrasi → Webhook, kirim **tes dari Saweria** saat siaran LIVE | Alert tampil di chat & overlay OBS; **skema tanda tangan terverifikasi** (HMAC-SHA256 atas `version+id+amount_raw+donator_name+donator_email`, header `Saweria-Callback-Signature` — saat ini asumsi dari sumber pihak ketiga; bila 401 pada kiriman asli, koreksi hanya di `packages/domain/src/saweria.ts`); kirim ulang tidak menggandakan alert; tanpa siaran aktif → 200 diabaikan | ☐ |
+| 6 | **OAuth Google — redirect & callback** | `GET/POST /v1/auth/oauth/google/callback`, `/start`, alur aplikasi & `native` | Login Google dari web, aplikasi desktop (Tauri), dan APK dengan domain final; daftarkan redirect URI di Google Cloud Console | Akun masuk/terbuat; `confirm=1`/state tidak bisa dipakai ulang; redirect URI persis cocok | ☐ |
+| 7 | **OTP & notifikasi — pengiriman email/WA** | Adapter `resend`/`mailgun`/`postmark`/`webhook`, WhatsApp Meta Cloud API | Daftar/login dengan email & nomor sungguhan; pastikan SPF/DKIM/DMARC lulus (cek header "Authentication-Results") | Kode OTP tiba < 1 menit di kotak masuk (bukan spam); OTP tanda tangan kontrak tiba; status gagal tercatat & dijadwalkan ulang | ☐ |
+| 8 | **Tautan di email & kontrak** | Tautan EPK, verifikasi kontrak (`/verify/:id`, QR PDF), unduhan, share | Klik tautan dari email asli & pindai QR PDF kontrak dengan ponsel di luar jaringan lokal | Semua menunjuk domain final (bukan localhost/domain sementara) dan terbuka | ☐ |
+| 9 | **RTMP ingest dari luar jaringan** | `rtmp://ingest.<domain>:1935/live` (DNS-only, bukan proxy Cloudflare) | Siaran dari OBS/Larix di jaringan lain | Status LIVE, HLS terputar, putus-sambung → INTERRUPTED → LIVE | ☐ |
+| 10 | **Monitor & alert** | `RAVE_STATUS_URL`, timer systemd, uptime GitHub Actions | `npm run monitor -- --test-alert` + matikan satu layanan sebentar | Satu alert uji + satu alert gangguan + pemulihan diterima di email | ☐ |
+| 11 | **Backup off-site & pemulihan** | sidecar `backup-offsite` | `npm run prod:backup-verify` + pulihkan ke database kosong | sha256 cocok, ledger seimbang setelah restore | ☐ |
+| 12 | **Aplikasi desktop & mobile** | `VITE_RAVE_API=<domain final>`, `CORS_ORIGINS` | Masuk, putar, bayar Premium sandbox, tonton live dari installer & APK baru | Semua alur bekerja tanpa galat CORS; manifest unduhan benar | ☐ |
+
+Aturan: callback yang **belum pernah dibuktikan dengan kiriman asli** dianggap **belum siap**, walau tes otomatis hijau. Jika vendor
+mengubah skema (mis. tanda tangan), perbaiki di satu fungsi adapter dan ulangi baris terkait. Jangan menaruh kunci/rahasia vendor di
+dokumen ini atau di bukti — samarkan sebelum dilampirkan.
 
 ## Runbook hari-H
 
