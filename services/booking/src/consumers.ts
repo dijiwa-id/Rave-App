@@ -1,10 +1,11 @@
 import { bookingInvoice } from '@rave/domain';
-import type { Consumers, ServiceContext } from '@rave/service-kit';
+import { suspensionConsumers, type Consumers, type ServiceContext } from '@rave/service-kit';
 import { bookingCommission } from './common.js';
 import { loadBooking, transition } from './repo.js';
 
 export function consumers({ log }: ServiceContext): Consumers {
   return {
+    ...suspensionConsumers(),
     // ---- Read model ----
     'catalog.artist.upserted': async (e, tx) => {
       const p = e.payload;

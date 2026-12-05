@@ -1,8 +1,9 @@
-import { publish, settings, type Client, type Consumers, type Job, type ServiceContext } from '@rave/service-kit';
+import { publish, settings, suspensionConsumers, type Client, type Consumers, type Job, type ServiceContext } from '@rave/service-kit';
 import { issueTickets, refundCancelledOrders, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, type Q } from './shared.js';
 
 export function consumers({ log }: ServiceContext): Consumers {
   return {
+    ...suspensionConsumers(),
     'catalog.artist.upserted': async (e, tx) => {
       const p = e.payload;
       await tx.query(`INSERT INTO artists (id, name, slug) VALUES ($1,$2,$3) ON CONFLICT (id) DO UPDATE SET name = $2, slug = $3`, [p.artistId, p.name, p.slug]);

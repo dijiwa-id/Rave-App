@@ -15,6 +15,9 @@ export function consumers(ctx: ServiceContext): Consumers {
         [p.orgId, p.ownerUserId, p.type, p.artistId ?? null],
       );
     },
+    'iam.org.member_removed': async (e, tx) => {
+      await tx.query(`DELETE FROM org_members WHERE org_id = $1 AND user_id = $2`, [e.payload.orgId, e.payload.userId]);
+    },
     'iam.org.member_added': async (e, tx) => {
       const p = e.payload;
       await tx.query(

@@ -24,6 +24,7 @@ import {
   isSuperAdmin,
   managedArtistIds,
   patchOf,
+  assertNotSuspended,
 } from '@rave/service-kit';
 import { detailOut, issueTickets, orderOut, refundCancelledOrders, refundOut, refundPolicy, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, summaryOut, SUMMARY_SQL, syncLineup, type Q } from './shared.js';
 
@@ -152,6 +153,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     a.post('/v1/ticketing/events', async (req, reply) => {
       const b = eventBody.parse(req.body);
       if (new Date(b.ends_at) <= new Date(b.starts_at)) throw badRequest('ends_at harus setelah starts_at');
+      await assertNotSuspended(db, req.user!.sub);
       const m = assertOrg(req.user, b.org_id, ['OWNER', 'ADMIN', 'MEMBER']);
       if (m.type !== 'PROMOTOR' && m.type !== 'VENUE') throw forbidden('Hanya org promotor yang dapat membuat event');
       // Penjual tiket wajib KYC terverifikasi (mencegah event palsu menampung uang pembeli — audit go-live B3).
@@ -287,6 +289,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const e = await findEvent((req.params as any).id);
       if (!e) throw notFound('Event');
       assertEditor(req, e);
+      await assertNotSuspended(db, req.user!.sub);
       if (!req.user!.kyc) throw forbidden('Verifikasi akun wajib sebelum menerbitkan event bertiket.');
       if (e.status !== 'DRAFT') throw conflict(`Event berstatus ${e.status}`);
       const n = await db.one(`SELECT count(*)::int AS n FROM ticket_types WHERE event_id = $1`, [e.id]);
@@ -346,6 +349,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const key = req.headers['idempotency-key'] as string | undefined;
       if (!key) throw badRequest('Header Idempotency-Key wajib untuk operasi ini');
       const userId = req.user!.sub;
+      await assertNotSuspended(db, userId); // akun ditangguhkan tidak boleh membeli tiket (#16)
       // Scope sama dengan idempotent() sebelumnya → rekaman lama tetap diputar ulang.
       const scope = `ticketing.order:${userId}`;
       const replay = (r: { status_code: number; response: any }) => {

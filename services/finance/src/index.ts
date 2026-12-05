@@ -1,4 +1,4 @@
-import { createService, config } from '@rave/service-kit';
+import { createService, config, suspensionConsumers } from '@rave/service-kit';
 import { consumers } from './consumers.js';
 import { expiryJob, payoutJob, refundDispatchJob, releaseJob, sandboxRefundSettleJob } from './jobs.js';
 import { paymentSettings } from './providers.js';
@@ -21,7 +21,7 @@ const svc = createService({
     await premiumRoutes(app, ctx);
     await royaltyRoutes(app, ctx);
   },
-  consumers: (ctx) => ({ ...consumers(ctx), ...premiumConsumers() }),
+  consumers: (ctx) => ({ ...consumers(ctx), ...suspensionConsumers(), ...premiumConsumers() }),
   jobs: [releaseJob, payoutJob, expiryJob, refundDispatchJob, sandboxRefundSettleJob, proLifecycleJob, premiumLifecycleJob, royaltyJob],
   stats: async ({ db }) => (await db.one(
     `SELECT (SELECT coalesce(sum(held - released - refunded), 0) FROM escrow_holds)::bigint AS escrow_held,
