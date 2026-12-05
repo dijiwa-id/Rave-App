@@ -614,7 +614,7 @@ const company: Shape<typeof id> = {
     composition: 'RAVE color composition: purple, mustard, plum, ink',
     guideHeading: { kicker: 'Guidelines', title: 'Logo usage' },
     guidelines: [
-      'Leave clear space around the logo at least as tall as the “G” in the icon.',
+      'Leave clear space around the logo at least as tall as the “R” in the logo.',
       'Use the dark-background logo on dark colors, and the light-background logo on light colors.',
       'Don’t alter the gradient, rotate, stretch, add effects to, or change the lettering of the logo.',
       'The round icon may be used on its own for avatars and tight spaces; in other contexts, use the full logo.',
