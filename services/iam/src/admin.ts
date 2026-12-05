@@ -1,11 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { ADMIN_ROLES } from '@rave/domain/settings';
-import { audit, badRequest, conflict, forbidden, nextCursor, notFound, pageParams, publish, requirePermission, requireRole, requireService, requireSuperAdmin, z, type ServiceContext } from '@rave/service-kit';
+import { audit, badRequest, callService, conflict, forbidden, nextCursor, notFound, pageParams, publish, requirePermission, requireRole, requireService, requireSuperAdmin, z, type ServiceContext } from '@rave/service-kit';
 import { clearMfa } from './mfa.js';
 import { anonymizeUser, buildMe, MEMBER_TYPES, orgOut, type MemberType } from './core.js';
 import { kycOut } from './routes.js';
 import { afterManualMemberChange } from './premium-core.js';
 import { premiumOnAccountDeleted } from './premium.js';
+
+/** Service ber-schema Postgres sendiri yang memiliki tabel audit_logs (gateway tidak punya DB). */
+const AUDITED_SERVICES = ['iam', 'catalog', 'library', 'playback', 'booking', 'finance', 'ticketing', 'notification', 'platform', 'live', 'ads'] as const;
 
 /**
  * Filter peran pengguna di dasbor admin (selaras dengan peran turunan di buildMe/deriveRoles):
@@ -313,6 +316,42 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
         }
         return buildMe(tx, u.id);
       });
+    });
+
+    // Audit lintas service (#17): gabungan audit_logs semua service (uang, kontrak, tiket, live, pengaturan, …), terbaru dulu.
+    // Service yang tidak terjangkau dilaporkan di `unavailable` — viewer tidak gagal total karena satu service mati.
+    a.get('/v1/admin/iam/audit-logs/all', { preHandler: requirePermission('audit.view') }, async (req) => {
+      const q = req.query as { cursor?: string; limit?: string; entity?: string; service?: string };
+      const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+      const targets = AUDITED_SERVICES.filter((s) => !q.service || s === q.service);
+      const results = await Promise.allSettled(
+        targets.map(async (svc) => {
+          if (svc === 'iam') {
+            const rows = await db.query(
+              `SELECT id, actor_id, action, entity, entity_id, data, ip, created_at FROM audit_logs
+                WHERE ($1::timestamptz IS NULL OR created_at < $1) AND ($2::text IS NULL OR entity = $2)
+                ORDER BY created_at DESC, id DESC LIMIT $3`,
+              [q.cursor && !Number.isNaN(Date.parse(q.cursor)) ? q.cursor : null, q.entity || null, limit],
+            );
+            return { svc, rows };
+          }
+          const qs = new URLSearchParams({ limit: String(limit), ...(q.cursor ? { before: q.cursor } : {}), ...(q.entity ? { entity: q.entity } : {}) });
+          const r = await callService<{ data: any[] }>('iam', svc, `/internal/audit-logs?${qs}`);
+          return { svc, rows: r.data };
+        }),
+      );
+      const unavailable: string[] = [];
+      const merged: any[] = [];
+      results.forEach((r, i) => (r.status === 'fulfilled' ? r.value.rows.forEach((row) => merged.push({ ...row, service: r.value.svc })) : unavailable.push(targets[i])));
+      merged.sort((x, y) => (x.created_at < y.created_at ? 1 : x.created_at > y.created_at ? -1 : 0));
+      const page = merged.slice(0, limit);
+      const ids = [...new Set(page.map((l) => l.actor_id).filter((x) => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)))];
+      const emails = ids.length ? new Map((await db.query(`SELECT id::text AS id, email FROM users WHERE id::text = ANY($1::text[])`, [ids])).map((u: any) => [u.id, u.email])) : new Map();
+      return {
+        data: page.map((l) => ({ ...l, actor_email: emails.get(l.actor_id) ?? null })),
+        next_cursor: page.length === limit ? new Date(page[page.length - 1].created_at).toISOString() : null,
+        unavailable,
+      };
     });
 
     a.get('/v1/admin/iam/audit-logs', { preHandler: requirePermission('audit.view') }, async (req) => {

@@ -1927,7 +1927,7 @@ export function AdminVerifications() {
 
 export function AdminAudit() {
   const t = useDict('admin').audit;
-  const q = useQuery({ queryKey: ['audit'], queryFn: () => api<{ data: any[] }>('/v1/admin/iam/audit-logs') });
+  const q = useQuery({ queryKey: ['audit'], queryFn: () => api<{ data: any[]; unavailable?: string[] }>('/v1/admin/iam/audit-logs/all') });
   return (
     <div>
       <PageHeader title={t.title} subtitle={t.subtitle} />
@@ -1937,7 +1937,11 @@ export function AdminAudit() {
             <tr key={l.id} className="align-top">
               <td className="px-4 py-2.5 whitespace-nowrap">{fmt.dateTime(l.created_at)}</td>
               <td className="px-4 py-2.5 font-mono text-xs">{l.actor_id ? String(l.actor_id).slice(0, 8) + '…' : 'system'}</td>
-              <td className="px-4 py-2.5 font-semibold">{l.action}</td>
+              <td className="px-4 py-2.5 font-semibold">
+                {l.action}
+                {l.service && <span className="rave-label ml-2 !text-[10px] text-b2b-muted">{l.service}</span>}
+                {l.ip && <span className="block font-mono text-[11px] font-normal text-b2b-muted">{l.ip}</span>}
+              </td>
               <td className="px-4 py-2.5 text-xs">
                 {l.entity}
                 {l.entity_id && <span className="block font-mono text-b2b-muted">{String(l.entity_id).slice(0, 13)}</span>}

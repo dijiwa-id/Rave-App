@@ -97,6 +97,9 @@ export interface ServiceDefinition {
  */
 export function createService(def: ServiceDefinition) {
   const app = Fastify({
+    // Service hanya dijangkau dari jaringan privat (gateway menulis ulang x-forwarded-for = IP klien asli). Percayai header itu
+    // HANYA dari alamat privat/loopback, agar req.ip (audit log, rate limit) = IP klien, bukan IP gateway (#17).
+    trustProxy: ['loopback', 'linklocal', 'uniquelocal'],
     logger: {
       level: process.env.LOG_LEVEL ?? 'info',
       transport: undefined,
@@ -129,6 +132,19 @@ export function createService(def: ServiceDefinition) {
   app.get('/readyz', async () => {
     await db.query('SELECT 1');
     return { status: 'ready', service: def.name, version: BUILD_INFO.version };
+  });
+  // Audit log schema service ini untuk viewer lintas-service (IAM → /v1/admin/iam/audit-logs/all). Hanya token service.
+  app.get('/internal/audit-logs', { preHandler: requireService }, async (req) => {
+    const q = req.query as { limit?: string; before?: string; entity?: string };
+    const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+    const before = q.before && !Number.isNaN(Date.parse(q.before)) ? q.before : null;
+    const rows = await db.query(
+      `SELECT id, actor_id, action, entity, entity_id, data, ip, created_at FROM audit_logs
+        WHERE ($1::timestamptz IS NULL OR created_at < $1) AND ($2::text IS NULL OR entity = $2)
+        ORDER BY created_at DESC, id DESC LIMIT $3`,
+      [before, q.entity || null, limit],
+    );
+    return { service: def.name, data: rows };
   });
   const startedAt = Date.now();
   app.get('/internal/stats', { preHandler: requireService }, async () => {
