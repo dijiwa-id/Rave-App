@@ -30,6 +30,30 @@ function mediaErrorMessage(e: unknown) {
   return (e as Error)?.message ?? t.deviceError;
 }
 
+/**
+ * Buka kamera+mic dengan fallback bertahap: (1) pilihan perangkat + resolusi, (2) tanpa batasan (perangkat tersimpan sudah
+ * dicabut / resolusi tak didukung), (3) kamera saja bila mikrofon tidak ada. Izin ditolak / perangkat sibuk tidak diulang.
+ */
+async function acquireMedia(v: string, a: string, r: Res): Promise<MediaStream> {
+  const md = navigator.mediaDevices;
+  const strict = {
+    video: { deviceId: v ? { exact: v } : undefined, width: { ideal: RES[r].width }, height: { ideal: RES[r].height }, frameRate: { ideal: 30, max: 30 } },
+    audio: { deviceId: a ? { exact: a } : undefined, echoCancellation: true, noiseSuppression: true },
+  };
+  const attempts: MediaStreamConstraints[] = [strict, { video: true, audio: true }, { video: true, audio: false }];
+  let last: unknown;
+  for (const c of attempts) {
+    try {
+      return await md.getUserMedia(c);
+    } catch (e) {
+      last = e;
+      const name = (e as DOMException)?.name;
+      if (name !== 'NotFoundError' && name !== 'OverconstrainedError' && name !== 'TypeError') break;
+    }
+  }
+  throw last;
+}
+
 export function BrowserBroadcast({ streamId, ended, onChange }: { streamId: string; ended?: boolean; onChange?: () => void }) {
   const qc = useQueryClient();
   const d = useDict('live');
@@ -77,10 +101,7 @@ export function BrowserBroadcast({ streamId, ended, onChange }: { streamId: stri
   async function openPreview(v = videoId, a = audioId, r: Res = res) {
     setError(null);
     try {
-      const media = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: v ? { exact: v } : undefined, width: { ideal: RES[r].width }, height: { ideal: RES[r].height }, frameRate: { ideal: 30, max: 30 } },
-        audio: { deviceId: a ? { exact: a } : undefined, echoCancellation: true, noiseSuppression: true },
-      });
+      const media = await acquireMedia(v, a, r);
       if (unmounted.current) {
         media.getTracks().forEach((t) => t.stop()); // kamera dibuka setelah halaman ditinggal → matikan lagi
         return;
