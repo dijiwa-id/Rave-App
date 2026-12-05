@@ -1,7 +1,7 @@
 import { createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { enabledSocialProviders, validateIntegration } from '@rave/domain/integrations';
-import { appleClientSecret, normalizePem, verifyGoogleIdToken } from './oauth.js';
+import { appleClientSecret, canonicalStartUrl, normalizePem, verifyGoogleIdToken } from './oauth.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -67,5 +67,23 @@ describe('login Google native (mobile) — verifikasi ID token', () => {
     await expect(verifyGoogleIdToken(mk({ ...good, iss: 'https://evil.example' }), [AUD], jwks)).rejects.toThrow(/Penerbit/);
     await expect(verifyGoogleIdToken(mk({ ...good, exp: now - 3600 }), [AUD], jwks)).rejects.toThrow(/kedaluwarsa/);
     await expect(verifyGoogleIdToken(mk(good, 'k9'), [AUD], jwks)).rejects.toThrow(/tidak dikenal/);
+  });
+});
+
+describe('login sosial — host kanonik', () => {
+  const web = 'http://localhost:8088';
+  const path = '/v1/auth/oauth/google/start?next=%2Fapp';
+  it('host berbeda dari PUBLIC_WEB_URL → diulang di host kanonik (cookie pengikat ikut ke host callback)', () => {
+    expect(canonicalStartUrl('127.0.0.1', web, path)).toBe(`http://localhost:8088${path}`);
+    expect(canonicalStartUrl('127.0.0.1:8088', web, path)).toBe(`http://localhost:8088${path}`);
+    expect(canonicalStartUrl('evil.example, localhost', web, path)).toBe(`http://localhost:8088${path}`);
+  });
+  it('host sudah benar (dengan/ tanpa port, beda huruf besar) atau tak diketahui → tidak dialihkan', () => {
+    expect(canonicalStartUrl('localhost', web, path)).toBeNull();
+    expect(canonicalStartUrl('LOCALHOST:8088', web, path)).toBeNull();
+    expect(canonicalStartUrl(undefined, web, path)).toBeNull();
+  });
+  it('tujuan selalu origin PUBLIC_WEB_URL, bukan host dari header', () => {
+    expect(canonicalStartUrl('evil.example', 'https://rave.example', path)).toBe(`https://rave.example${path}`);
   });
 });
