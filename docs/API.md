@@ -67,6 +67,8 @@ Endpoint internal antar-service memakai prefix `/internal/...` (TIDAK diekspos g
 | `POST /v1/admin/iam/kyc/:id/decision` | admin | `{ approve: bool, reason? }` | `KycSubmission` |
 | `GET /v1/admin/iam/users?q=` | admin | | `{ data: Me[] }` |
 | `GET /v1/admin/iam/audit-logs` | admin | | `{ data: AuditLog[] }` |
+| `GET /v1/admin/iam/audit-logs/all?service=&entity=&cursor=&limit=` | admin (`audit.view`) | | `{ data: (AuditLog & { service, actor_email, ip })[], next_cursor, unavailable: string[] }` — audit gabungan semua service (uang, kontrak, tiket, live, pengaturan, …), terbaru dulu; `cursor` = `created_at` entri terakhir; service yang tak terjangkau dilaporkan di `unavailable` |
+| `GET /internal/audit-logs?limit=&before=&entity=` | service token | | `{ service, data: AuditLog[] }` — dipakai viewer lintas service (setiap service) |
 
 ```ts
 TokenResponse = { access_token, refresh_token, token_type: "Bearer", expires_in: 900, user: Me }
