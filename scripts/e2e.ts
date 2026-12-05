@@ -213,6 +213,17 @@ const tampered = await call(null, 'GET', sess.data.stream_url.replace(/sig=../, 
 check('URL dimanipulasi ditolak', tampered.status === 403, tampered.status);
 const anon = await call(null, 'POST', '/v1/playback/sessions', { track_id: track.id, quality: 'auto' });
 check('anonim = pratinjau 30 dtk', anon.data?.preview_only === true && anon.data?.preview_ms === 30000, anon.data);
+// #8: batas pratinjau ditegakkan di server — stream anonim bukan 302 ke berkas penuh, hanya potongan awal, Range di luar potongan ditolak.
+{
+  const fullSess = await call(F, 'POST', '/v1/playback/sessions', { track_id: track.id, quality: 'auto' });
+  const full = await fetch(BASE + fullSess.data.stream_url, { redirect: 'manual' });
+  const fullLen = Number(full.headers.get('content-length') ?? (await full.arrayBuffer()).byteLength);
+  const pv = await fetch(BASE + anon.data.stream_url, { redirect: 'manual' });
+  const pvBytes = (await pv.arrayBuffer()).byteLength;
+  check('pratinjau anonim: stream bukan 302 & hanya potongan awal (#8)', pv.status === 200 && pvBytes > 0 && (fullLen === 0 || pvBytes < fullLen), [pv.status, pvBytes, fullLen]);
+  const far = await fetch(BASE + anon.data.stream_url, { headers: { range: `bytes=${pvBytes + 1000}-` }, redirect: 'manual' });
+  check('pratinjau anonim: Range di luar potongan → 416 (#8)', far.status === 416, far.status);
+}
 
 // Lagu dengan master unggahan (rendisi AAC nyata) — dipakai uji unduhan offline (P-7) di akhir.
 let offlineTrackId: string | null = null;
