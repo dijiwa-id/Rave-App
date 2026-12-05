@@ -559,6 +559,11 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           genres: z.array(z.string().max(40)).max(10).optional(),
         })
         .parse(req.body);
+      // Podcaster (CREATOR): ikuti saklar Pengaturan → Podcaster (sama dengan yang dibaca catalog & halaman daftar).
+      if (b.type === 'CREATOR') {
+        if (!settings.bool('podcast.creator_enabled') || !settings.get<string[]>('podcast.creator_org_types').includes('CREATOR'))
+          throw forbidden('Pendaftaran Podcaster sedang ditutup');
+      }
       const org = await db.tx(async (tx) => {
         const id = uuidv7();
         const artistId = b.type === 'ARTIST' ? uuidv7() : null;
