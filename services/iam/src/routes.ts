@@ -642,6 +642,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           b.role,
         ]);
         await publish(tx, 'iam.org.member_added', id, { orgId: id, type: org.type, userId: user.id, role: b.role, artistId: org.artist_id });
+        // Peran berubah → sesi lama (token berisi peran lama) dicabut agar login ulang membawa peran baru (#16).
+        if (current && current.role !== b.role) await tx.query(`UPDATE refresh_tokens SET revoked_at = coalesce(revoked_at, now()) WHERE user_id = $1`, [user.id]);
         if (org.type === 'MANAGEMENT') {
           const rels = await tx.query(`SELECT a.id, a.artist_id FROM management_artists ma JOIN orgs a ON a.id = ma.artist_org_id WHERE ma.management_org_id = $1`, [id]);
           for (const a of rels.rows)
@@ -652,6 +654,33 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       });
       reply.status(201);
       return member;
+    });
+
+    // Hapus anggota org (#16). OWNER tidak bisa dihapus; ADMIN hanya oleh OWNER; anggota boleh keluar sendiri (kecuali OWNER).
+    // Sesi anggota dicabut (refresh token); token akses lama kedaluwarsa ≤ 15 mnt.
+    authed.delete('/v1/orgs/:id/members/:userId', async (req) => {
+      const { id, userId } = req.params as { id: string; userId: string };
+      if (!/^[0-9a-f-]{36}$/i.test(id) || !/^[0-9a-f-]{36}$/i.test(userId)) throw notFound('Anggota');
+      const myRole = await dbOrgRole(pool, id, req.user!.sub);
+      const self = userId === req.user!.sub;
+      if (!self && !['OWNER', 'ADMIN'].includes(myRole ?? '')) throw forbidden('Hanya OWNER/ADMIN yang dapat menghapus anggota');
+      await db.tx(async (tx) => {
+        const org = (await tx.query(`SELECT * FROM orgs WHERE id = $1`, [id])).rows[0];
+        if (!org) throw notFound('Organisasi');
+        const m = (await tx.query(`SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2 FOR UPDATE`, [id, userId])).rows[0];
+        if (!m) throw notFound('Anggota');
+        if (m.role === 'OWNER') throw forbidden('OWNER tidak dapat dihapus — alihkan kepemilikan dulu');
+        if (m.role === 'ADMIN' && !self && myRole !== 'OWNER') throw forbidden('Hanya OWNER yang dapat menghapus ADMIN');
+        await tx.query(`DELETE FROM memberships WHERE org_id = $1 AND user_id = $2`, [id, userId]);
+        await tx.query(`UPDATE refresh_tokens SET revoked_at = coalesce(revoked_at, now()) WHERE user_id = $1`, [userId]);
+        await publish(tx, 'iam.org.member_removed', id, { orgId: id, userId });
+        if (org.type === 'MANAGEMENT') {
+          const rels = await tx.query(`SELECT artist_org_id FROM management_artists WHERE management_org_id = $1`, [id]);
+          for (const a of rels.rows) await publish(tx, 'iam.org.member_removed', a.artist_org_id, { orgId: a.artist_org_id, userId });
+        }
+        await audit(tx, { actorId: req.user!.sub, action: 'org.member.remove', entity: 'org', entityId: id, data: { user_id: userId, role: m.role, self }, ip: ip(req) });
+      });
+      return { removed: true };
     });
 
     // Manajemen mengelola artis: requester harus OWNER/ADMIN di kedua org (persetujuan pihak artis).

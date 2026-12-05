@@ -28,6 +28,7 @@ import {
   type Db,
   type ServiceContext,
   unprocessable,
+  assertNotSuspended,
 } from '@rave/service-kit';
 import { FAST_CLOCK, RATING_REVEAL_DAYS, bookingCommission, daysUntil, isPromotorMember, partyOf, requireParty, todayWib, type BookingRow, type Party } from './common.js';
 import { renderContract } from './contract.js';
@@ -202,6 +203,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
   app.post('/v1/booking/inquiries', async (req, reply) => {
     const p = inquirySchema.parse(req.body);
     const u = req.user!;
+    await assertNotSuspended(db, u.sub); // akun ditangguhkan tidak boleh membuat booking (#16)
     if (!isPromotorMember(u, p.promotor_org_id)) throw forbidden('Anda bukan anggota organisasi promotor ini');
     if (!u.kyc) throw forbidden('Verifikasi akun wajib sebelum mengirim inquiry (REQ-IAM-04)');
     if (p.event_date <= todayWib()) throw badRequest('Tanggal acara harus di masa depan');

@@ -46,6 +46,9 @@ export interface DomainEvents {
   'iam.device.revoked': { deviceId: string; userId: string; reason: 'USER' | 'ADMIN' };
   /** Akun ditangguhkan Super Admin → playback mencabut semua lisensi offline (P-7). Tidak dikirim saat penangguhan dicabut. */
   'iam.user.suspended': { userId: string };
+  'iam.user.unsuspended': { userId: string };
+  // Anggota org dihapus / perannya diubah: sesi anggota dicabut; read model org (notification) menghapus anggota.
+  'iam.org.member_removed': { orgId: string; userId: string };
   /** Akun dihapus/dianonimkan (UU PDP; mandiri atau Super Admin) → playback mencabut semua lisensi offline (P-7). */
   'iam.user.deleted': { userId: string };
 

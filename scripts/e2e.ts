@@ -2068,6 +2068,18 @@ console.log('\n▶ Jalur manajemen → org artis: peran efektif (M3)');
     const pay = await call(T, 'POST', '/v1/finance/payouts', { party_id: artistOrg, amount: 100_000, bank_account: { bank: 'BCA', number: '5555666677', holder: 'Penyusup' } }, true);
     check(`M3: ${role} manajemen tidak bisa menarik dana wallet artis (403 bukan anggota berwenang)`, pay.status === 403 && !/Verifikasi akun/.test(pay.data?.detail ?? ''), [pay.status, pay.data?.detail]);
   }
+  // #16: hapus anggota org — OWNER tak bisa dihapus, anggota biasa bisa; sesi (refresh) anggota dicabut.
+  const roster = await call(MO, 'GET', `/v1/orgs/${mgmtOrg}`);
+  const owner = roster.data?.members?.find((m: any) => m.role === 'OWNER');
+  const finMember = roster.data?.members?.find((m: any) => /e2e-mgmt-finance/.test(m.email ?? ''));
+  const rmOwner = await call(MO, 'DELETE', `/v1/orgs/${mgmtOrg}/members/${owner?.user_id}`);
+  check('#16: OWNER org tidak dapat dihapus (403)', rmOwner.status === 403, [rmOwner.status, rmOwner.data?.detail]);
+  const rmFin = await call(MO, 'DELETE', `/v1/orgs/${mgmtOrg}/members/${finMember?.user_id}`);
+  check('#16: OWNER menghapus anggota FINANCE (200)', rmFin.status === 200 && rmFin.data?.removed === true, [rmFin.status, rmFin.data]);
+  const after = await call(MO, 'GET', `/v1/orgs/${mgmtOrg}`);
+  check('#16: anggota yang dihapus hilang dari daftar', !after.data?.members?.some((m: any) => m.user_id === finMember?.user_id), after.data?.members?.length);
+  const rmAgain = await call(MO, 'DELETE', `/v1/orgs/${mgmtOrg}/members/${finMember?.user_id}`);
+  check('#16: hapus anggota yang sudah tidak ada → 404', rmAgain.status === 404, rmAgain.status);
 }
 
 // ---------------- Langganan Premium (B2C): checkout prabayar, masa coba, pelajar, Duo, hentikan perpanjangan ----------------

@@ -26,6 +26,7 @@ import {
   unauthorized,
   type AuthUser,
   type ServiceContext,
+  assertNotSuspended,
 } from '@rave/service-kit';
 import { createInvoice, invoiceView, processPgEvent, processRefundEvent, settleRefund, signPayload, verifySignature, type PgEvent } from './escrow.js';
 import { C, D, SOURCES, payableAccount, post, serial, walletBalances } from './ledger.js';
@@ -329,6 +330,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         })
         .parse(req.body);
       const u = req.user!;
+      // Akun ditangguhkan tidak boleh menarik dana, termasuk dengan token akses yang belum habis (#16).
+      await assertNotSuspended(db, u.sub);
       if (p.party_id !== u.sub) assertOrg(u, p.party_id, ['OWNER', 'FINANCE']);
       // KYC terverifikasi wajib sebelum menarik dana (anti pencucian uang & pengambilalihan akun — audit go-live B3).
       if (!u.kyc) throw forbidden('Verifikasi akun wajib sebelum menarik dana. Ajukan di Pengaturan → Verifikasi akun.');

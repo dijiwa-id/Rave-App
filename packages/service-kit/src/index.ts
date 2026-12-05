@@ -4,6 +4,7 @@ export * from './errors.js';
 export * from './auth.js';
 export * from './access.js';
 export * from './bus.js';
+export * from './suspension.js';
 export * from './helpers.js';
 export * from './ids.js';
 export * from './service.js';
