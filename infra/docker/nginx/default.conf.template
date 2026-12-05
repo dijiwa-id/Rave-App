@@ -7,6 +7,9 @@ upstream rave_gateway {
 
 map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
 
+# Hash skrip inline index.html (preload LCP/bahasa dari plugin vite) — dibuat saat build image; lihat Dockerfile.web.
+include /etc/nginx/rave-csp-hash.conf;
+
 # SEO (issue #27). Skema publik di belakang TLS terminator (Caddy/Cloudflare) datang lewat X-Forwarded-Proto.
 map $http_x_forwarded_proto $rave_seo_scheme { default $http_x_forwarded_proto; '' $scheme; }
 
@@ -164,11 +167,11 @@ Sitemap: $rave_seo_scheme://$host/sitemap.xml
     add_header Permissions-Policy "camera=(self), microphone=(self), geolocation=()" always;
     # HSTS 30 hari, tanpa includeSubDomains/preload (domain induk danantrex.my.id dipakai situs lain). Naikkan setelah stabil.
     add_header Strict-Transport-Security "max-age=2592000" always;
-    # CSP dipecah dua. DITEGAKKAN: hanya arahan yang tidak mungkin merusak aplikasi (tanpa plugin, tanpa <base>, bingkai
-    # hanya same-origin = selaras X-Frame-Options). LAPORAN-SAJA: kebijakan penuh — diamati lewat konsol browser dulu,
-    # baru dijadikan Content-Security-Policy setelah tidak ada pelanggaran pada alur utama (login, putar, live, studio).
-    add_header Content-Security-Policy "object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
-    add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://api.github.com; frame-src https://www.youtube-nocookie.com https://open.spotify.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
+    # CSP DITEGAKKAN (issue #15). Diverifikasi tanpa pelanggaran di halaman publik/app; satu-satunya skrip inline adalah
+    # skrip preload dari plugin vite (di-hash saat build). Login sosial & checkout Midtrans = redirect tingkat atas (tidak
+    # tersentuh CSP). `https:` pada img/media karena sampul/poster/HLS bisa dari CDN/objek-storage (#38). Style inline
+    # diperlukan atribut style React. Turunkan/ubah hanya setelah memeriksa konsol (lihat docs/DEPLOYMENT.md).
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' $rave_csp_inline; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://api.github.com; frame-src https://www.youtube-nocookie.com https://open.spotify.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
     try_files $uri $uri/ $rave_spa_fallback;
   }
 
