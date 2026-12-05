@@ -7,6 +7,8 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ### Fitur
 
+- **ticketing: persetujuan artis sebelum dicantumkan di event (issue #12, audit go-live B3b):** `artist_ids` event kini menjadi daftar permintaan — artis yang dikelola pembuat langsung masuk, artis lain `PENDING` sampai artis/manajemen menyetujui di Studio → *Permintaan Line-up* (`/studio/lineup-requests`). Line-up publik, filter artis, dan notifikasi follower "Manggung dekatmu!" hanya untuk artis yang sudah menyetujui (event terbit memberi tahu follower artis tersetujui saja; persetujuan susulan memicu notifikasi baru, `ticketing.event.artist_approved`). Promotor melihat status menunggu/ditolak di form edit event. Migrasi ticketing `007_artist_consent` (event lama dianggap sudah disetujui). Tes: `lineup-consent.pg`.
+
 - **live: saweran Saweria (issue #51):** artis/promotor menautkan Saweria di Studio (tautan + Stream Key terenkripsi); webhook publik `/v1/webhooks/saweria/:token` (tanda tangan timing-safe, idempotensi, ambang minimal, sensor tautan/judi/makian) menaruh alert `TIP_ALERT` di chat siaran aktif tanpa slowmode. Penonton: tombol "Sawer via Saweria" + kartu alert tersemat (15 dtk, 2× untuk ≥ Rp100.000); Studio: panel pengaturan, tes saweran, ringkasan pasca-siaran, overlay OBS `/live/overlay/:id?token=` (TTS opsional). Pengaturan Super Admin `live.saweria_*`. Migrasi live `006_saweria`; gateway: rute publik + bucket 120/menit per token; nginx allowlist `/live`. Tanpa perubahan finance. Tanda tangan webhook perlu diuji dengan callback Saweria asli (lihat docs/API.md §10.x).
 
 ### Perbaikan

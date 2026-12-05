@@ -176,6 +176,9 @@ export interface DomainEvents {
 
   // Ticketing
   'ticketing.event.published': { eventId: string; title: string; city: string; startsAt: string; artistIds: string[]; slug: string };
+  // Promotor mencantumkan artis → artis/manajemen diminta menyetujui; follower baru dinotifikasi setelah disetujui.
+  'ticketing.event.artist_requested': { eventId: string; title: string; artistId: string; city: string; startsAt: string };
+  'ticketing.event.artist_approved': { eventId: string; title: string; city: string; startsAt: string; artistId: string; slug: string };
   'ticketing.order.paid': { orderId: string; eventId: string; userId: string; quantity: number; amount: number };
   'ticketing.ticket.checked_in': { ticketId: string; eventId: string; gate: string };
   // Event lewat ends_at → COMPLETED; finance mencairkan escrow tiket ke promotor setelah jendela dispute.

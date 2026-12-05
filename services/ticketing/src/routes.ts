@@ -22,9 +22,10 @@ import {
   type Client,
   type ServiceContext,
   isSuperAdmin,
+  managedArtistIds,
   patchOf,
 } from '@rave/service-kit';
-import { detailOut, issueTickets, orderOut, refundCancelledOrders, refundOut, refundPolicy, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, summaryOut, SUMMARY_SQL, type Q } from './shared.js';
+import { detailOut, issueTickets, orderOut, refundCancelledOrders, refundOut, refundPolicy, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, summaryOut, SUMMARY_SQL, syncLineup, type Q } from './shared.js';
 
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
@@ -161,8 +162,10 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         await tx.query(
           `INSERT INTO events (id, slug, org_id, booking_id, title, description, city, venue_name, venue_address, starts_at, ends_at, poster_url, artist_ids, rules, created_by)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-          [id, slug, b.org_id, b.booking_id ?? null, b.title, b.description, b.city, b.venue_name, b.venue_address, b.starts_at, b.ends_at, b.poster_url ?? null, b.artist_ids, b.rules ?? null, req.user!.sub],
+          [id, slug, b.org_id, b.booking_id ?? null, b.title, b.description, b.city, b.venue_name, b.venue_address, b.starts_at, b.ends_at, b.poster_url ?? null, [], b.rules ?? null, req.user!.sub],
         );
+        // Line-up baru hanya memuat artis yang sudah menyetujui (B3b #12); sisanya menunggu persetujuan.
+        await syncLineup(tx, { id, title: b.title, city: b.city, starts_at: b.starts_at, artist_ids: [] }, b.artist_ids, { id: req.user!.sub, managed: managedArtistIds(req.user) });
         await insertTypes(tx, id, b.ticket_types);
         await audit(tx, { actorId: req.user!.sub, action: 'event.create', entity: 'event', entityId: id, data: { title: b.title, org_id: b.org_id } });
       });
@@ -186,11 +189,13 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           (b.venue_name !== undefined && b.venue_name !== e.venue_name) ||
           (b.city !== undefined && b.city !== e.city));
       await db.tx(async (tx) => {
-        const cols = ['title', 'description', 'city', 'venue_name', 'venue_address', 'starts_at', 'ends_at', 'poster_url', 'artist_ids', 'rules', 'booking_id'] as const;
+        const cols = ['title', 'description', 'city', 'venue_name', 'venue_address', 'starts_at', 'ends_at', 'poster_url', 'rules', 'booking_id'] as const;
         // Satu UPDATE untuk semua kolom: constraint ends_at > starts_at diperiksa terhadap nilai akhir (memindah event ke tanggal lain).
         const set = cols.filter((c) => c in b);
         if (set.length)
           await tx.query(`UPDATE events SET ${set.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1`, [e.id, ...set.map((c) => (b as any)[c] ?? null)]);
+        if (b.artist_ids)
+          await syncLineup(tx, { id: e.id, title: b.title ?? e.title, city: b.city ?? e.city, starts_at: b.starts_at ?? e.starts_at, artist_ids: e.artist_ids }, b.artist_ids, { id: req.user!.sub, managed: managedArtistIds(req.user) });
         if (rescheduled) {
           await tx.query(`UPDATE events SET rescheduled_at = now() WHERE id = $1`, [e.id]);
           const days = settings.num('refund.reschedule_opt_out_days');
@@ -215,6 +220,67 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         }
       });
       return detailOut(pool, await findEvent(e.id));
+    });
+
+    // ---- Persetujuan line-up (B3b #12) ----
+    // Promotor: status permintaan persetujuan artis untuk event miliknya.
+    a.get('/v1/ticketing/events/:id/lineup', async (req) => {
+      const e = await findEvent((req.params as any).id);
+      if (!e) throw notFound('Event');
+      assertEditor(req, e);
+      const rows = await db.query(
+        `SELECT r.artist_id, a.name, r.status, r.requested_at, r.decided_at, r.note FROM event_artist_requests r LEFT JOIN artists a ON a.id = r.artist_id WHERE r.event_id = $1 ORDER BY r.requested_at`,
+        [e.id],
+      );
+      return { approved: e.artist_ids, requests: rows.map((r) => ({ artist_id: r.artist_id, name: r.name ?? null, status: r.status, requested_at: r.requested_at, decided_at: r.decided_at, note: r.note })) };
+    });
+
+    // Artis/manajemen: daftar permintaan masuk untuk artis yang dikelolanya.
+    a.get('/v1/ticketing/lineup-requests', async (req) => {
+      const mine = managedArtistIds(req.user);
+      if (!mine.length) return { data: [] };
+      const rows = await db.query(
+        `SELECT r.event_id, r.artist_id, ar.name AS artist_name, r.requested_at, e.title, e.slug, e.city, e.venue_name, e.starts_at, e.status AS event_status
+         FROM event_artist_requests r JOIN events e ON e.id = r.event_id LEFT JOIN artists ar ON ar.id = r.artist_id
+         WHERE r.artist_id = ANY($1::uuid[]) AND r.status = 'PENDING' AND e.status IN ('DRAFT','PUBLISHED') ORDER BY r.requested_at DESC LIMIT 100`,
+        [mine],
+      );
+      return { data: rows };
+    });
+
+    const decideBody = z.object({ note: z.string().trim().max(500).optional() });
+    a.post('/v1/ticketing/events/:id/lineup/:artistId/approve', async (req) => {
+      const { id, artistId } = req.params as { id: string; artistId: string };
+      if (!isUuid(id) || !isUuid(artistId)) throw notFound('Permintaan');
+      if (!managedArtistIds(req.user).includes(artistId)) throw forbidden('Anda tidak mengelola artis ini');
+      return db.tx(async (tx) => {
+        const e = (await tx.query(`SELECT * FROM events WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        const r = e && (await tx.query(`SELECT status FROM event_artist_requests WHERE event_id = $1 AND artist_id = $2`, [id, artistId])).rows[0];
+        if (!e || !r) throw notFound('Permintaan');
+        if (e.status === 'CANCELLED' || e.status === 'COMPLETED') throw conflict(`Event berstatus ${e.status}`);
+        await tx.query(`DELETE FROM event_artist_requests WHERE event_id = $1 AND artist_id = $2`, [id, artistId]);
+        await tx.query(`UPDATE events SET artist_ids = array_append(artist_ids, $2::uuid) WHERE id = $1 AND NOT ($2::uuid = ANY(artist_ids))`, [id, artistId]);
+        // Follower diberi tahu SETELAH disetujui, hanya bila event sudah terbit (event DRAFT menotifikasi saat publish).
+        if (e.status === 'PUBLISHED')
+          await publish(tx, 'ticketing.event.artist_approved', `${id}:${artistId}`, { eventId: id, title: e.title, city: e.city, startsAt: new Date(e.starts_at).toISOString(), artistId, slug: e.slug });
+        await audit(tx, { actorId: req.user!.sub, action: 'event.lineup.approve', entity: 'event', entityId: id, data: { artist_id: artistId } });
+        return { status: 'APPROVED' };
+      });
+    });
+    a.post('/v1/ticketing/events/:id/lineup/:artistId/decline', async (req) => {
+      const { id, artistId } = req.params as { id: string; artistId: string };
+      if (!isUuid(id) || !isUuid(artistId)) throw notFound('Permintaan');
+      if (!managedArtistIds(req.user).includes(artistId)) throw forbidden('Anda tidak mengelola artis ini');
+      const b = decideBody.parse(req.body ?? {});
+      await db.tx(async (tx) => {
+        const r = await tx.query(
+          `UPDATE event_artist_requests SET status = 'DECLINED', decided_by = $3, decided_at = now(), note = $4 WHERE event_id = $1 AND artist_id = $2 AND status = 'PENDING'`,
+          [id, artistId, req.user!.sub, b.note ?? null],
+        );
+        if (!r.rowCount) throw notFound('Permintaan');
+        await audit(tx, { actorId: req.user!.sub, action: 'event.lineup.decline', entity: 'event', entityId: id, data: { artist_id: artistId } });
+      });
+      return { status: 'DECLINED' };
     });
 
     a.post('/v1/ticketing/events/:id/publish', async (req) => {
