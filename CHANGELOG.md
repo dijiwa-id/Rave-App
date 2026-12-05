@@ -5,6 +5,10 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ## [Unreleased]
 
+### Fitur
+
+- **live: saweran Saweria (issue #51):** artis/promotor menautkan Saweria di Studio (tautan + Stream Key terenkripsi); webhook publik `/v1/webhooks/saweria/:token` (tanda tangan timing-safe, idempotensi, ambang minimal, sensor tautan/judi/makian) menaruh alert `TIP_ALERT` di chat siaran aktif tanpa slowmode. Penonton: tombol "Sawer via Saweria" + kartu alert tersemat (15 dtk, 2× untuk ≥ Rp100.000); Studio: panel pengaturan, tes saweran, ringkasan pasca-siaran, overlay OBS `/live/overlay/:id?token=` (TTS opsional). Pengaturan Super Admin `live.saweria_*`. Migrasi live `006_saweria`; gateway: rute publik + bucket 120/menit per token; nginx allowlist `/live`. Tanpa perubahan finance. Tanda tangan webhook perlu diuji dengan callback Saweria asli (lihat docs/API.md §10.x).
+
 ### Perbaikan
 
 - **SEO web (issue #27):** (1) `/robots.txt` dan `/sitemap.xml` kini nyata dari nginx (sebelumnya HTML SPA berstatus 200): robots melarang `/v1/`, `/studio`, `/promotor`, `/podcaster`, `/admin`, `/login`, `/onboarding`, `/verify/`, `/epk/`; sitemap memuat 17 halaman publik statis, host/skema mengikuti permintaan (`X-Forwarded-Proto`) sehingga ikut domain final tanpa konfigurasi — halaman dinamis (artis/event/lagu) belum didaftarkan; (2) rute di luar daftar rute router kini **404 sungguhan** dengan badan SPA (NotFound tetap tampil) — allowlist `$rave_spa_fallback` dijaga tes `routes/nginx-routes.test.ts` agar selalu sama dengan router; rute tak dikenal di dalam awalan valid (mis. `/app/entah`) masih ditangani NotFound klien (200); `/assets`, `/fonts`, `/v1` yang hilang tetap 404 polos; `Cache-Control: no-cache` kini juga pada respons error; (3) judul tab per halaman untuk `/login` dan `/premium` (`usePageTitle`, mengikuti `general.platform_name`). OG per rute tetap sisi-klien (crawler sosial tidak menjalankan JS) — hanya `/s/t/<id>` yang punya OG server.

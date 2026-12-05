@@ -15,6 +15,7 @@
     "./genres": "./src/genres.ts",
     "./settings": "./src/settings.ts",
     "./ads": "./src/ads.ts",
+    "./saweria": "./src/saweria.ts",
     "./landing": "./src/landing.ts",
     "./audio": "./src/audio.ts",
     "./audio-qc": "./src/audio-qc.ts",

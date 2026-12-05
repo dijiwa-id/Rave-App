@@ -10,6 +10,7 @@ import { Empty, QueryState, Table, useCurrentArtist, useCurrentPromotor } from '
 import { endedReason, isOnAir, LiveStatusBadge, useLiveSettings } from '@/components/live/common';
 import { LivePlayer } from '@/components/live/LivePlayer';
 import { LiveChat } from '@/components/live/LiveChat';
+import { SaweriaPanel } from '@/components/live/SaweriaPanel';
 import { BrowserBroadcast } from '@/components/live/BrowserBroadcast';
 import { localeTag, useDict } from '@/lib/i18n';
 
@@ -569,6 +570,7 @@ function LiveDetail({ kind }: { kind: Kind }) {
           )}
         </div>
         <div className="space-y-6">
+          <SaweriaPanel orgId={org.id} streamId={s.id} live={onAir} ended={ended} />
           {settings.chat && s.chat_enabled ? <LiveChat streamId={s.id} theme="light" disabled={ended} className="h-[560px]" /> : <Card title={t.chatTitle}><p className="text-sm text-b2b-muted">{t.chatOff}</p></Card>}
         </div>
       </div>

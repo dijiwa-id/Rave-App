@@ -765,6 +765,23 @@ Pengaturan (grup `live`): `modules.live`, `live.max_concurrent` (stream LIVE ber
 Transcoder HLS: video RTMP disalin (`-c:v copy`); audio RTMP **disalin** bila header audio FLV publisher = AAC (OBS/Larix/kanal demo), selain itu (Opus browser, MP3, tak diketahui ≤ 1,5 dtk setelah publish) di-encode ke AAC 128k. Salin yang gagal cepat (< 15 dtk) → restart berikutnya otomatis encode.
 Seed: "Senja Kolektif — Live Session dari Studio" (PUBLIC, LIVE lewat kanal demo), "Pulang ke Utara Tour — Bandung (Live)" (TICKET, SCHEDULED, event ticketing #1), satu stream ENDED.
 
+### 10.x Saweran Saweria (#51)
+
+Dana saweran mengalir **langsung di Saweria**; RAVE hanya menyimpan tautan + kunci verifikasi (terenkripsi AES-256-GCM) dan menampilkan notifikasi. Tidak menyentuh finance.
+
+| Endpoint | Auth | Keterangan |
+|---|---|---|
+| `GET/PUT /v1/live/studio/saweria?org_id=` | OWNER/ADMIN/MEMBER org | Baca/simpan `donation_url` (wajib `https://saweria.co/…`), `stream_key` (opsional saat update; tersamar di respons), `is_enabled`, `min_amount_idr` (default 5000). Respons memuat `webhook_url` = `<PUBLIC_WEB_URL>/v1/webhooks/saweria/<token>` |
+| `POST /v1/live/studio/saweria/test` | idem | Suntik saweran uji Rp25.000 ke siaran LIVE/INTERRUPTED org (409 bila tak ada) |
+| `GET /v1/live/studio/streams/:id/tips` | anggota org | Ringkasan: `tips`, `donors`, `total_idr` (tanpa tes) + `overlay_url` |
+| `POST /v1/webhooks/saweria/:token` | publik, header `Saweria-Callback-Signature` | 404 token tak dikenal · 401 tanda tangan salah/kunci kosong · 200 `{ignored: disabled\|below_min\|no_live}` · 200 `{ok, duplicate}`. Rate limit gateway 120/menit per token |
+| `GET /v1/live/overlay/:id/alerts?token=&after=` | token HMAC per siaran | Untuk OBS Browser Source (`/live/overlay/:id?token=…[&tts=1]`); panggilan pertama hanya mengembalikan penanda |
+
+- Alert disimpan di `chat_messages` (`message_type='TIP_ALERT'`, `meta` jsonb, `user_id` NULL); idempotensi lewat indeks unik parsial `(stream_id, meta->>'external_id')`. `GET …/chat` mengembalikan `type` + `tip` + `alert_seconds`; `GET /v1/live/streams/:id` memuat `tip: {donation_url, alert_seconds}` bila aktif.
+- Nama & pesan donasi disensor (tautan selalu; kata judi/makian bila `live.saweria_profanity_mask`) → "[Pesan disensor moderator]". Moderator menghapus lewat `DELETE /v1/admin/live/chat/:id`.
+- Pengaturan: `live.saweria_enabled`, `live.saweria_alert_duration_sec` (15; nominal ≥ Rp100.000 = 2×), `live.saweria_profanity_mask`.
+- ⚠ Skema tanda tangan (HMAC-SHA256 hex atas `version+id+amount_raw+donator_name+donator_email`, kunci = Stream Key) bersumber implementasi pihak ketiga, **belum terverifikasi dokumentasi resmi Saweria** — uji dengan callback tes asli sebelum produksi; perubahan hanya di `packages/domain/src/saweria.ts`.
+
 ## 11. Iklan — kebijakan penayangan (tier Gratis)
 
 Service `ads` (port **4011**, schema `ads`). Gateway: `/v1/ads` dan `/v1/admin/ads` → ads.

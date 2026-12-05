@@ -344,6 +344,9 @@ export const SETTINGS: SettingDef[] = [
   { key: 'live.max_open_per_org', group: 'live', label: 'Siaran terbuka per akun', description: 'Jumlah siaran berstatus terjadwal/live/terputus per organisasi. Akhiri atau hapus siaran lama untuk membuat yang baru.', type: 'number', default: 10, min: 1, max: 200, unit: 'siaran', consumers: ['live'] },
   { key: 'live.ticketed_enabled', group: 'live', label: 'Siaran bertiket', description: 'Izinkan siaran khusus pemegang tiket event (akses TICKET). Mati = siaran baru hanya publik.', type: 'boolean', default: true, public: true, consumers: ['live', 'web'] },
   { key: 'live.chat_max_chars', group: 'live', label: 'Panjang pesan chat maksimum', description: 'Pesan chat lebih panjang ditolak.', type: 'number', default: 300, min: 20, max: 1000, unit: 'karakter', public: true, consumers: ['live', 'web'] },
+  { key: 'live.saweria_enabled', group: 'live', label: 'Saweran Saweria', description: 'Sakelar global integrasi Saweria (tombol sawer, alert chat, overlay OBS). Mati = webhook diabaikan.', type: 'boolean', default: true, public: true, consumers: ['live', 'web'] },
+  { key: 'live.saweria_alert_duration_sec', group: 'live', label: 'Durasi alert saweran', description: 'Lama kartu alert tampil di atas chat; nominal ≥ Rp100.000 tampil 2× lebih lama.', type: 'number', default: 15, min: 5, max: 60, unit: 'detik', public: true, consumers: ['live', 'web'] },
+  { key: 'live.saweria_profanity_mask', group: 'live', label: 'Sensor pesan saweran', description: 'Sensor otomatis kata terlarang/judi pada nama & pesan donasi (tautan selalu disensor).', type: 'boolean', default: true, consumers: ['live'] },
   { key: 'live.demo_channel', group: 'live', label: 'Kanal demo', description: 'Kanal "Senja Kolektif — Live Session" yang selalu siaran (sinyal uji dari server). Untuk demo & uji pemutar.', type: 'boolean', default: true, consumers: ['live'] },
 
   // ---- Iklan (tier Gratis) ----

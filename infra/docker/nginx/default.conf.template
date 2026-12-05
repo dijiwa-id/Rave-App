@@ -15,7 +15,7 @@ map $http_x_forwarded_proto $rave_seo_scheme { default $http_x_forwarded_proto; 
 # Rute di dalam awalan valid (mis. /app/entah) tetap ditangani NotFound klien.
 map $uri $rave_spa_fallback {
   default "@rave_notfound";
-  "~^/(?:(?:a|admin|app|bantuan|berita|cookie|developer|e|epk|hak-cipta|iklan|investor|karier|ketentuan|login|media|onboarding|podcaster|premium|privasi|promotor|studio|tentang|unduh|untuk-artis|untuk-promotor|verify)(?:/.*)?)?$" "/index.html";
+  "~^/(?:(?:a|admin|app|bantuan|berita|cookie|developer|e|epk|hak-cipta|iklan|investor|karier|ketentuan|live|login|media|onboarding|podcaster|premium|privasi|promotor|studio|tentang|unduh|untuk-artis|untuk-promotor|verify)(?:/.*)?)?$" "/index.html";
 }
 
 server {
