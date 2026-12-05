@@ -434,6 +434,25 @@ export function consumers(ctx: ServiceContext): Consumers {
         link: `/app/events/${p.eventId}`,
       });
     },
+    // B3b (#12): artis/manajemen diminta menyetujui; follower baru dinotifikasi setelah disetujui.
+    'ticketing.event.artist_requested': async (e, tx) => {
+      const p = e.payload;
+      await notifyUsers(tx, await artistRecipients(tx, p.artistId), e.id, {
+        category: 'event',
+        title: 'Permintaan tampil di event',
+        body: `${p.title} (${p.city}) ingin mencantumkan artismu. Setujui atau tolak di Studio.`,
+        link: '/studio/lineup-requests',
+      });
+    },
+    'ticketing.event.artist_approved': async (e, tx) => {
+      const p = e.payload;
+      await notifyFollowers(tx, { artistIds: [p.artistId], city: p.city }, e.id, {
+        category: 'event',
+        title: 'Manggung dekatmu!',
+        body: `${p.title} — ${p.city}`,
+        link: `/app/events/${p.eventId}`,
+      });
+    },
     'live.stream.started': async (e, tx) => {
       const p = e.payload;
       if (!p.artistId) return;

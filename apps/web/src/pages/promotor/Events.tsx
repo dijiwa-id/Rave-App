@@ -27,6 +27,7 @@ function EditEvent({ id, onClose }: { id: string; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const t = useDict('b2b').promotor.events;
   const e = q.data;
+  const lineup = useQuery({ queryKey: ['event-lineup', id], queryFn: () => api<{ requests: { artist_id: string; name: string | null; status: 'PENDING' | 'DECLINED'; note: string | null }[] }>(`/v1/ticketing/events/${id}/lineup`) });
   if (e && !f)
     setF({
       title: e.title,
@@ -105,6 +106,19 @@ function EditEvent({ id, onClose }: { id: string; onClose: () => void }) {
                 <Textarea value={f.rules} onChange={(x) => setF({ ...f, rules: x.target.value })} />
               </Field>
             </div>
+            {!!lineup.data?.requests.length && (
+              <div className="rounded-none border-2 border-b2b-ink p-3 text-sm sm:col-span-2">
+                <p className="font-bold">{t.lineupStatus.title}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {lineup.data.requests.map((r) => (
+                    <li key={r.artist_id}>
+                      {r.name ?? r.artist_id} — {r.status === 'PENDING' ? t.lineupStatus.pending : t.lineupStatus.declined}
+                      {r.note ? ` (“${r.note}”)` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {e && e.status !== 'DRAFT' && (
               <p className="text-xs text-b2b-muted sm:col-span-2">
                 {t.publishedNote(optOutDays)}
@@ -450,6 +464,7 @@ export function NewEvent() {
         </div>
         <div className="space-y-6">
           <Card title={t.lineup}>
+            <p className="mb-2 text-xs text-b2b-muted">{t.lineupHint}</p>
             <QueryState q={artists}>
               <ul className="max-h-96 space-y-1 overflow-y-auto">
                 {artists.data?.data.map((a) => (

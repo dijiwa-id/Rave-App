@@ -537,6 +537,12 @@ Izin baru: **`membership.verify`** (area Pengguna) — Super Admin otomatis; per
 | `POST /v1/ticketing/events` | promotor | `{ org_id, booking_id?, title, description, city, venue_name, venue_address, starts_at, ends_at, poster_url?, artist_ids, rules?, ticket_types: { name, price, quota, max_per_account, sale_starts_at?, presale?: bool }[] }` | `EventDetail` (DRAFT) |
 | `PATCH /v1/ticketing/events/:id` | promotor | subset body `POST` tanpa `org_id`; `ticket_types` hanya saat DRAFT (diganti seluruhnya) | `EventDetail` |
 | `POST /v1/ticketing/events/:id/publish` | promotor | | `EventDetail` (PUBLISHED, event `ticketing.event.published`) |
+| `GET /v1/ticketing/events/:id/lineup` | promotor | | `{ approved: uuid[], requests: { artist_id, name, status: PENDING\|DECLINED, requested_at, decided_at, note }[] }` — status persetujuan artis (B3b) |
+| `GET /v1/ticketing/lineup-requests` | artis/manajemen | | `{ data: { event_id, artist_id, artist_name, title, slug, city, venue_name, starts_at, event_status }[] }` — permintaan PENDING untuk artis yang dikelola |
+| `POST /v1/ticketing/events/:id/lineup/:artistId/approve` | pengelola artis | | `{ status: 'APPROVED' }` — artis masuk `artist_ids`; bila event PUBLISHED → event `ticketing.event.artist_approved` (notifikasi follower) |
+| `POST /v1/ticketing/events/:id/lineup/:artistId/decline` | pengelola artis | `{ note? }` | `{ status: 'DECLINED' }` |
+
+> **Persetujuan line-up (B3b, #12):** `artist_ids` pada `POST`/`PATCH` event adalah daftar yang *diminta*. Artis yang dikelola pembuat langsung masuk; selebihnya `PENDING` sampai artis/manajemen menyetujui (event `ticketing.event.artist_requested` → notifikasi ke pengelola artis). `EventDetail.artists`, filter `artist_id`, dan notifikasi follower hanya memuat artis yang **sudah menyetujui**. Menghapus artis dari daftar membatalkan permintaannya; menambahkan kembali setelah ditolak = permintaan baru. Event yang sudah ada sebelum migrasi `007_artist_consent` menganggap line-up-nya sudah disetujui.
 | `POST /v1/ticketing/orders` | ✓ **Idempotency-Key** | `{ event_id, items: { ticket_type_id, quantity }[] }` | `{ order: Order, invoice: Invoice \| null }` — kuota ditahan 10 menit, atomik (tanpa oversell). Order **gratis** (total Rp 0): `order.status = "PAID"`, tiket langsung terbit, `invoice: null` (tanpa pembayaran) |
 | `GET /v1/ticketing/orders/:id` | pemilik | | `Order` |
 | `GET /v1/ticketing/tickets/mine` | ✓ | | `{ data: Ticket[] }` |
@@ -740,8 +746,8 @@ StreamHealth = { status, ingest, uptime_s, bitrate_kbps: number|null, last_segme
 |---|---|---|---|
 | `GET /v1/live/streams` | publik | `status=live\|upcoming\|ended` (live = LIVE+INTERRUPTED), `artist_id?`, `event_id?`, `org_id?`, `limit?` | `{ data: LiveStream[] }` (live: urut viewers desc; upcoming: scheduled_at asc; ended: ended_at desc) |
 | `GET /v1/live/streams/:id` | publik | | `LiveStream & { can_watch: boolean, access_reason: null\|"login_required"\|"ticket_required"\|"not_live" }` |
-| `POST /v1/live/streams/:id/playback` | publik/login | | `{ hls_url, expires_at }` — `hls_url` sudah bertanda tangan (token di query, berlaku 6 jam). `401` login dibutuhkan (TICKET), `403 { type: ".../ticket-required", event_id, event_slug }`, `409 { type: ".../not-live" }` |
-| `GET /v1/live/hls/:id/index.m3u8?token=` | token | | playlist HLS (URL segmen ditulis ulang membawa token); `404` bila belum ada segmen |
+| `POST /v1/live/streams/:id/playback` | publik/login | | `{ hls_url, expires_at }` — `hls_url` sudah bertanda tangan (token di query). Siaran **PUBLIC**: token anonim 6 jam. Siaran **TICKET**: token terikat akun penonton dan berlaku 10 menit (klien memperbarui lewat `POST /playback` sebelum `expires_at`; tiket dicek ulang tiap pembaruan, jadi tiket yang di-refund berhenti bekerja ≤ 10 menit). `401` login dibutuhkan (TICKET), `403 { type: ".../ticket-required", event_id, event_slug }`, `409 { type: ".../not-live" }` |
+| `GET /v1/live/hls/:id/index.m3u8?token=` | token (+ `Authorization: Bearer` untuk siaran TICKET) | | playlist HLS (URL segmen ditulis ulang membawa token); `404` bila belum ada segmen; `403` bila token tidak sah/kedaluwarsa, atau token siaran bertiket dipakai tanpa Bearer / oleh akun lain (#14). Pemutar non-web wajib mengirim Bearer pada setiap request HLS siaran bertiket |
 | `GET /v1/live/hls/:id/:segment.ts?token=` | token | | segmen MPEG-TS |
 | `POST /v1/live/streams/:id/heartbeat` | publik | `{ viewer_id: uuid }` (dibuat klien, disimpan di sessionStorage; user login dipakai sub-nya) | `{ viewers, status }` — kirim tiap 15 dtk selama memutar |
 | `GET /v1/live/streams/:id/chat` | publik | `after?` (id terakhir), `limit?` (≤ 100) | `{ data: ChatMessage[] (urut naik), last_id, chat_enabled, slowmode_s }` — polling tiap 2 dtk |
