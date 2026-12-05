@@ -70,7 +70,8 @@ const factorBody = z
   .refine((b) => !!b.code !== !!b.recovery_code, 'Isi kode authenticator atau kode pemulihan');
 const totpCodeBody = z.object({ code: z.string().regex(/^\d{6}$/, 'Kode harus 6 digit') });
 const MFA_LOCKED = `Terlalu banyak kode salah. Coba lagi dalam ${TOTP_LOCK_MIN} menit.`;
-const ORG_TYPES = ['ARTIST', 'MANAGEMENT', 'LABEL', 'PROMOTOR'] as const;
+// Selaras dengan CHECK iam.orgs.type & OrgType domain. VENUE dipakai onboarding Promotor Hub, CREATOR oleh Podcaster Studio.
+const ORG_TYPES = ['ARTIST', 'MANAGEMENT', 'LABEL', 'PROMOTOR', 'VENUE', 'CREATOR'] as const;
 
 const ip = (req: FastifyRequest) => (req.headers['x-forwarded-for'] as string) ?? req.ip;
 
@@ -556,6 +557,11 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           genres: z.array(z.string().max(40)).max(10).optional(),
         })
         .parse(req.body);
+      // Podcaster (CREATOR): ikuti saklar Pengaturan → Podcaster (sama dengan yang dibaca catalog & halaman daftar).
+      if (b.type === 'CREATOR') {
+        if (!settings.bool('podcast.creator_enabled') || !settings.get<string[]>('podcast.creator_org_types').includes('CREATOR'))
+          throw forbidden('Pendaftaran Podcaster sedang ditutup');
+      }
       const org = await db.tx(async (tx) => {
         const id = uuidv7();
         const artistId = b.type === 'ARTIST' ? uuidv7() : null;
