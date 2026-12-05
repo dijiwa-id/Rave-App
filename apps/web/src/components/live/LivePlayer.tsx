@@ -7,6 +7,7 @@ import { api, ApiError, fmt } from '@/lib/api';
 import type { LivePlayback, LiveStreamDetail } from '@/lib/types';
 import { cx } from '@/components/ui';
 import { dict, useDict } from '@/lib/i18n';
+import { useAuth } from '@/stores/auth';
 import { usePlayer } from '@/stores/player';
 import { isOnAir, LivePill, liveViewerId } from './common';
 
@@ -271,16 +272,18 @@ export function LivePlayer({ streamId, countViewer = true, className, endCard, p
         // Sisipkan token terbaru ke semua URL HLS (playlist & segmen) — memungkinkan rotasi token tanpa memutus pemutaran.
         xhrSetup: (xhr, url) => {
           const t = tokenRef.current;
-          if (!t) return;
           try {
             const u = new URL(url, window.location.href);
-            if (u.searchParams.has('token') && u.searchParams.get('token') !== t) {
+            if (t && u.searchParams.has('token') && u.searchParams.get('token') !== t) {
               u.searchParams.set('token', t);
               xhr.open('GET', u.toString(), true);
             }
           } catch {
             /* URL tak terurai — biarkan hls.js membuka apa adanya */
           }
+          // Token siaran bertiket terikat akun (#14): sertakan Bearer (satu origin) agar server mencocokkannya.
+          const auth = useAuth.getState().accessToken;
+          if (auth) xhr.setRequestHeader('Authorization', `Bearer ${auth}`);
         },
       });
       hlsRef.current = hls;

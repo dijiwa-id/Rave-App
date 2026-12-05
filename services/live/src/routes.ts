@@ -32,6 +32,8 @@ import { publicTipInfo, tipOut } from './saweria.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLAYBACK_TTL_S = 6 * 3600;
+/** Siaran bertiket: token pendek & terikat akun; klien memperbaruinya sebelum habis (tiket dicek ulang tiap pembaruan). */
+const TICKET_PLAYBACK_TTL_S = 10 * 60;
 
 const COLS = `s.*,
   (SELECT count(*) FROM viewers v WHERE v.stream_id = s.id AND v.last_seen > now() - interval '30 seconds')::int AS viewers`;
@@ -92,19 +94,22 @@ export async function flushViewers(db: Db) {
   );
 }
 
-// ---- Token pemutaran HLS: HMAC(id.exp), dibawa di query karena pemutar tidak mengirim header Authorization ----
-const sign = (id: string, exp: number) => createHmac('sha256', config.mediaSigningSecret).update(`live:${id}.${exp}`).digest('base64url');
-export function playbackToken(id: string) {
-  const exp = Math.floor(Date.now() / 1000) + PLAYBACK_TTL_S;
-  return { token: `${exp}.${sign(id, exp)}`, exp };
+// ---- Token pemutaran HLS: HMAC(id.exp.uid), dibawa di query karena pemutar tidak mengirim header Authorization ----
+// uid = id akun untuk siaran bertiket (token tidak bisa dipakai akun lain), '-' untuk siaran publik (#14).
+const sign = (id: string, exp: number, uid: string) => createHmac('sha256', config.mediaSigningSecret).update(`live:${id}.${exp}.${uid}`).digest('base64url');
+export function playbackToken(id: string, uid: string | null = null, ttlS = uid ? TICKET_PLAYBACK_TTL_S : PLAYBACK_TTL_S) {
+  const exp = Math.floor(Date.now() / 1000) + ttlS;
+  const u = uid ?? '-';
+  return { token: `${exp}.${u}.${sign(id, exp, u)}`, exp };
 }
-function verifyToken(id: string, token: string | undefined): boolean {
-  const [expS, sig] = String(token ?? '').split('.');
+/** Mengembalikan akun pemilik token ('-' = publik) atau null bila token tidak sah/kedaluwarsa. */
+export function verifyToken(id: string, token: string | undefined): { uid: string } | null {
+  const [expS, uid, sig] = String(token ?? '').split('.');
   const exp = Number(expS);
-  if (!exp || !sig || exp < Date.now() / 1000) return false;
-  const want = Buffer.from(sign(id, exp));
+  if (!exp || !uid || !sig || exp < Date.now() / 1000) return null;
+  const want = Buffer.from(sign(id, exp, uid));
   const got = Buffer.from(sig);
-  return want.length === got.length && timingSafeEqual(want, got);
+  return want.length === got.length && timingSafeEqual(want, got) ? { uid } : null;
 }
 
 export async function routes(app: FastifyInstance, ctx: ServiceContext, mgr: LiveManager) {
@@ -194,7 +199,8 @@ export async function routes(app: FastifyInstance, ctx: ServiceContext, mgr: Liv
     if (reason === 'ticket_required')
       throw new HttpError(403, 'Forbidden', 'Siaran ini khusus pemegang tiket', { type: 'https://rave.id/problems/ticket-required', event_id: r.event_id, event_slug: r.event_slug });
     if (reason === 'not_live') throw conflict('Siaran belum dimulai atau sudah berakhir', { type: 'https://rave.id/problems/not-live', status: r.status });
-    const t = playbackToken(r.id);
+    // Siaran bertiket: token terikat akun penonton (dan pendek); siaran publik: token anonim 6 jam.
+    const t = playbackToken(r.id, r.access === 'TICKET' ? req.user!.sub : null);
     return { hls_url: `/v1/live/hls/${r.id}/index.m3u8?token=${encodeURIComponent(t.token)}`, expires_at: new Date(t.exp * 1000).toISOString() };
   });
 
@@ -203,7 +209,10 @@ export async function routes(app: FastifyInstance, ctx: ServiceContext, mgr: Liv
     const { id, file } = req.params as { id: string; file: string };
     const token = (req.query as { token?: string }).token;
     if (!UUID_RE.test(id) || !/^(index\.m3u8|seg\d+\.ts)$/.test(file)) throw notFound('File');
-    if (!verifyToken(id, token)) throw forbidden('Token pemutaran tidak valid atau kedaluwarsa');
+    const tok = verifyToken(id, token);
+    if (!tok) throw forbidden('Token pemutaran tidak valid atau kedaluwarsa');
+    // Token siaran bertiket terikat akun: pemutar wajib mengirim Bearer akun yang sama (URL yang dibagikan tidak berguna).
+    if (tok.uid !== '-' && req.user?.sub !== tok.uid) throw forbidden('Token pemutaran milik akun lain');
     const p = join(streamDir(id), file);
     if (!existsSync(p)) throw notFound(file.endsWith('.m3u8') ? 'Playlist (siaran belum mengirim gambar)' : 'Segmen');
     if (file === 'index.m3u8') {
