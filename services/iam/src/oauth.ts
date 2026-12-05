@@ -59,6 +59,18 @@ function safeNext(v: unknown): string | null {
   return v;
 }
 
+/**
+ * Cookie pengikat alur (bind) hanya terkirim ke host yang sama dengan redirect_uri provider (`PUBLIC_WEB_URL`). Bila
+ * alur dimulai dari host lain (mis. 127.0.0.1 vs localhost), callback gagal "Sesi masuk tidak cocok dengan browser ini".
+ * Mengembalikan URL kanonik tempat permintaan harus diulang, atau null bila host sudah benar.
+ */
+export function canonicalStartUrl(hostHeader: string | undefined, webBaseUrl: string, pathAndQuery: string): string | null {
+  const want = new URL(webBaseUrl);
+  const got = String(hostHeader ?? '').split(',')[0].trim().replace(/:\d+$/, '').toLowerCase();
+  if (!got || got === want.hostname.toLowerCase()) return null;
+  return `${want.origin}${pathAndQuery}`;
+}
+
 function cookieFlags(): string {
   // Apple mengirim callback lewat POST lintas situs (form_post) → butuh SameSite=None; Secure.
   // Browser menerima Secure di https dan di http://localhost / 127.0.0.1; selain itu (http LAN) pakai Lax.
@@ -436,6 +448,10 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
     const intent = typeof q.intent === 'string' && /^[a-z]{2,20}$/.test(q.intent) ? q.intent : null;
     if (!parsed.success || !(await enabledProviders()).includes(parsed.data.provider)) return toLogin(reply, { oauth_error: 'Metode masuk ini belum diaktifkan.', next });
     const provider = parsed.data.provider;
+    if (typeof q.app !== 'string') {
+      const canon = canonicalStartUrl((req.headers['x-forwarded-host'] as string | undefined) ?? req.headers.host, webBase(), req.url);
+      if (canon) return reply.redirect(canon, 302);
+    }
     const get = await credentials();
     const f = { state: token(), nonce: token(), verifier: token() };
     // Peluncuran dari aplikasi: konfirmasi dulu di browser (kode pencocokan) — cegah tautan masuk yang dikirim orang lain.
