@@ -95,11 +95,21 @@ server {
   location = /version.json { add_header Cache-Control "no-store"; try_files $uri =404; }
 
   # SPA: index.html tidak pernah di-cache agar rilis baru langsung terambil.
+  # PENTING: add_header di dalam location MENGGANTI semua add_header level server (tidak diwariskan) — jadi header
+  # keamanan harus diulang penuh di sini, kalau tidak Permissions-Policy/HSTS/CSP tidak pernah sampai ke halaman HTML.
   location / {
     add_header Cache-Control "no-cache";
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(self), microphone=(self), geolocation=()" always;
+    # HSTS 30 hari, tanpa includeSubDomains/preload (domain induk danantrex.my.id dipakai situs lain). Naikkan setelah stabil.
+    add_header Strict-Transport-Security "max-age=2592000" always;
+    # CSP dipecah dua. DITEGAKKAN: hanya arahan yang tidak mungkin merusak aplikasi (tanpa plugin, tanpa <base>, bingkai
+    # hanya same-origin = selaras X-Frame-Options). LAPORAN-SAJA: kebijakan penuh — diamati lewat konsol browser dulu,
+    # baru dijadikan Content-Security-Policy setelah tidak ada pelanggaran pada alur utama (login, putar, live, studio).
+    add_header Content-Security-Policy "object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
+    add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://api.github.com; frame-src https://www.youtube-nocookie.com https://open.spotify.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
     try_files $uri $uri/ /index.html;
   }
 }
