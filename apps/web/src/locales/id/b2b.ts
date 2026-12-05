@@ -821,7 +821,7 @@ const b2b = {
       uploadImage: 'Unggah gambar',
       orArtworkUrl: 'atau URL artwork',
       step4: '4. Split hak',
-      splitNote: 'Berlaku untuk semua lagu di rilis ini (bisa diubah per lagu). Undangan persetujuan belum dikirim otomatis — kabari kolaboratormu secara langsung.',
+      splitNote: 'Berlaku untuk semua lagu di rilis ini (bisa diubah per lagu). Pihak yang kamu isi emailnya otomatis menerima undangan persetujuan lewat email; pihak tanpa email dianggap dirimu sendiri dan langsung disetujui. Rilis tidak dapat tayang sebelum semua pihak menyetujui.',
       masterTitle: 'Master (rekaman)',
       publishingTitle: 'Publishing (pencipta & penerbit)',
       step5: '5. Tinjau & submit',

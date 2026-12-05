@@ -821,7 +821,7 @@ const b2b: Shape<typeof id> = {
       uploadImage: 'Upload image',
       orArtworkUrl: 'or artwork URL',
       step4: '4. Rights splits',
-      splitNote: 'Applies to every track in this release (can be changed per track). Approval invites are not sent automatically yet — let your collaborators know directly.',
+      splitNote: 'Applies to every track in this release (can be changed per track). Parties you give an email address to automatically receive an approval invite by email; parties without an email are treated as you and approved right away. The release cannot go live until every party approves.',
       masterTitle: 'Master (recording)',
       publishingTitle: 'Publishing (songwriters & publishers)',
       step5: '5. Review & submit',
