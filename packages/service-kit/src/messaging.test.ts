@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { settings } from './settings.js';
 import { brandedEmail, DeliveryError, messagingStatus, sendEmail, sendEmailWith, sendWhatsApp, setMessagingLogger } from './messaging.js';
 import { invalidateIntegration, setIntegrationLoader } from './integrations.js';
 
@@ -102,6 +103,41 @@ describe('messaging', () => {
     expect(m.html).toContain('&lt;b&gt;Hai&lt;/b&gt;');
     expect(m.html).toContain('a &amp; b');
     expect(m.text).toContain('123456');
+  });
+
+  describe('brandedEmail mengikuti general.platform_name (issue #22)', () => {
+    const KEY = 'general.platform_name';
+    const original = settings.get<string>(KEY);
+    afterEach(() => settings.apply({ [KEY]: original }));
+
+    it('nama bawaan RAVE: logo & footer memakai tagline lengkap', () => {
+      settings.apply({ [KEY]: 'RAVE' });
+      const m = brandedEmail({ heading: 'Hai', lines: ['x'] });
+      expect(m.html).toContain('>RAVE</td>');
+      expect(m.text).toContain('RAVE — Rolliemonkie Audio Visual Experiment');
+    });
+
+    it('nama diganti: logo & footer ikut, tagline RAVE tidak muncul', () => {
+      settings.apply({ [KEY]: 'Gema Musik' });
+      const m = brandedEmail({ heading: 'Hai', lines: ['x'] });
+      expect(m.html).toContain('>Gema Musik</td>');
+      expect(m.text.trimEnd().endsWith('Gema Musik')).toBe(true);
+      expect(m.text + m.html).not.toContain('Rolliemonkie');
+    });
+
+    it('nama kosong/spasi → kembali ke RAVE; footer eksplisit tetap menang', () => {
+      settings.apply({ [KEY]: '   ' });
+      expect(brandedEmail({ heading: 'Hai', lines: [] }).html).toContain('>RAVE</td>');
+      settings.apply({ [KEY]: 'Gema Musik' });
+      expect(brandedEmail({ heading: 'Hai', lines: [], footer: 'Abaikan email ini.' }).text).toContain('Abaikan email ini.');
+    });
+
+    it('nama platform di-escape di HTML', () => {
+      settings.apply({ [KEY]: '<i>X</i> & Y' });
+      const m = brandedEmail({ heading: 'Hai', lines: [] });
+      expect(m.html).toContain('&lt;i&gt;X&lt;/i&gt; &amp; Y');
+      expect(m.html).not.toContain('<i>X</i>');
+    });
   });
 });
 

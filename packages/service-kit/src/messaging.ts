@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { config } from './config.js';
 import { getIntegration } from './integrations.js';
+import { settings } from './settings.js';
 
 /**
  * Pengiriman pesan keluar (GO-LIVE P0 #1): OTP login, OTP tanda tangan kontrak, dan notifikasi email/WhatsApp.
@@ -211,17 +212,26 @@ export async function sendWhatsApp(m: WhatsAppMessage): Promise<SendResult> {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** Email sederhana bermerek RAVE (teks + HTML inline-style, aman untuk klien email). */
+/** Nama platform di email (logo & footer) mengikuti pengaturan `general.platform_name`; kosong → 'RAVE'. */
+function emailBrand(): string {
+  const n = String(settings.get<string>('general.platform_name') ?? '').trim();
+  return n || 'RAVE';
+}
+
 export function brandedEmail(opts: { heading: string; lines: string[]; code?: string; cta?: { label: string; url: string }; footer?: string }) {
-  const text = [opts.heading, '', ...opts.lines, ...(opts.code ? ['', opts.code] : []), ...(opts.cta ? ['', `${opts.cta.label}: ${opts.cta.url}`] : []), '', opts.footer ?? 'RAVE — Rolliemonkie Audio Visual Experiment'].join('\n');
+  const brand = emailBrand();
+  // Tagline RAVE hanya untuk nama bawaan; nama platform lain tampil apa adanya (tanpa mengklaim singkatan RAVE).
+  const defaultFooter = brand === 'RAVE' ? 'RAVE — Rolliemonkie Audio Visual Experiment' : brand;
+  const text = [opts.heading, '', ...opts.lines, ...(opts.code ? ['', opts.code] : []), ...(opts.cta ? ['', `${opts.cta.label}: ${opts.cta.url}`] : []), '', opts.footer ?? defaultFooter].join('\n');
   const html = `<!doctype html><html><body style="margin:0;background:#f4f2ee;font-family:Arial,Helvetica,sans-serif;color:#181818">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="100%" style="max-width:480px;background:#ffffff;border-top:4px solid #f4c21f;border-bottom:4px solid #5b2a6e">
-<tr><td style="padding:28px 28px 8px;font-size:22px;font-weight:800;letter-spacing:.04em">RAVE</td></tr>
+<tr><td style="padding:28px 28px 8px;font-size:22px;font-weight:800;letter-spacing:.04em">${esc(brand)}</td></tr>
 <tr><td style="padding:8px 28px;font-size:18px;font-weight:700">${esc(opts.heading)}</td></tr>
 ${opts.lines.map((l) => `<tr><td style="padding:4px 28px;font-size:14px;line-height:1.5;color:#3b3640">${esc(l)}</td></tr>`).join('')}
 ${opts.code ? `<tr><td style="padding:20px 28px"><div style="display:inline-block;background:#181818;color:#f4c21f;font-size:30px;font-weight:800;letter-spacing:.3em;padding:12px 18px">${esc(opts.code)}</div></td></tr>` : ''}
 ${opts.cta ? `<tr><td style="padding:16px 28px"><a href="${esc(opts.cta.url)}" style="background:#5b2a6e;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 18px;display:inline-block">${esc(opts.cta.label)}</a></td></tr>` : ''}
-<tr><td style="padding:20px 28px 28px;font-size:12px;color:#6b6570">${esc(opts.footer ?? 'RAVE — Rolliemonkie Audio Visual Experiment')}</td></tr>
+<tr><td style="padding:20px 28px 28px;font-size:12px;color:#6b6570">${esc(opts.footer ?? defaultFooter)}</td></tr>
 </table></td></tr></table></body></html>`;
   return { text, html };
 }

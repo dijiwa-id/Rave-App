@@ -266,9 +266,9 @@ function Pricing() {
     { name: 'Premium', price: `Rp ${t.individual}`, note: d.perMonth, items: d.premiumItems, cta: d.seePremium, href: '/premium', hl: true },
   ];
   const b2b = [
-    { name: 'Starter', price: d.free, items: [...d.starterItems, d.artistCommission(t.artistCommission)] },
+    { name: 'Starter', price: t.starterPriceIdr > 0 ? d.proPrice(t.starterPrice) : d.free, items: [...d.starterItems, d.artistCommission(t.artistCommission)] },
     { name: 'Pro', price: d.proPrice(t.proPrice), items: [...d.proItems, d.proCommission(t.proArtistCommission, t.proPromotorFee)] },
-    { name: 'Label', price: d.contactUs, items: d.labelItems },
+    { name: 'Label', price: t.labelPriceIdr > 0 ? d.proPrice(t.labelPrice) : d.contactUs, items: d.labelItems },
   ];
   return (
     <section id="harga" className="rave-grain scroll-mt-20 bg-rave-paper px-4 py-20 text-rave-ink md:py-28">

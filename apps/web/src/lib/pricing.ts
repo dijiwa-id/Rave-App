@@ -41,6 +41,11 @@ export function usePricing() {
     proPromotorFee: pct(num(cfg, 'subscription.pro_promotor_service_fee_pct')),
     /** Harga paket Pro per bulan (belum termasuk PPN). */
     proPrice: idr(num(cfg, 'subscription.pro_price_pro_idr')),
+    /** Harga paket Starter & Label per bulan (belum termasuk PPN); 0 = tidak dijual berbayar (Landing menampilkan "Gratis"/"Hubungi kami"). */
+    starterPriceIdr: num(cfg, 'subscription.pro_price_starter_idr'),
+    starterPrice: idr(num(cfg, 'subscription.pro_price_starter_idr')),
+    labelPriceIdr: num(cfg, 'subscription.pro_price_label_idr'),
+    labelPrice: idr(num(cfg, 'subscription.pro_price_label_idr')),
     promotorFeeRange: pctRange(num(cfg, 'subscription.pro_promotor_service_fee_pct'), num(cfg, 'commission.promotor_service_fee_pct')),
     artistCommissionRange: pctRange(num(cfg, 'subscription.pro_artist_commission_pct'), num(cfg, 'commission.artist_commission_pct')),
   };
