@@ -216,3 +216,37 @@ export async function requestInvoice(q: Q, o: any) {
     },
   });
 }
+
+/**
+ * B3b (#12): selaraskan line-up dengan daftar artis yang diminta promotor.
+ * - Artis yang sudah tersetujui tetap; yang dihapus dari daftar dibuang (juga dari permintaan).
+ * - Artis yang dikelola si pemohon sendiri langsung tersetujui (tidak ada pihak lain yang perlu setuju).
+ * - Selebihnya PENDING (atau kembali PENDING bila sebelumnya ditolak) dan artis/manajemen diberi tahu.
+ * Follower artis TIDAK dinotifikasi di sini — hanya setelah persetujuan (`ticketing.event.artist_approved`).
+ */
+export async function syncLineup(tx: Client, e: { id: string; title: string; city: string; starts_at: any; artist_ids: string[] }, desired: string[], actor: { id: string; managed: string[] }) {
+  const want = [...new Set(desired)];
+  const approved = new Set<string>(e.artist_ids ?? []);
+  const next: string[] = [];
+  const known = new Set<string>((await tx.query(`SELECT id FROM artists WHERE id = ANY($1::uuid[])`, [want])).rows.map((r) => r.id));
+  const requested: string[] = [];
+  for (const id of want) {
+    if (approved.has(id) || actor.managed.includes(id)) {
+      next.push(id);
+      continue;
+    }
+    if (!known.has(id)) continue; // artis tidak dikenal katalog: abaikan (tidak bisa dimintai persetujuan)
+    const r = await tx.query(
+      `INSERT INTO event_artist_requests (event_id, artist_id, requested_by) VALUES ($1,$2,$3)
+       ON CONFLICT (event_id, artist_id) DO UPDATE SET status = 'PENDING', requested_by = $3, requested_at = now(), decided_by = NULL, decided_at = NULL, note = NULL
+       WHERE event_artist_requests.status = 'DECLINED' RETURNING 1`,
+      [e.id, id, actor.id],
+    );
+    if (r.rowCount) requested.push(id);
+  }
+  await tx.query(`DELETE FROM event_artist_requests WHERE event_id = $1 AND NOT (artist_id = ANY($2::uuid[]))`, [e.id, want]);
+  await tx.query(`UPDATE events SET artist_ids = $2 WHERE id = $1`, [e.id, next]);
+  for (const artistId of requested)
+    await publish(tx, 'ticketing.event.artist_requested', `${e.id}:${artistId}`, { eventId: e.id, title: e.title, artistId, city: e.city, startsAt: new Date(e.starts_at).toISOString() });
+  return { approved: next, requested };
+}
