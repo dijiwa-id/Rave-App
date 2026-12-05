@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { resolvePlayback, type AudioMeta, type Renditions } from '@rave/domain/audio';
 import { Readable } from 'node:stream';
-import { callService, HttpError, notFound, qualityPolicy, settings, signProtectedMediaUrl, uuidv7, z, type ServiceContext } from '@rave/service-kit';
+import { callService, HttpError, notFound, qualityPolicy, serviceUrl, settings, signProtectedMediaUrl, uuidv7, z, type ServiceContext } from '@rave/service-kit';
+import { clampRange, previewByteCap } from './preview-cap.js';
 import { signStream, verifyStream } from './util.js';
 
 const body = z
@@ -128,9 +129,37 @@ export async function sessionRoutes(app: FastifyInstance, { db, name }: ServiceC
     if (!q.sig || !verifyStream(sessionId, Number(q.exp), q.sig)) {
       throw new HttpError(403, 'Forbidden', 'Tautan streaming tidak valid atau kedaluwarsa');
     }
-    const s = await db.one(`SELECT audio_url FROM sessions WHERE id = $1`, [sessionId]);
+    const s = await db.one(`SELECT audio_url, preview_only, duration_ms FROM sessions WHERE id = $1`, [sessionId]);
     if (!s) throw notFound('Sesi');
     reply.header('cache-control', 'private, no-store');
+    // Pratinjau anonim (#8): batas durasi ditegakkan di server — hanya N byte pertama yang diteruskan, TIDAK pernah di-302
+    // ke berkas penuh (kalau tidak, curl tanpa login mengunduh seluruh lagu).
+    if (s.preview_only) {
+      const src = /^https?:\/\//i.test(s.audio_url) ? s.audio_url : `${serviceUrl('catalog')}${s.audio_url}`;
+      const probe = await fetch(src, { headers: { range: 'bytes=0-0' }, redirect: 'follow', signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      const total = Number(/\/(\d+)$/.exec(probe?.headers.get('content-range') ?? '')?.[1] ?? probe?.headers.get('content-length') ?? 0);
+      await probe?.body?.cancel().catch(() => {});
+      if (!probe || (probe.status !== 206 && probe.status !== 200) || !(total > 0)) throw new HttpError(502, 'Bad Gateway', 'Media tidak dapat diambil');
+      const cap = previewByteCap(total, Number(s.duration_ms) || 0, settings.num('streaming.preview_seconds') * 1000);
+      const r = clampRange(req.headers.range, cap);
+      if (r === 'unsatisfiable') return reply.status(416).header('content-range', `bytes */${cap}`).send();
+      const ac = new AbortController();
+      req.raw.once('close', () => ac.abort());
+      const headerTimer = setTimeout(() => ac.abort(), 10_000);
+      const upstream = await fetch(src, { headers: { range: `bytes=${r.start}-${r.end}` }, redirect: 'follow', signal: ac.signal })
+        .catch(() => null)
+        .finally(() => clearTimeout(headerTimer));
+      if (!upstream || !upstream.body || upstream.status !== 206) {
+        await upstream?.body?.cancel().catch(() => {});
+        throw new HttpError(502, 'Bad Gateway', 'Media tidak dapat diambil');
+      }
+      reply.status(r.partial ? 206 : 200);
+      reply.header('content-type', upstream.headers.get('content-type') ?? 'application/octet-stream');
+      reply.header('accept-ranges', 'bytes');
+      reply.header('content-length', r.end - r.start + 1);
+      if (r.partial) reply.header('content-range', `bytes ${r.start}-${r.end}/${cap}`);
+      return reply.send(Readable.fromWeb(upstream.body as any));
+    }
     // `fx=1`: klien merutekan audio lewat Web Audio (equalizer/normalisasi). Media di origin LAIN (URL eksternal data
     // lama/demo) akan "tainted" & senyap tanpa CORS → khusus kasus ini diteruskan lewat server (dukung Range).
     // Media milik RAVE (`/v1/catalog/media/...`) tetap di-redirect: sudah satu origin, tanpa beban bandwidth tambahan.
