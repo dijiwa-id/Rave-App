@@ -43,6 +43,8 @@ const live = {
   },
   saweria: {
     tipCta: 'Sawer via Saweria',
+    tipLabel: 'Sawer',
+    tipSub: 'via Saweria',
     tipCtaHint: 'Dibuka di tab baru — siaran tetap berjalan.',
     tipFrom: (name: string) => `${name} menyawer`,
     tipPinned: 'Saweran masuk',

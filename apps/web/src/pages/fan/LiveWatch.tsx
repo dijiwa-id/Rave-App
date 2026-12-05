@@ -103,9 +103,9 @@ export default function LiveWatch() {
   return (
     <div className="min-h-full px-4 pt-20 pb-12 md:px-8">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0">
-          {stage}
-          <div className="mt-5">
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">{stage}</div>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+          <div>
             <div className="flex flex-wrap items-center gap-2">
               {isOnAir(s.status) && <LivePill viewers={s.viewers} interrupted={s.status === 'INTERRUPTED'} />}
               {s.access === 'TICKET' ? (
@@ -140,7 +140,11 @@ export default function LiveWatch() {
             {s.description && <p className="mt-4 max-w-3xl text-sm leading-relaxed whitespace-pre-line text-rave-muted">{s.description}</p>}
           </div>
         </div>
-        {showChat && <LiveChat streamId={s.id} tipUrl={s.tip?.donation_url} disabled={s.status === 'ENDED'} className="h-[480px] lg:sticky lg:top-20 lg:h-[calc(100vh-14rem)]" />}
+        {showChat && (
+          <div className="relative h-[480px] lg:col-start-2 lg:row-start-1 lg:h-auto">
+            <LiveChat streamId={s.id} tipUrl={s.tip?.donation_url} disabled={s.status === 'ENDED'} className="size-full lg:absolute lg:inset-0" />
+          </div>
+        )}
       </div>
     </div>
   );

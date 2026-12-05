@@ -1061,6 +1061,77 @@ h2 {
 }
 
 /*
+ * Tombol Sawer khas RAVE (saweran live): stiker sablon mustard — border ink 2px, bayangan keras 4px (tidak miring),
+ * koin "Rp" di kiri yang berputar saat hover/fokus. Tekan = bayangan menyusut. Hormati prefers-reduced-motion.
+ */
+.rave-sawer {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.75rem;
+  border: 2px solid #181818;
+  border-radius: 0;
+  padding: 0.35rem 0.9rem 0.35rem 0.5rem;
+  background-color: #f4c21f;
+  background-image: radial-gradient(rgb(24 24 24 / 0.16) 1px, transparent 1.3px);
+  background-size: 5px 5px;
+  color: #181818;
+  box-shadow: 4px 4px 0 #0b0a0c;
+  text-decoration: none;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.rave-sawer:hover,
+.rave-sawer:focus-visible {
+  transform: translate(-1px, -2px);
+  box-shadow: 6px 6px 0 #0b0a0c;
+}
+.rave-sawer:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 #0b0a0c;
+}
+.rave-sawer:focus-visible {
+  outline: 3px solid #ededed;
+  outline-offset: 3px;
+}
+.rave-sawer__coin {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid #181818;
+  border-radius: 9999px;
+  background: #ededed;
+  font-family: var(--font-label);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 0 0 2px #f4c21f;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rave-sawer:hover .rave-sawer__coin,
+  .rave-sawer:focus-visible .rave-sawer__coin {
+    animation: rave-sawer-flip 0.7s ease-in-out;
+  }
+}
+@keyframes rave-sawer-flip {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rave-sawer,
+  .rave-sawer:hover,
+  .rave-sawer:focus-visible,
+  .rave-sawer:active {
+    transform: none;
+    transition: none;
+  }
+}
+
+/*
  * Sistem tombol (komponen <Button>): border 2px + bayangan sablon 2px yang sama di semua varian, angkat 1px saat hover,
  * tertekan saat aktif. Warna bayangan dari --btn-shadow (gelap mengikuti tema). Varian --flat tanpa bayangan.
  */

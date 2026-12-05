@@ -45,6 +45,8 @@ const live: Shape<typeof id> = {
   },
   saweria: {
     tipCta: 'Tip via Saweria',
+    tipLabel: 'Tip',
+    tipSub: 'via Saweria',
     tipCtaHint: 'Opens in a new tab — the stream keeps playing.',
     tipFrom: (name) => `${name} sent a tip`,
     tipPinned: 'New tip',
