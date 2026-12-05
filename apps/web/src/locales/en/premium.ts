@@ -13,6 +13,7 @@ const premium: Shape<typeof idPremium> = {
   inclVat: 'VAT included',
 
   page: {
+    pageTitle: 'Premium subscription',
     heroNoteOpen: (trial: string) => `${trial ? `Try Individual free for ${trial} · ` : ''}Prepaid, no automatic charges · Stop anytime`,
     startTrial: (trial: string) => `Try free for ${trial}`,
     subscribe: 'Subscribe now',

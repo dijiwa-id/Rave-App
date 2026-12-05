@@ -15,6 +15,7 @@ const premium = {
   inclVat: 'Sudah termasuk PPN',
 
   page: {
+    pageTitle: 'Langganan Premium',
     heroNoteOpen: (trial: string) => `${trial ? `Coba gratis ${trial} untuk Individu · ` : ''}Prabayar, tanpa debit otomatis · Berhenti kapan saja`,
     startTrial: (trial: string) => `Coba gratis ${trial}`,
     subscribe: 'Langganan sekarang',

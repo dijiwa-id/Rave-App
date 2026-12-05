@@ -206,6 +206,7 @@ const dict: Shape<typeof id> = {
     submit: 'Join the waitlist',
   },
   login: {
+    pageTitle: 'Sign in',
     intents: {
       fan: 'Listener',
       artist: 'Artist & Management',

@@ -205,6 +205,7 @@ const dict = {
     submit: 'Gabung waitlist',
   },
   login: {
+    pageTitle: 'Masuk',
     intents: {
       fan: 'Pendengar',
       artist: 'Artis & Manajemen',

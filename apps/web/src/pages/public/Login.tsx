@@ -14,6 +14,7 @@ import { cx, toast } from '@/components/ui';
 import { useModule } from '@/components/ModuleGate';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { dict, localeTag, useDict } from '@/lib/i18n';
+import { usePageTitle } from '@/lib/pageTitle';
 import { useApplyDashboardTheme, useDashboardTheme, useThemePref, type ThemeChoice } from '@/lib/theme';
 
 /**
@@ -207,6 +208,7 @@ export default function Login() {
   const nav = useNavigate();
   const pub = useDict('public');
   const d = pub.login;
+  usePageTitle(d.pageTitle);
   const reduce = useReducedMotion();
   const setSession = useAuth((s) => s.setSession);
   const { resolved } = useDashboardTheme();

@@ -11,6 +11,7 @@ import { RaveMark } from '@/components/ui/RaveLogo';
 import { useModule } from '@/components/ModuleGate';
 import { usePricing } from '@/lib/pricing';
 import { useDict } from '@/lib/i18n';
+import { usePageTitle } from '@/lib/pageTitle';
 import { BTN_GHOST, BTN_GHOST_SM, BTN_PRIMARY, BTN_PRIMARY_SM, CARD_TITLE, Heading, Section } from './marketing';
 import { useScrollFx, WaveFrame } from './LandingScroll';
 import { OpenHeroCta, OpenPlans, PremiumStatusBanner, usePremiumFlow, type MarketingButtons, type PremiumFlow } from '@/components/fan/premium/PremiumOpen';
@@ -534,6 +535,7 @@ function ClosingCta({ open }: { open: boolean }) {
 }
 
 export default function Premium() {
+  usePageTitle(useDict('premium').page.pageTitle);
   const flow = usePremiumFlow();
   const pricing = usePricing();
   // Sumber utama: katalog premium (enabled dari server); sebelum termuat pakai konfigurasi publik platform.

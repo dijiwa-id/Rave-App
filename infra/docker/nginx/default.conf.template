@@ -7,6 +7,17 @@ upstream rave_gateway {
 
 map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
 
+# SEO (issue #27). Skema publik di belakang TLS terminator (Caddy/Cloudflare) datang lewat X-Forwarded-Proto.
+map $http_x_forwarded_proto $rave_seo_scheme { default $http_x_forwarded_proto; '' $scheme; }
+
+# Rute SPA yang valid = segmen pertama rute absolut di apps/web/src/routes + main.tsx (dijaga tes apps/web/src/routes/nginx-routes.test.ts).
+# Di luar daftar ini (dan bukan berkas statis) → 404 sungguhan; halaman 404 tetap SPA (NotFound) agar tampilannya sama.
+# Rute di dalam awalan valid (mis. /app/entah) tetap ditangani NotFound klien.
+map $uri $rave_spa_fallback {
+  default "@rave_notfound";
+  "~^/(?:(?:a|admin|app|bantuan|berita|cookie|developer|e|epk|hak-cipta|iklan|investor|karier|ketentuan|login|media|onboarding|podcaster|premium|privasi|promotor|studio|tentang|unduh|untuk-artis|untuk-promotor|verify)(?:/.*)?)?$" "/index.html";
+}
+
 server {
   listen 8080;
   server_name _;
@@ -74,6 +85,54 @@ server {
     proxy_set_header X-Real-IP $remote_addr;
   }
 
+  # robots.txt & sitemap.xml asli (bukan HTML SPA). Host/skema diturunkan dari permintaan, jadi ikut domain final tanpa konfigurasi.
+  # Sitemap hanya memuat halaman publik statis; halaman artis/event/lagu (dinamis) belum didaftarkan.
+  location = /robots.txt {
+    default_type text/plain;
+    add_header Cache-Control "public, max-age=3600";
+    add_header X-Content-Type-Options "nosniff" always;
+    return 200 "User-agent: *
+Allow: /
+Disallow: /v1/
+Disallow: /studio
+Disallow: /promotor
+Disallow: /podcaster
+Disallow: /admin
+Disallow: /login
+Disallow: /onboarding
+Disallow: /verify/
+Disallow: /epk/
+
+Sitemap: $rave_seo_scheme://$host/sitemap.xml
+";
+  }
+  location = /sitemap.xml {
+    default_type application/xml;
+    add_header Cache-Control "public, max-age=3600";
+    add_header X-Content-Type-Options "nosniff" always;
+    return 200 '<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>$rave_seo_scheme://$host/</loc></url>
+  <url><loc>$rave_seo_scheme://$host/premium</loc></url>
+  <url><loc>$rave_seo_scheme://$host/unduh</loc></url>
+  <url><loc>$rave_seo_scheme://$host/tentang</loc></url>
+  <url><loc>$rave_seo_scheme://$host/untuk-artis</loc></url>
+  <url><loc>$rave_seo_scheme://$host/untuk-promotor</loc></url>
+  <url><loc>$rave_seo_scheme://$host/berita</loc></url>
+  <url><loc>$rave_seo_scheme://$host/bantuan</loc></url>
+  <url><loc>$rave_seo_scheme://$host/karier</loc></url>
+  <url><loc>$rave_seo_scheme://$host/media</loc></url>
+  <url><loc>$rave_seo_scheme://$host/developer</loc></url>
+  <url><loc>$rave_seo_scheme://$host/iklan</loc></url>
+  <url><loc>$rave_seo_scheme://$host/investor</loc></url>
+  <url><loc>$rave_seo_scheme://$host/ketentuan</loc></url>
+  <url><loc>$rave_seo_scheme://$host/privasi</loc></url>
+  <url><loc>$rave_seo_scheme://$host/hak-cipta</loc></url>
+  <url><loc>$rave_seo_scheme://$host/cookie</loc></url>
+</urlset>
+';
+  }
+
   # Installer aplikasi (folder ./downloads, bind mount read-only) — lihat downloads/README.md.
   # Manifest tak pernah di-cache (versi baru langsung terbaca); installer diunduh sebagai lampiran.
   location = /downloads/manifest.json {
@@ -98,7 +157,7 @@ server {
   # PENTING: add_header di dalam location MENGGANTI semua add_header level server (tidak diwariskan) — jadi header
   # keamanan harus diulang penuh di sini, kalau tidak Permissions-Policy/HSTS/CSP tidak pernah sampai ke halaman HTML.
   location / {
-    add_header Cache-Control "no-cache";
+    add_header Cache-Control "no-cache" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
@@ -110,6 +169,13 @@ server {
     # baru dijadikan Content-Security-Policy setelah tidak ada pelanggaran pada alur utama (login, putar, live, studio).
     add_header Content-Security-Policy "object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
     add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://api.github.com; frame-src https://www.youtube-nocookie.com https://open.spotify.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
-    try_files $uri $uri/ /index.html;
+    try_files $uri $uri/ $rave_spa_fallback;
+  }
+
+  # Rute tak dikenal: status 404 sungguhan, badan = index.html agar SPA menampilkan NotFound. error_page sengaja HANYA di sini
+  # (bukan level server) supaya /assets, /fonts, /v1 yang hilang tetap 404 polos, bukan HTML. Header keamanan dari location / (redirect internal).
+  location @rave_notfound {
+    error_page 404 /index.html;
+    return 404;
   }
 }
