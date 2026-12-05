@@ -28,6 +28,7 @@ import {
 } from '@rave/service-kit';
 import { keyHash, ME, newStreamKey, type LiveManager } from './manager.js';
 import { RTMP_PUBLIC_URL, streamDir } from './media.js';
+import { publicTipInfo, tipOut } from './saweria.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLAYBACK_TTL_S = 6 * 3600;
@@ -182,7 +183,8 @@ export async function routes(app: FastifyInstance, ctx: ServiceContext, mgr: Liv
   app.get('/v1/live/streams/:id', async (req) => {
     const r = await load((req.params as { id: string }).id);
     const reason = await access(r, req.user);
-    return { ...streamOut(r, isMember(req.user, r.org_id)), can_watch: reason === null, access_reason: reason };
+    // Tombol "Sawer via Saweria" (#51): hanya bila fitur & integrasi org aktif; null → klien tidak menampilkan tombol.
+    return { ...streamOut(r, isMember(req.user, r.org_id)), can_watch: reason === null, access_reason: reason, tip: await publicTipInfo(db, r.org_id) };
   });
 
   app.post('/v1/live/streams/:id/playback', async (req) => {
@@ -272,7 +274,18 @@ export async function routes(app: FastifyInstance, ctx: ServiceContext, mgr: Liv
       : (await db.query(`SELECT * FROM chat_messages WHERE stream_id=$1 AND deleted_at IS NULL ORDER BY id DESC LIMIT $2`, [r.id, limit])).reverse();
     const last = rows.length ? rows[rows.length - 1].id : after;
     return {
-      data: rows.map((m) => ({ id: m.id, user_id: m.user_id, display_name: m.display_name, body: m.body, created_at: m.created_at, mine: m.user_id === req.user?.sub })),
+      // TIP_ALERT (#51): alert saweran dari webhook — tanpa pengguna; klien menyorotnya sebagai kartu.
+      data: rows.map((m) => ({
+        id: m.id,
+        user_id: m.user_id,
+        display_name: m.display_name,
+        body: m.body,
+        created_at: m.created_at,
+        mine: !!m.user_id && m.user_id === req.user?.sub,
+        type: m.message_type ?? 'TEXT',
+        ...(m.message_type === 'TIP_ALERT' ? { tip: tipOut(m) } : {}),
+      })),
+      alert_seconds: settings.num('live.saweria_alert_duration_sec'),
       last_id: last,
       chat_enabled: settings.bool('live.chat_enabled'),
       slowmode_s: settings.num('live.chat_slowmode_seconds'),

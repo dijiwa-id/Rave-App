@@ -709,14 +709,25 @@ export interface LiveStream {
   key_hint?: string;
 }
 export type LiveAccessReason = null | 'login_required' | 'ticket_required' | 'not_live';
-export type LiveStreamDetail = LiveStream & { can_watch: boolean; access_reason: LiveAccessReason };
+export type LiveStreamDetail = LiveStream & { can_watch: boolean; access_reason: LiveAccessReason; tip?: { donation_url: string; alert_seconds: number } | null };
 export interface LivePlayback {
   hls_url: string;
   expires_at: string;
 }
+export interface LiveTip {
+  id: number;
+  donor_name: string;
+  message: string;
+  amount_idr: number;
+  test: boolean;
+  created_at: string;
+}
 export interface LiveChatMessage {
   id: number;
-  user_id: string;
+  user_id: string | null;
+  /** TIP_ALERT = saweran Saweria (tanpa pengguna). */
+  type?: 'TEXT' | 'TIP_ALERT';
+  tip?: LiveTip;
   display_name: string;
   body: string;
   created_at: string;
@@ -727,6 +738,7 @@ export interface LiveChatPage {
   last_id: number | null;
   chat_enabled: boolean;
   slowmode_s: number;
+  alert_seconds?: number;
 }
 export interface StreamHealth {
   status: LiveStatus;

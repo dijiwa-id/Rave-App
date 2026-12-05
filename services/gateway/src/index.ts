@@ -64,6 +64,7 @@ export const ROUTES: [prefix: string, upstream: Upstream][] = [
   ['/v1/admin/disputes', 'booking'],
   ['/v1/finance', 'finance'],
   ['/v1/webhooks/pg', 'finance'],
+  ['/v1/webhooks/saweria', 'live'], // saweran live (#51): publik, diverifikasi tanda tangan di service live
   ['/v1/admin/finance', 'finance'],
   ['/v1/pro', 'finance'],
   ['/v1/royalty', 'finance'],
@@ -156,7 +157,7 @@ await app.register(cors, { origin: corsOrigins(process.env, config.isDev), crede
  * Kelas rate limit dari path saja (tanpa query string) dengan pola ber-anchor — query seperti `?x=/ingest/`
  * tidak boleh memindahkan permintaan ke bucket longgar.
  */
-type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | '';
+type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | '';
 function rateClass(path: string): RateClass {
   // Penerbitan OTP dan penukaran kode/refresh token sama-sama ketat (tebakan kode OTP, penyalahgunaan biaya kirim).
   if (/^\/v1\/auth\/(otp|token)(\/|$)/.test(path)) return 'otp';
@@ -165,6 +166,7 @@ function rateClass(path: string): RateClass {
   if (/^\/v1\/live\/hls\//.test(path)) return 'hls';
   if (/^\/v1\/live\/studio\/streams\/[^/]+\/ingest\//.test(path)) return 'ingest';
   if (/^\/v1\/ticketing\/orders(\/|$)/.test(path)) return 'tix';
+  if (/^\/v1\/webhooks\/saweria\/[^/]+$/.test(path)) return 'saweria';
   return '';
 }
 
@@ -192,6 +194,7 @@ await app.register(rateLimit, {
     // playlist + segmen tiap 1–4 dtk per penonton; potongan ingest tiap 1 dtk (penonton di balik satu IP/NAT)
     if (cls === 'hls' || cls === 'ingest') return 6000;
     if (cls === 'tix') return 30;
+    if (cls === 'saweria') return 120; // per webhook_token (lihat keyGenerator)
     return settings.num('security.rate_limit_per_minute');
   },
   timeWindow: '1 minute',
@@ -201,6 +204,8 @@ await app.register(rateLimit, {
     // dan bucket ketat (otp/tix) tidak berbagi hitungan dengan bucket umum.
     const sub = edge.get(req)?.sub;
     const cls = rateClass(edgePath(req));
+    // Webhook Saweria: kunci per token di path (bukan IP — Saweria mengirim dari beberapa IP; token acak 192-bit).
+    if (cls === 'saweria') return `wh:saweria:${edgePath(req).split('/').pop()}`;
     return (sub ? `u:${sub}` : `ip:${req.ip}`) + (cls ? ':' + cls : '');
   },
   errorResponseBuilder: (req, ctx) => ({

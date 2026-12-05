@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowDown, MessageSquareOff, Send, Trash2 } from 'lucide-react';
-import { api, ApiError } from '@/lib/api';
+import { ArrowDown, ArrowUpRight, Coins, MessageSquareOff, Send, Trash2 } from 'lucide-react';
+import { api, ApiError, fmt } from '@/lib/api';
 import type { LiveChatMessage, LiveChatPage } from '@/lib/types';
 import { hasRole, useAuth } from '@/stores/auth';
 import { cx, toast } from '@/components/ui';
@@ -15,7 +15,7 @@ const MAX_KEEP = 500; // batasi pesan di memori
  * Auto-scroll kecuali pengguna menggulir ke atas ("pesan baru ↓"). Admin melihat tombol hapus per pesan.
  * `theme="light"` memakai token b2b (dasbor studio/promotor), default gelap (aplikasi fan).
  */
-export function LiveChat({ streamId, disabled, theme = 'dark', className }: { streamId: string; disabled?: boolean; theme?: 'dark' | 'light'; className?: string }) {
+export function LiveChat({ streamId, disabled, theme = 'dark', className, tipUrl }: { streamId: string; disabled?: boolean; theme?: 'dark' | 'light'; className?: string; tipUrl?: string | null }) {
   const token = useAuth((s) => s.accessToken);
   const user = useAuth((s) => s.user);
   const isAdmin = hasRole(user, 'admin') && !!user?.roles.includes('admin');
@@ -34,6 +34,11 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className }: { st
   const atBottom = useRef(true);
   const lastId = useRef<number | null>(null);
   const deleted = useRef(new Set<number>());
+  // Saweran (#51): kartu alert disematkan di atas chat selama `alert_seconds` (2× untuk nominal besar); alert lama saat
+  // chat pertama dimuat tidak disematkan ulang.
+  const [pinned, setPinned] = useState<{ id: number; tip: NonNullable<LiveChatMessage['tip']>; until: number } | null>(null);
+  const alertSec = useRef(15);
+  const firstLoad = useRef(true);
 
   const merge = (incoming: LiveChatMessage[]) => {
     if (!incoming.length) return;
@@ -54,6 +59,8 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className }: { st
     // Satu rantai polling saja: tab kembali terlihat saat permintaan masih berjalan tidak boleh memulai rantai kedua.
     let inFlight = false;
     lastId.current = null;
+    firstLoad.current = true;
+    setPinned(null);
     setMsgs([]);
     setLoaded(false);
     const tick = async () => {
@@ -69,6 +76,12 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className }: { st
         setEnabled(r.chat_enabled);
         setSlowmode(r.slowmode_s ?? 0);
         if (r.last_id != null) lastId.current = Math.max(lastId.current ?? 0, r.last_id);
+        if (r.alert_seconds) alertSec.current = r.alert_seconds;
+        if (!firstLoad.current) {
+          const newest = [...r.data].reverse().find((m) => m.type === 'TIP_ALERT' && m.tip);
+          if (newest?.tip) setPinned({ id: newest.id, tip: newest.tip, until: Date.now() + alertSec.current * (newest.tip.amount_idr >= 100_000 ? 2 : 1) * 1000 });
+        }
+        firstLoad.current = false;
         merge(r.data);
         setLoaded(true);
         delay = 2000;
@@ -93,6 +106,13 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className }: { st
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [streamId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Lepas kartu alert yang disematkan setelah durasinya habis.
+  useEffect(() => {
+    if (!pinned) return;
+    const t = setTimeout(() => setPinned((p) => (p && p.id === pinned.id ? null : p)), Math.max(0, pinned.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [pinned]);
 
   // Auto-scroll bila pengguna di bawah.
   useEffect(() => {
@@ -169,6 +189,12 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className }: { st
     ? { box: 'bg-rave-elevated text-white', line: 'border-white/10', muted: 'text-rave-muted', mine: 'bg-rave-primary/10', input: 'bg-white/10 text-white placeholder:text-rave-subtle focus:ring-white/30', name: 'text-white', btn: 'bg-rave-primary text-rave-on-primary' }
     : { box: 'bg-b2b-card text-b2b-ink border border-b2b-line', line: 'border-b2b-line', muted: 'text-b2b-muted', mine: 'bg-emerald-500/10', input: 'bg-b2b-bg text-b2b-ink placeholder:text-b2b-muted focus:ring-b2b-ink/20', name: 'text-b2b-ink', btn: 'bg-b2b-ink text-b2b-on-ink' };
 
+  const tipBtn = tipUrl ? (
+    <a href={tipUrl} target="_blank" rel="noopener noreferrer" title={d.saweria.tipCtaHint} className="inline-flex h-10 shrink-0 items-center gap-1 rounded-none bg-rave-primary px-3 text-xs font-bold text-rave-on-primary hover:brightness-95">
+      {d.saweria.tipCta} <ArrowUpRight className="size-3.5" aria-hidden />
+    </a>
+  ) : null;
+
   const chatOff = !enabled || disabled;
 
   return (
@@ -181,11 +207,20 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className }: { st
         <div ref={listRef} onScroll={onScroll} className="rave-scroll absolute inset-0 space-y-1 overflow-y-auto px-3 py-3" aria-live="polite">
           {loaded && !msgs.length && <p className={cx('px-1 py-6 text-center text-xs', t.muted)}>{chatOff ? d.chat.off : d.chat.empty}</p>}
           {msgs.map((m) => (
-            <div key={m.id} className={cx('group flex items-start gap-2 rounded-none px-2 py-1 text-sm leading-snug', m.mine && t.mine)}>
+            <div key={m.id} className={cx('group flex items-start gap-2 rounded-none px-2 py-1 text-sm leading-snug', m.mine && t.mine, m.type === 'TIP_ALERT' && 'border-l-4 border-rave-primary bg-rave-primary/15 py-2')}>
+              {m.type === 'TIP_ALERT' && m.tip ? (
+                <p className="min-w-0 flex-1 break-words">
+                  <Coins className="mr-1.5 -mt-0.5 inline size-4 text-rave-primary-text" aria-hidden />
+                  <span className={cx('font-bold', t.name)}>{d.saweria.tipFrom(m.display_name)}</span>{' '}
+                  <span className="font-label font-bold tabular-nums text-rave-primary-text">{fmt.idr(m.tip.amount_idr)}</span>
+                  {m.body && <span className={cx('mt-0.5 block', dark ? 'text-white/85' : '')}>{m.body}</span>}
+                </p>
+              ) : (
               <p className="min-w-0 flex-1 break-words">
                 <span className={cx('mr-1.5 font-bold', m.mine ? 'text-rave-primary-text' : t.name)}>{m.display_name}</span>
                 <span className={dark ? 'text-white/85' : ''}>{m.body}</span>
               </p>
+              )}
               {isAdmin && (
                 <button onClick={() => remove(m.id)} aria-label={d.chat.deleteMsg(m.display_name)} title={d.chat.deleteTitle} className={cx('shrink-0 opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:text-red-500', t.muted)}>
                   <Trash2 className="size-3.5" />
@@ -194,6 +229,15 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className }: { st
             </div>
           ))}
         </div>
+        {pinned && (
+          <div role="status" className="pointer-events-none absolute inset-x-2 top-2 z-10 border-2 border-rave-primary bg-rave-ink px-3 py-2 text-white shadow-[4px_4px_0_#F4C21F]">
+            <p className="font-label text-[10px] font-bold tracking-[0.14em] text-rave-primary-text uppercase">{d.saweria.tipPinned}</p>
+            <p className="text-sm font-bold break-words">
+              {d.saweria.tipFrom(pinned.tip.donor_name)} · <span className="tabular-nums">{fmt.idr(pinned.tip.amount_idr)}</span>
+            </p>
+            {pinned.tip.message && <p className="text-xs break-words text-white/80">{pinned.tip.message}</p>}
+          </div>
+        )}
         {unseen > 0 && (
           <button onClick={jumpDown} className="absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-none bg-rave-primary px-3 py-1 text-xs font-bold text-rave-on-primary shadow-lg">
             {d.chat.newMessages(unseen)} <ArrowDown className="size-3.5" />
@@ -202,18 +246,25 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className }: { st
       </div>
       <footer className={cx('border-t p-3', t.line)}>
         {chatOff ? (
-          <p className={cx('flex items-center gap-2 text-xs', t.muted)}>
-            <MessageSquareOff className="size-4" /> {d.chat.unavailable}
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className={cx('flex items-center gap-2 text-xs', t.muted)}>
+              <MessageSquareOff className="size-4" /> {d.chat.unavailable}
+            </p>
+            {!disabled && tipBtn}
+          </div>
         ) : !token ? (
+          <div className="flex items-center justify-between gap-2">
           <p className={cx('text-xs', t.muted)}>
             <Link to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} className={cx('font-bold underline', t.name)}>
               {d.chat.login}
             </Link>{' '}
             {d.chat.loginSuffix}
           </p>
+          {tipBtn}
+          </div>
         ) : (
           <form onSubmit={send} className="flex items-center gap-2">
+            {tipBtn}
             <label className="relative min-w-0 flex-1">
               <span className="sr-only">{d.chat.writeMessage}</span>
               <input

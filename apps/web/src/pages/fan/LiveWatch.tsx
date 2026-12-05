@@ -140,7 +140,7 @@ export default function LiveWatch() {
             {s.description && <p className="mt-4 max-w-3xl text-sm leading-relaxed whitespace-pre-line text-rave-muted">{s.description}</p>}
           </div>
         </div>
-        {showChat && <LiveChat streamId={s.id} disabled={s.status === 'ENDED'} className="h-[480px] lg:sticky lg:top-20 lg:h-[calc(100vh-14rem)]" />}
+        {showChat && <LiveChat streamId={s.id} tipUrl={s.tip?.donation_url} disabled={s.status === 'ENDED'} className="h-[480px] lg:sticky lg:top-20 lg:h-[calc(100vh-14rem)]" />}
       </div>
     </div>
   );

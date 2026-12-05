@@ -5,6 +5,7 @@ import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { deflateSync } from 'node:zlib';
 import { SEED, seedId } from '@rave/domain';
+import { saweriaSignatureOf } from '@rave/domain/saweria';
 
 const BASE = process.env.GATEWAY ?? 'http://127.0.0.1:8080';
 let passed = 0;
@@ -890,6 +891,43 @@ check('publisher putus → INTERRUPTED (bukan langsung berakhir)', intr.data?.st
 pub = pushRtmp(created.data?.stream_key, 120);
 const back = await until(() => streamOf(LS), (r) => r.data?.status === 'LIVE', 20_000);
 check('sambung ulang dalam masa tunggu → LIVE lagi', back.data?.status === 'LIVE', back.data?.status);
+// ---- Saweran Saweria (#51): webhook publik lewat gateway → alert TIP_ALERT di chat; idempotensi; tanda tangan; moderasi ----
+{
+  const ORG = SEED.artists[0].orgId;
+  const KEY = 'e2e-saweria-stream-key';
+  const cfg = await call(artistTok, 'PUT', '/v1/live/studio/saweria', { org_id: ORG, donation_url: 'https://saweria.co/e2e-senja', stream_key: KEY, min_amount_idr: 5000 });
+  check('Saweria: artis menyimpan tautan + kunci → URL webhook dibuat', cfg.status === 200 && /\/v1\/webhooks\/saweria\/[\w-]{32}$/.test(cfg.data?.webhook_url ?? ''), cfg.data);
+  const fanCfg = await call(F, 'PUT', '/v1/live/studio/saweria', { org_id: ORG, donation_url: 'https://saweria.co/x', stream_key: KEY });
+  check('Saweria: bukan anggota org → 403', fanCfg.status === 403, fanCfg.status);
+  const wh = new URL(cfg.data.webhook_url).pathname;
+  const mk = (id: string, amount: number, message: string) => ({ version: '2022.01', id, amount_raw: amount, donator_name: 'Budi E2E', donator_email: 'budi@example.com', message });
+  const post = (body: any, sig: string | null) =>
+    fetch(BASE + wh, { method: 'POST', headers: { 'content-type': 'application/json', ...(sig ? { 'saweria-callback-signature': sig } : {}) }, body: JSON.stringify(body) });
+  const tx1 = mk('e2e-tx-1', 50_000, 'Semangat manggungnya!');
+  check('Saweria: tanda tangan salah ditolak (401)', (await post(tx1, 'deadbeef')).status === 401);
+  const ok1 = await post(tx1, saweriaSignatureOf(tx1, KEY));
+  check('Saweria: webhook bertanda tangan sah → 200', ok1.status === 200, ok1.status);
+  const dup = await (await post(tx1, saweriaSignatureOf(tx1, KEY))).json();
+  check('Saweria: webhook ganda tidak menggandakan alert (idempotensi)', dup.duplicate === true, dup);
+  const small = mk('e2e-tx-small', 1_000, 'receh');
+  const sm = await (await post(small, saweriaSignatureOf(small, KEY))).json();
+  check('Saweria: di bawah ambang minimal diabaikan', sm.ignored === 'below_min', sm);
+  const bad = mk('e2e-tx-judi', 20_000, 'main slot gacor di https://judi.example');
+  await post(bad, saweriaSignatureOf(bad, KEY));
+  const chat = await call(null, 'GET', `/v1/live/streams/${LS}/chat`);
+  const tips = (chat.data?.data ?? []).filter((m: any) => m.type === 'TIP_ALERT');
+  check('Saweria: alert tampil di chat (nama, nominal) & pesan berisi tautan/judi disensor', tips.length === 2 && tips[0].tip?.amount_idr === 50000 && tips[1].body === '[Pesan disensor moderator]' && tips[1].tip?.amount_idr === 20000, tips);
+  const det = await streamOf(LS);
+  check('Saweria: detail siaran memuat tautan sawer untuk penonton', det.data?.tip?.donation_url === 'https://saweria.co/e2e-senja', det.data?.tip);
+  const del = await call(admin.access_token, 'DELETE', `/v1/admin/live/chat/${tips[1].id}`);
+  check('Saweria: moderator dapat menghapus alert TIP_ALERT', del.status === 200 || del.status === 204, del.status);
+  const tsum = await call(artistTok, 'GET', `/v1/live/studio/streams/${LS}/tips`);
+  check('Saweria: ringkasan siaran (jumlah, total) + tautan overlay', tsum.data?.tips === 1 && tsum.data?.total_idr === 50000 && /\/live\/overlay\//.test(tsum.data?.overlay_url ?? ''), tsum.data);
+  const ovTok = new URL(tsum.data.overlay_url).searchParams.get('token');
+  const ov1 = await call(null, 'GET', `/v1/live/overlay/${LS}/alerts?token=${ovTok}`);
+  const ovBad = await call(null, 'GET', `/v1/live/overlay/${LS}/alerts?token=salah`);
+  check('Saweria: overlay OBS — token benar 200 (hanya penanda), salah 403', ov1.status === 200 && ov1.data?.data?.length === 0 && ovBad.status === 403, [ov1.status, ovBad.status]);
+}
 const endRes = await call(artistTok, 'POST', `/v1/live/studio/streams/${LS}/end`);
 check('akhiri siaran → ENDED (ended_by_host)', endRes.data?.status === 'ENDED' && endRes.data.ended_reason === 'ended_by_host', endRes.data?.status);
 check('publisher diputus saat siaran diakhiri', (await exited(pub, 10_000)) !== null);
