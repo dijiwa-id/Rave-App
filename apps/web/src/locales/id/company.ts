@@ -612,7 +612,7 @@ const company = {
     composition: 'Komposisi warna RAVE: ungu, mustard, plum, ink',
     guideHeading: { kicker: 'Panduan', title: 'Pemakaian logo' },
     guidelines: [
-      'Beri ruang kosong di sekeliling logo minimal setinggi huruf “G” pada ikon.',
+      'Beri ruang kosong di sekeliling logo minimal setinggi huruf “R” pada logo.',
       'Gunakan logo latar gelap di atas warna gelap, dan logo latar terang di atas warna terang.',
       'Jangan mengubah gradien, memutar, meregangkan, menambah efek, atau mengganti huruf pada logo.',
       'Ikon bulat boleh dipakai sendiri untuk avatar dan ruang sempit; untuk konteks lain, gunakan logo lengkap.',
