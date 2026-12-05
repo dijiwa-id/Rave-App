@@ -119,6 +119,19 @@ smoke_v050() {
   elif js_run -e 'JSON.parse(process.argv[1])' "$(cat "$tmp/manifest.json")" 2>/dev/null; then
     echo "  ✓ /downloads/manifest.json → JSON valid"
   else echo "✗ /downloads/manifest.json bukan JSON valid"; rc=1; fi
+
+  # SEO (issue #27): robots.txt & sitemap.xml asli (bukan HTML SPA), rute tak dikenal = 404 sungguhan, rute valid tetap 200.
+  local rb sm nf ok
+  rb="$(curl -sS -m 10 -w '\n%{http_code} %{content_type}' "$base/robots.txt")" || rb="curl-gagal"
+  if [[ "$rb" == *"Sitemap:"* && "$rb" == *"200 text/plain"* ]]; then echo "  ✓ /robots.txt → text/plain + Sitemap"
+  else echo "✗ /robots.txt bukan robots.txt asli (nginx default.conf.template?)"; rc=1; fi
+  sm="$(curl -sS -m 10 -w '\n%{http_code}' "$base/sitemap.xml")" || sm="curl-gagal"
+  if [[ "$sm" == "<?xml"* && "$sm" == *"<urlset"* && "$sm" == *$'\n200' ]]; then echo "  ✓ /sitemap.xml → XML urlset"
+  else echo "✗ /sitemap.xml bukan sitemap asli"; rc=1; fi
+  nf="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$base/rute-yang-tidak-ada-$RANDOM")" || nf="curl-gagal"
+  ok="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$base/premium")" || ok="curl-gagal"
+  if [ "$nf" = 404 ] && [ "$ok" = 200 ]; then echo "  ✓ rute tak dikenal → 404, /premium → 200"
+  else echo "✗ 404 sungguhan gagal: rute tak dikenal=$nf (harus 404), /premium=$ok (harus 200)"; rc=1; fi
   return $rc
 }
 
