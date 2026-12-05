@@ -715,6 +715,12 @@ const fanAdmin = await call(F, 'GET', '/v1/admin/finance/reconciliation');
 check('fan tidak bisa akses back office (403)', fanAdmin.status === 403, fanAdmin.status);
 const audit = await call(admin.access_token, 'GET', '/v1/admin/iam/audit-logs');
 check('audit log tersedia', audit.status === 200);
+// #17: viewer lintas service — semua service terjangkau, entri bertanda `service`, dan IP klien (bukan IP gateway) tercatat.
+const auditAll = await call(admin.access_token, 'GET', '/v1/admin/iam/audit-logs/all?limit=200');
+check('audit lintas service: 200, tidak ada service tak terjangkau', auditAll.status === 200 && Array.isArray(auditAll.data?.data) && (auditAll.data?.unavailable ?? []).length === 0, [auditAll.status, auditAll.data?.unavailable]);
+check('audit lintas service: entri dari >1 service (iam + booking/finance/ticketing/…)', new Set((auditAll.data?.data ?? []).map((l: any) => l.service)).size > 1, [...new Set((auditAll.data?.data ?? []).map((l: any) => l.service))]);
+const withIp = (auditAll.data?.data ?? []).filter((l: any) => l.ip);
+check('audit: IP klien tercatat, bukan IP internal gateway', withIp.length > 0 && withIp.every((l: any) => !/^(172\.(1[6-9]|2\d|3[01])\.|10\.)/.test(l.ip) || l.ip === '127.0.0.1' || l.ip === '::1'), withIp.slice(0, 3).map((l: any) => l.ip));
 
 console.log('\n▶ Super Admin: pengaturan, storage, backup, event bus');
 const sa = await login(SEED.emails.superadmin);
