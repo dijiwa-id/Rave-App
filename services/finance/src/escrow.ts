@@ -360,6 +360,8 @@ export async function releaseEscrow(
   }
   if (taxTotal) lines.push(C(LedgerAccounts.taxWithholding(), taxTotal));
   await post(c, { key: `release:${ref}`, kind: 'escrow.release', referenceId: ref, description: note, lines });
+  // Piutang denda pembatalan artis (booking lain) dilunasi dari pencairan baru ini — tidak menunggu tindak lanjut manual.
+  for (const x of out) await recoverArtistPenalties(c, x.partyId, `release:${ref}`);
   await c.query(`UPDATE escrow_holds SET released = released + $2, status='RELEASED', frozen=false, release_at=null, updated_at=now() WHERE reference_id=$1`, [ref, amount]);
   await publish(c, 'finance.escrow.released', ref, { referenceId: ref, amount, lines: out });
   return { amount, commission, tax: taxTotal, lines: out };
@@ -457,6 +459,7 @@ export async function refundEscrow(
     forfeitLines.push({ partyId: party, amount: forfeit });
   }
   await post(c, { key: `refund:${ref}`, kind: 'escrow.refund', referenceId: ref, description: reason, lines });
+  for (const x of forfeitLines) await recoverArtistPenalties(c, x.partyId, `refund:${ref}`);
   await c.query(
     `UPDATE escrow_holds SET refunded = refunded + $2, released = released + $3, status=$4, frozen=false, release_at=null, updated_at=now() WHERE reference_id=$1`,
     [ref, refund, forfeit, forfeit ? 'PARTIAL_REFUND' : 'REFUNDED'],
@@ -484,4 +487,51 @@ export async function collectArtistPenalty(c: Client, p: { bookingId: string; ar
   if (outstanding) lines.push(D(`asset:receivable:penalty:${p.artistParty}`, outstanding), C(`liability:penalty_due:${p.promotorOrgId}`, outstanding));
   await post(c, { key: `penalty:${p.bookingId}`, kind: 'booking.artist_penalty', referenceId: p.bookingId, description: `Denda pembatalan artis (tertagih ${collected}, piutang ${outstanding})`, lines });
   return { collected, outstanding };
+}
+
+/**
+ * Pelunasan piutang denda pembatalan artis (#11): bila artis kemudian menerima dana off-air (pencairan/hangus escrow),
+ * saldo itu otomatis dipindah ke wallet promotor yang dirugikan — booking tertua dulu — sebesar yang tersedia.
+ * Jurnal: D payable artis · C payable promotor · D penalty_due promotor · C receivable artis. Idempoten per (booking, sumber).
+ */
+export async function recoverArtistPenalties(c: Client, partyId: string, sourceKey: string): Promise<number> {
+  const receivable = `asset:receivable:penalty:${partyId}`;
+  const open = (
+    await c.query(
+      `SELECT t.reference_id, sum(CASE e.side WHEN 'DEBIT' THEN e.amount ELSE -e.amount END)::bigint AS outstanding, min(t.created_at) AS first
+         FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.txn_id
+        WHERE e.account = $1 GROUP BY t.reference_id
+       HAVING sum(CASE e.side WHEN 'DEBIT' THEN e.amount ELSE -e.amount END) > 0 ORDER BY first`,
+      [receivable],
+    )
+  ).rows;
+  if (!open.length) return 0;
+  await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`wallet:${partyId}`]);
+  let available = Math.max(0, await creditBalance(c, payableAccount(partyId, 'offair')));
+  let recovered = 0;
+  for (const o of open) {
+    const take = Math.min(available, Number(o.outstanding));
+    if (take <= 0) break;
+    const due = (
+      await c.query(
+        `SELECT e.account FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.txn_id
+          WHERE t.reference_id = $1 AND t.kind = 'booking.artist_penalty' AND e.account LIKE 'liability:penalty_due:%' LIMIT 1`,
+        [o.reference_id],
+      )
+    ).rows[0]?.account as string | undefined;
+    if (!due) continue;
+    const promotor = due.slice('liability:penalty_due:'.length);
+    const id = await post(c, {
+      key: `penalty-recover:${o.reference_id}:${sourceKey}`,
+      kind: 'booking.artist_penalty_recovery',
+      referenceId: o.reference_id,
+      description: `Pelunasan denda pembatalan artis dari pencairan berikutnya (${take})`,
+      lines: [D(payableAccount(partyId, 'offair'), take), C(payableAccount(promotor, 'offair'), take), D(due, take), C(receivable, take)],
+    });
+    if (id) {
+      available -= take;
+      recovered += take;
+    }
+  }
+  return recovered;
 }
