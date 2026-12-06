@@ -317,7 +317,7 @@ async function insertTracks(tx: Client, userId: string, releaseId: string, artis
 
 async function splitsOf(db: { query: (s: string, p?: unknown[]) => Promise<any[]> }, trackId: string) {
   const rows = await db.query(
-    `SELECT id, type, party_name, email, pct, approved_at FROM rights_shares WHERE track_id = $1 ORDER BY type, created_at`,
+    `SELECT id, type, party_name, email, pct, approved_at, invited_at FROM rights_shares WHERE track_id = $1 ORDER BY type, created_at`,
     [trackId],
   );
   const master = rows.filter((r) => r.type === 'MASTER');
@@ -968,7 +968,18 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         if (!v.ok) throw unprocessable(`Total split ${type} harus 100% (sekarang ${v.total}%)`);
       }
       await db.tx(async (tx) => {
-        await tx.query(`DELETE FROM rights_shares WHERE track_id = $1`, [id]);
+        // Diff terhadap baris yang ada: pihak yang tidak berubah mempertahankan persetujuannya dan TIDAK diundang ulang;
+        // pihak baru / yang bagiannya berubah menunggu persetujuan (dan diundang); pihak yang dihapus dibuang.
+        const existing = (await tx.query(`SELECT id, type, party_name, email, pct::float AS pct, approved_at FROM rights_shares WHERE track_id = $1 FOR UPDATE`, [id])).rows as any[];
+        const used = new Set<string>();
+        const key = (x: { email?: string | null }) => (x.email ?? '').toLowerCase();
+        const info = (await tx.query(`SELECT t.title, a.name FROM tracks t JOIN artists a ON a.id = t.artist_id WHERE t.id = $1`, [id])).rows[0];
+        const invite = async (splitId: string, type: 'MASTER' | 'PUBLISHING', x: { email?: string | null; pct: number }) => {
+          await tx.query(`UPDATE rights_shares SET invited_at = now() WHERE id = $1`, [splitId]);
+          await publish(tx, 'catalog.split.invited', splitId, {
+            splitId, trackId: id, trackTitle: info?.title ?? '', artistName: info?.name ?? '', email: x.email!.toLowerCase(), type, pct: x.pct, invitedBy: req.user!.name ?? req.user!.email ?? 'Artist Studio',
+          });
+        };
         for (const [type, list] of [
           ['MASTER', b.master],
           ['PUBLISHING', b.publishing],
@@ -976,23 +987,59 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
           for (const x of list) {
             // Pihak tanpa email = org artis/pengelola sendiri → otomatis disetujui oleh pengubah. Lainnya menunggu persetujuan.
             const self = !x.email || x.email.toLowerCase() === req.user!.email?.toLowerCase();
-            const splitId = uuidv7();
-            await tx.query(
-              `INSERT INTO rights_shares (id, track_id, type, party_name, email, pct, invite_token, approved_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-              [splitId, id, type, x.party_name, x.email ?? null, x.pct, self ? null : uuidv7(), self ? new Date() : null],
-            );
-            // Undangan persetujuan dikirim ke email pihak (sebelumnya token dibuat tapi tidak pernah dikirim — audit go-live).
-            if (!self && x.email) {
-              const info = (await tx.query(`SELECT t.title, a.name FROM tracks t JOIN artists a ON a.id = t.artist_id WHERE t.id = $1`, [id])).rows[0];
-              await publish(tx, 'catalog.split.invited', splitId, {
-                splitId, trackId: id, trackTitle: info?.title ?? '', artistName: info?.name ?? '', email: x.email.toLowerCase(), type, pct: x.pct, invitedBy: req.user!.name ?? req.user!.email ?? 'Artist Studio',
-              });
+            const same = existing.find((e) => !used.has(e.id) && e.type === type && key(e) === key(x) && e.party_name === x.party_name && Number(e.pct) === Number(x.pct));
+            if (same) {
+              used.add(same.id);
+              continue;
             }
+            // Pihak yang sama (email) dengan bagian/nama berubah → baris dipakai ulang tetapi persetujuannya dicabut.
+            const moved = x.email ? existing.find((e) => !used.has(e.id) && e.type === type && key(e) === key(x)) : undefined;
+            let splitId: string;
+            if (moved) {
+              used.add(moved.id);
+              splitId = moved.id;
+              await tx.query(`UPDATE rights_shares SET party_name=$2, pct=$3, approved_at=$4, invite_token=$5 WHERE id=$1`, [splitId, x.party_name, x.pct, self ? new Date() : null, self ? null : uuidv7()]);
+            } else {
+              splitId = uuidv7();
+              await tx.query(
+                `INSERT INTO rights_shares (id, track_id, type, party_name, email, pct, invite_token, approved_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+                [splitId, id, type, x.party_name, x.email ?? null, x.pct, self ? null : uuidv7(), self ? new Date() : null],
+              );
+            }
+            // Undangan persetujuan dikirim ke email pihak (sebelumnya token dibuat tapi tidak pernah dikirim — audit go-live).
+            if (!self && x.email) await invite(splitId, type, x);
           }
         }
+        const drop = existing.filter((e) => !used.has(e.id)).map((e) => e.id);
+        if (drop.length) await tx.query(`DELETE FROM rights_shares WHERE id = ANY($1::uuid[])`, [drop]);
         await audit(tx, { actorId: req.user!.sub, action: 'splits.update', entity: 'track', entityId: id, data: b, ip: req.ip });
       });
       return splitsOf(db, id);
+    });
+
+    // Kirim ulang undangan persetujuan ke pihak yang belum menyetujui (email hilang/terlewat). Jeda 10 menit per pihak.
+    s.post('/v1/studio/splits/:splitId/resend', async (req) => {
+      const { splitId } = req.params as { splitId: string };
+      if (!isUuid(splitId)) throw notFound('Split');
+      const sp = await db.one(
+        `SELECT rs.id, rs.track_id, rs.type, rs.email, rs.pct::float AS pct, rs.approved_at, rs.invited_at, t.artist_id, t.title, a.name AS artist_name,
+                (rs.invited_at IS NOT NULL AND rs.invited_at > now() - interval '10 minutes') AS cooling
+           FROM rights_shares rs JOIN tracks t ON t.id = rs.track_id JOIN artists a ON a.id = t.artist_id WHERE rs.id = $1`,
+        [splitId],
+      );
+      if (!sp) throw notFound('Split');
+      assertArtist(req, sp.artist_id);
+      if (sp.approved_at) throw conflict('Pihak ini sudah menyetujui bagiannya');
+      if (!sp.email) throw conflict('Pihak ini tidak punya email undangan — setujui langsung dari Studio');
+      if (sp.cooling) throw conflict('Undangan baru saja dikirim — coba lagi dalam 10 menit');
+      await db.tx(async (tx) => {
+        await tx.query(`UPDATE rights_shares SET invited_at = now() WHERE id = $1`, [splitId]);
+        await publish(tx, 'catalog.split.invited', splitId, {
+          splitId, trackId: sp.track_id, trackTitle: sp.title, artistName: sp.artist_name, email: String(sp.email).toLowerCase(), type: sp.type, pct: sp.pct, invitedBy: req.user!.name ?? req.user!.email ?? 'Artist Studio',
+        });
+        await audit(tx, { actorId: req.user!.sub, action: 'splits.resend', entity: 'rights_share', entityId: splitId, ip: req.ip });
+      });
+      return { ok: true };
     });
 
     s.post('/v1/studio/splits/:splitId/approve', async (req) => {

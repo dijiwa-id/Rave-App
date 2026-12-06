@@ -389,6 +389,15 @@ function TrackSplits({ track, editable, lyricsEditable }: { track: Track; editab
       toast.error(e);
     }
   }
+  async function resend(id: string) {
+    try {
+      await api(`/v1/studio/splits/${id}/resend`, { method: 'POST', body: {} });
+      toast.success(t.resent);
+      qc.invalidateQueries({ queryKey: ['splits', track.id] });
+    } catch (e) {
+      toast.error(e);
+    }
+  }
   const list = (title: string, s: Split[]) => (
     <div>
       <p className="mb-1 text-xs font-bold tracking-wide text-b2b-muted uppercase">{title}</p>
@@ -400,6 +409,14 @@ function TrackSplits({ track, editable, lyricsEditable }: { track: Track; editab
             </span>
             {x.approved_at ? (
               <Badge tone="green">{t.approved}</Badge>
+            ) : x.email ? (
+              // Pihak berundangan email hanya bisa menyetujui sendiri (server menolak persetujuan oleh artis) → tampilkan status & kirim ulang.
+              <span className="flex items-center gap-2 text-xs text-b2b-muted">
+                {t.awaiting(x.email)}
+                <button onClick={() => resend(x.id)} className="font-bold text-b2b-ink underline">
+                  {t.resend}
+                </button>
+              </span>
             ) : (
               <button onClick={() => approve(x.id)} className="text-xs font-bold underline">
                 {t.approve}
