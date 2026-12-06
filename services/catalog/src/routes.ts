@@ -285,6 +285,15 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
   app.get('/v1/catalog/media/:file', async (req, reply) => {
     const { file } = req.params as { file: string };
     if (!/^[\w.-]+$/.test(file)) throw notFound('Media');
+    // Gambar upload non-master dipadatkan jadi `<id>.webp` saat upload selesai; klien yang masih memegang URL lama
+    // (`<id>.png|jpg` dari POST /v1/studio/uploads) diarahkan ke berkas barunya.
+    if (isRasterImage(file) && !file.endsWith('.webp') && !existsSync(join(UPLOAD_DIR, file))) {
+      const alt = `${file.replace(/\.[^.]+$/, '')}.webp`;
+      if (existsSync(join(UPLOAD_DIR, alt))) {
+        const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+        return reply.code(308).header('location', `/v1/catalog/media/${alt}${qs}`).send();
+      }
+    }
     const signed = !isPublicMediaFile(file);
     if (signed) {
       const q = req.query as { exp?: string; sig?: string };

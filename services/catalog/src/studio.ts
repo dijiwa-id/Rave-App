@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { finished, Readable, Transform, type TransformCallback } from 'node:stream';
@@ -31,6 +32,7 @@ import { isUuid, releaseFull, releasesFull } from './queries.js';
 import { publishOfflineRevoked } from './offline.js';
 import { canAdminArtist, canManageArtist } from './routes.js';
 import { imageSize, UPLOAD_DIR, uploadsBytes, wavInfo } from './storage.js';
+import { compactToWebp } from './image-variants.js';
 import { ffmpegPath, initialTranscodeStatus, probeAudio } from './audio.js';
 import { AUDIO_UPLOAD_TYPES, type AudioMeta } from '@rave/domain/audio';
 import { publishArtist } from './artists.js';
@@ -834,6 +836,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
             let meta: Record<string, unknown> = {};
             let audioMeta: AudioMeta | null = null;
             let size = 0;
+            let storedName: string = u.stored_name;
             try {
               const { bytes, head } = await receiveUpload(src, part, uploadMaxMb(u.purpose, u.kind));
               size = bytes;
@@ -867,20 +870,31 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
                 meta = { ...audioMeta };
               }
               await rename(part, join(UPLOAD_DIR, u.stored_name)); // atomik: file final tidak pernah setengah jadi
+              // Gambar non-master (sampul playlist/podcast, foto berita, iklan) disimpan sebagai WebP ≤ 2560 px — hemat disk & egress.
+              // Artwork rilis tetap asli (master distribusi). Gagal/tidak lebih kecil → berkas asli dipakai apa adanya.
+              if (u.kind === 'artwork' && u.purpose !== 'release') {
+                const webpName = `${u.stored_name.replace(/\.[^.]+$/, '')}.webp`;
+                if (webpName !== u.stored_name && (await compactToWebp(join(UPLOAD_DIR, u.stored_name), join(UPLOAD_DIR, webpName)))) {
+                  await rm(join(UPLOAD_DIR, u.stored_name), { force: true });
+                  storedName = webpName;
+                  size = statSync(join(UPLOAD_DIR, webpName)).size;
+                }
+              }
             } catch (e) {
               await rm(part, { force: true }).catch(() => {});
               throw e;
             }
             // Audio episode & iklan diputar dari berkas aslinya (tanpa rendisi) — hemat CPU worker transcoding.
             const transcode = u.kind === 'audio' && audioMeta && u.purpose !== 'podcast' && u.purpose !== 'ad' ? initialTranscodeStatus() : 'none';
-            await db.query(`UPDATE uploads SET completed_at = now(), size = $2, audio_meta = $3, transcode_status = $4 WHERE id = $1`, [
+            await db.query(`UPDATE uploads SET completed_at = now(), size = $2, audio_meta = $3, transcode_status = $4, stored_name = $5 WHERE id = $1`, [
               id,
               size,
               audioMeta ? JSON.stringify(audioMeta) : null,
               transcode,
+              storedName,
             ]);
             if (transcode === 'pending') await wakeJob(db, 'audio-transcode');
-            return { public_url: `/v1/catalog/media/${u.stored_name}`, meta, warnings, transcode_status: transcode };
+            return { public_url: `/v1/catalog/media/${storedName}`, meta, warnings, transcode_status: transcode };
           } catch (e) {
             // Body belum habis dibaca (ditolak lebih awal) → tutup koneksi setelah respons, jangan menguras sisa upload.
             if (src instanceof Readable && !src.readableEnded) reply.header('connection', 'close');
