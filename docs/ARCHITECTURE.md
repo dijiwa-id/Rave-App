@@ -1,6 +1,6 @@
-# Arsitektur RAVE — Implementasi v0.1
+# Arsitektur RAVE — Implementasi (v0.5.x)
 
-Acuan: **BRD/TDD v2.0** (Bab 9–11). Dokumen ini mencatat bagaimana desain di TDD diwujudkan di repositori ini, dan di mana implementasi saat ini sengaja berbeda (dengan alasan + jalur migrasi).
+Acuan: **BRD/TDD v2.0** (Bab 9–11). Dokumen ini mencatat bagaimana desain di TDD diwujudkan di repositori ini, dan di mana implementasi saat ini sengaja berbeda (dengan alasan + jalur migrasi). Terakhir diselaraskan dengan kode: 2026-12-06 (13 komponen: gateway, 11 service domain, web). Daftar endpoint: `docs/API.md`; keputusan teknis: `docs/adr/`.
 
 ## 1. Gambaran
 
@@ -19,14 +19,20 @@ Acuan: **BRD/TDD v2.0** (Bab 9–11). Dokumen ini mencatat bagaimana desain di T
    │ iam    │ │catalog│ │library │ │playback│ │booking │ │finance │ │ticketing  │ │notification│
    │ :4001  │ │ :4002 │ │ :4003  │ │ :4004  │ │ :4005  │ │ :4006  │ │ :4007     │ │ :4008      │
    └───┬────┘ └───┬───┘ └───┬────┘ └───┬────┘ └───┬────┘ └───┬────┘ └────┬──────┘ └────┬───────┘
+   ┌───┴────┐ ┌───┴───┐ ┌───┴────┐
+   │platform│ │ live  │ │  ads   │   (juga di belakang gateway)
+   │ :4009  │ │ :4010 │ │ :4011  │
+   └───┬────┘ └───┬───┘ └───┬────┘
        │ outbox   │         │          │          │          │           │             │
        └──────────┴─────────┴────┬─────┴──────────┴──────────┴───────────┴─────────────┘
                                  ▼
                    Event bus: Kafka/Redpanda (prod) │ Postgres log `bus.events` (lokal)
                                  │
                    PostgreSQL — satu schema per service (iam, catalog, library, playback,
-                                booking, finance, ticketing, notify) + schema `bus`
+                                booking, finance, ticketing, notify, platform, live, ads) + schema `bus`
 ```
+
+Web (`apps/web`) disajikan nginx di image `rave-web` yang juga mem-proxy `/v1/*` ke gateway; produksi memakai 13 image (`rave-<komponen>`, lihat `docs/VERSIONING.md`).
 
 ## 2. Prinsip TDD §10.1 → implementasi
 
@@ -36,21 +42,24 @@ Acuan: **BRD/TDD v2.0** (Bab 9–11). Dokumen ini mencatat bagaimana desain di T
 | Modular monolith → microservices | Atas permintaan proyek, langsung **microservices** dengan bounded context TDD §10.3. Risiko kompleksitas (§17) dimitigasi dengan `@rave/service-kit` (bootstrap seragam) & satu monorepo. |
 | Event-driven, outbox | Setiap service menulis event ke tabel `outbox` di transaksi domain yang sama (`publish(tx, …)`); relay memublikasikan ke bus. Konsumen idempoten (offset transaksional di driver pg; tabel `processed_events` di driver Kafka). Event gagal → `bus.dead_letters`. |
 | Uang & kontrak adalah kode | State machine booking, matriks pembatalan, alokasi split, ledger double-entry ada di `packages/domain` (murni, ter-unit-test). Bukan di n8n. |
-| TypeScript end-to-end | Backend, frontend, domain bersama. Kontrak API: `docs/API.md` (langkah berikut: OpenAPI 3.1 ter-generate). |
+| TypeScript end-to-end | Backend, frontend, domain bersama. Kontrak API: `docs/API.md` (prosa, lengkap per 2026-12-06 termasuk lampiran §13; langkah berikut: OpenAPI 3.1 ter-generate, P-1 di `docs/CLIENT-APPS.md`). |
 | Secure by design | JWT 15 mnt + refresh berotasi (deteksi reuse), RBAC + ABAC kepemilikan org, Idempotency-Key, audit log append-only (trigger), enkripsi kolom KYC, URL stream bertanda tangan HMAC, webhook PG ber-HMAC, rate limit di gateway. |
 
 ## 3. Bounded context (TDD §10.3)
 
 | Service | Tanggung jawab | Data | Event keluar |
 |---|---|---|---|
-| iam | Akun, OTP, sesi, org & peran, KYC, consent, waitlist | `iam` | `iam.user.*`, `iam.org.*`, `iam.kyc.verified`, `iam.waitlist.joined`, `iam.device.revoked` |
-| catalog | Artis, rilis, lagu, split hak, lirik, podcast/fiksi, pencarian (pg_trgm), QC | `catalog` | `catalog.release.*`, `catalog.artist.upserted`, `catalog.offline.revoked` |
-| library | Like, follow, playlist (fractional index), riwayat | `library` | `library.*` |
+| iam | Akun, OTP, sesi, org & peran, KYC, consent, waitlist, langganan Premium & perangkat | `iam` | `iam.user.*`, `iam.org.*`, `iam.premium.*`, `iam.verification.*`, `iam.kyc.verified`, `iam.waitlist.joined`, `iam.device.revoked` |
+| catalog | Artis, rilis, lagu, split hak, lirik, podcast/fiksi, pencarian (pg_trgm), QC, upload & transcoding audio, varian/WebP gambar | `catalog` | `catalog.release.*`, `catalog.split.*`, `catalog.artist.upserted`, `catalog.offline.revoked` |
+| library | Like, follow, playlist (fractional index), riwayat | `library` | `library.artist.*`, `library.track.*` |
 | playback | Entitlement, sesi & URL bertanda tangan, play events, qualified stream, fraud dasar, analitik agregat, lisensi unduhan offline & laporan putar offline (ADR-0004) | `playback` | `playback.stream.qualified` |
-| booking | EPK dinamis, rate card, kalender (exclusion constraint), inquiry/negosiasi, kontrak, rating, dispute | `booking` | `booking.*` |
-| finance | Invoice, webhook PG, ledger double-entry, escrow hold/release, wallet, payout, rekonsiliasi | `finance` (SERIALIZABLE) | `finance.*` |
-| ticketing | Event, inventori atomik, order + reservasi 10 mnt, e-ticket QR berputar, check-in | `ticketing` | `ticketing.*` |
+| booking | EPK dinamis, rate card, kalender (exclusion constraint), inquiry/negosiasi, kontrak (PDF, e-sign OTP; lihat `docs/generated-contract.md`), rating, dispute | `booking` | `booking.status.*`, `booking.offer.*`, `booking.contract.*`, `booking.dispute.*` |
+| finance | Invoice, webhook PG, ledger double-entry, escrow hold/release, wallet, payout, refund, royalti (periode, tahan, tutup), langganan Premium & PRO, rekonsiliasi | `finance` (SERIALIZABLE) | `finance.payment.*`, `finance.escrow.*`, `finance.payout.*`, `finance.refund.*`, `finance.royalty.*`, `finance.premium.*`, `finance.pro.*` |
+| ticketing | Event, inventori atomik, order + reservasi 10 mnt, e-ticket QR berputar, check-in, persetujuan line-up artis | `ticketing` | `ticketing.event.*`, `ticketing.order.*`, `ticketing.ticket.*` |
 | notification | Inbox in-app, preferensi, antrean push/email/WA | `notify` | – |
+| platform | Pengaturan platform (registri, versi, `pg_notify`), branding, berita, integrasi, penyimpanan & backup DB | `platform` | `platform.settings.updated` |
+| live | Siaran live: ingest RTMP/browser, transcoding HLS (ffmpeg), tiket siaran, chat, saweran (Saweria), laporan | `live` | `live.stream.started`, `live.stream.ended` |
+| ads | Inventori & penayangan iklan (audio/gambar), laporan | `ads` | – |
 
 Komunikasi sinkron antar-service dibatasi (`callService`, token role `service`, endpoint `/internal/*` yang diblokir gateway): katalog → playback (entitlement), library → katalog (hidrasi), booking → playback (statistik EPK), ticketing → finance (invoice), playback → iam & catalog (lisensi unduhan offline: member/perangkat, artefak & CEK terbungkus).
 
@@ -83,10 +92,10 @@ Kalender dijaga **exclusion constraint** PostgreSQL (`btree_gist`) sehingga dua 
 | MongoDB (katalog) | PostgreSQL JSONB | Keputusan terbuka D-06 — satu DB relasional untuk MVP | – |
 | ClickHouse | Tabel agregat harian di schema `playback` | Volume demo | Event `playback.*` ke Kafka → ClickHouse materialized views. |
 | OpenSearch | `pg_trgm` | Volume demo | Indexer konsumen event katalog. |
-| HLS/DASH + multi-DRM | Redirect bertanda tangan ke file MP3 demo | Belum ada vendor DRM (§11.9) | Pipeline transcoding (FFmpeg/Shaka Packager) + license proxy di `playback`. |
-| PG, PSrE, KYC, WA | Adapter sandbox/mock | Vendor belum dipilih (Bab 18) | Implementasi adapter per provider di service terkait. |
+| HLS/DASH + multi-DRM | VOD: rendisi audio hasil transcoding catalog (ffmpeg) disajikan lewat URL bertanda tangan per sesi; live: HLS dari service `live`. Tanpa DRM (unduhan offline: perlindungan lisensi, ADR-0004) | Belum ada vendor DRM (§11.9) | License proxy/DRM vendor di `playback`; pipeline packaging (Shaka Packager) bila CDN/DRM dipilih. |
+| PG, PSrE, KYC, WA | PG: adapter Midtrans di `finance/providers.ts` (kredensial produksi belum dipasang); PSrE: tanda tangan OTP native (`ESIGN_PROVIDER=OTP_NATIVE`); KYC, WA: mock | Vendor/kredensial produksi belum final (Bab 18; checklist `docs/GO-LIVE.md`) | Implementasi adapter per provider di service terkait. |
 | Uang BIGINT sen | BIGINT rupiah utuh | IDR tidak memakai pecahan; mengurangi bug konversi ×100 | Lihat `docs/adr/0003-money.md`. |
-| Mobile (Flutter) & Desktop (Tauri) & Check-in app | Belum; check-in tersedia di web Promotor Hub | Fokus Fase 0–1 web; teknologi klien diputuskan ulang 2026-11-11 (React Native → Flutter, tambah Tauri) | Rencana & prasyarat backend: `docs/CLIENT-APPS.md` |
+| Mobile (Flutter) & Desktop (Tauri) & Check-in app | Web utama; klien Tauri (repo `RAVE-Desktop-apps`) & Flutter dalam pengerjaan; check-in tersedia di web Promotor Hub | Teknologi klien diputuskan ulang 2026-11-11 (React Native → Flutter, tambah Tauri) | Rencana & prasyarat backend: `docs/CLIENT-APPS.md` |
 
 ## 6. Menjalankan beberapa replika per service
 
