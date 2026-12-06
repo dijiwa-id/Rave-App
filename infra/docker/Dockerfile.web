@@ -30,6 +30,10 @@ LABEL org.opencontainers.image.title="rave-web" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.created="${BUILD_DATE}"
+# Patch keamanan paket OS yang terbit setelah base image dipin (Trivy, #32); kembali ke user nginx tanpa hak istimewa.
+USER root
+RUN apk upgrade --no-cache
+USER nginx
 # Template diproses envsubst oleh entrypoint nginx (hanya variabel berawalan RAVE_ — aman untuk $uri dkk).
 ENV RAVE_GATEWAY_UPSTREAM=gateway:8080 RAVE_MAX_UPLOAD=2g NGINX_ENVSUBST_FILTER=^RAVE_
 COPY infra/docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
