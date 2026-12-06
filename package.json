@@ -31,6 +31,7 @@
     "db:init": "node --import tsx scripts/db-init.ts",
     "prod:preflight": "bash scripts/prod-preflight.sh",
     "prod:build": "bash scripts/prod.sh build",
+    "prod:pull": "bash scripts/prod.sh pull",
     "prod:up": "bash scripts/prod.sh up",
     "prod:down": "bash scripts/prod.sh down",
     "prod:status": "bash scripts/prod.sh status",

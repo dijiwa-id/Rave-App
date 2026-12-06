@@ -40,7 +40,11 @@ RUN node /tools/build-js.mjs /src --rewrite-exports
 
 # ---- 4. Runtime produksi ----
 FROM ${NODE_IMAGE} AS runtime-base
-RUN apk add --no-cache tini
+# `apk upgrade`: patch keamanan paket OS yang terbit setelah base image dipin. npm/corepack dibuang — runtime hanya
+# menjalankan `node` (dependensi sudah terpasang di lapisan deps-prod); bundel npm membawa tar/pacote/... rentan (Trivy, #32).
+RUN apk upgrade --no-cache && apk add --no-cache tini \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn-*
 WORKDIR /repo
 COPY --from=deps-prod /repo ./
 COPY package.json tsconfig.base.json tsconfig.json ./

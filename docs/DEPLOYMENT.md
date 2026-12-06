@@ -19,7 +19,7 @@ Prasyarat server: Docker Engine 24+ dengan Compose v2, 4 vCPU / 8 GB RAM (minimu
 git clone <repo> && cd <repo> && git checkout vX.Y.Z
 cp .env.production.example .env.production   # isi secret: openssl rand -hex 32
 npm run prod:preflight                       # WAJIB lolos
-npm run prod:build                           # atau: RAVE_REGISTRY=ghcr.io/<org> scripts/prod.sh pull
+npm run prod:build                           # atau tanpa build di VPS: RAVE_REGISTRY=ghcr.io/<org> npm run prod:pull
 npm run prod:up                              # preflight → up -d → tunggu healthy → smoke test
 ```
 

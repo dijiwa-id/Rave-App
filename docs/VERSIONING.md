@@ -36,9 +36,12 @@ git push --follow-tags              # memicu .github/workflows/release.yml
 Workflow **Release** (`.github/workflows/release.yml`):
 
 1. Menolak tag yang tidak sama dengan `package.json` (mencegah tag manual yang salah).
-2. Membangun 13 image dan mendorong ke GHCR:
-   `ghcr.io/<owner>/rave-<komponen>:X.Y.Z`, `:X.Y`, `:sha-<commit>`, dan `:latest` (hanya versi stabil, bukan `-rc`).
-3. Membuat GitHub Release dengan catatan dari `CHANGELOG.md`.
+2. Gerbang `verify`: typecheck, unit test, dan build web harus hijau — jika gagal, tidak ada image yang didorong.
+3. Menolak bila `ghcr.io/<owner>/rave-<komponen>:X.Y.Z` sudah ada (**immutable**: versi yang sama tak pernah ditimpa; salah rilis → naikkan versi).
+4. Membangun 13 image dan mendorong ke GHCR:
+   `ghcr.io/<owner>/rave-<komponen>:X.Y.Z`, `:X.Y`, `:sha-<commit>` (stabil saja untuk `:X.Y`; tanpa `:latest`).
+5. Memindai tiap image dengan Trivy (HIGH/CRITICAL yang sudah ada perbaikannya menggagalkan rilis). CI PR memindai image gateway/booking/web dengan aturan sama.
+6. Membuat GitHub Release dengan catatan dari `CHANGELOG.md`.
 
 ## Versi di runtime
 

@@ -51,3 +51,9 @@ jobs:
               --cache-from type=gha --cache-to type=gha,mode=max -t rave-$svc:ci --load .
           done
           docker buildx build -f infra/docker/Dockerfile.web --cache-from type=gha --cache-to type=gha,mode=max -t rave-web:ci --load .
+      - name: Pindai image (Trivy, HIGH/CRITICAL yang sudah ada perbaikannya)
+        run: |
+          for img in rave-gateway:ci rave-booking:ci rave-web:ci; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 \
+              image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$img"
+          done
