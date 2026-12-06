@@ -1015,3 +1015,143 @@ Indeks: playback `008_offline_report` (BRIN `created_at`/`received_at`, parsial 
 - `GET /internal/tracks/:id/media` → `loudness_gain_db` dihitung dari `loudness` + `transcoding.loudness_target_lufs` / `transcoding.true_peak_dbtp` bila ada pengukuran (selain itu nilai kolom `tracks.loudness_gain_db`).
 - `streaming.lossless_max_resolution` default `16_44`. Rendisi FLAC dibuat pada min(plafon, resolusi efektif hasil QC).
 - `GET /v1/admin/reports/streaming` menambah KPI egress (`bytes`) dan `extra_tables[0]` "Estimasi egress per kualitas".
+
+
+## 13. Lampiran — endpoint tambahan (#41)
+
+Daftar lengkap rute yang sebelumnya belum tercatat di bagian di atas, dihasilkan dari kode. Skema body/respons: lihat zod schema di handler terkait (`services/<svc>/src/routes.ts`). Kolom Akses: izin = permission RBAC; "login / publik (lihat kode)" = tidak ada guard izin khusus terdeteksi (guard bisa berupa kepemilikan/token di dalam handler).
+
+### 13.ads
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `POST /v1/admin/ads/campaigns/:id/{pause\|resume}` | admin | Jeda (APPROVED→PAUSED) / lanjutkan (PAUSED→APPROVED); 409 bila status tidak sesuai. |
+
+### 13.booking
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `GET /v1/admin/reports/booking` | Super Admin | — |
+| `GET /v1/admin/reports/contract` | Super Admin | — |
+| `GET /v1/booking/contracts/:id/preview-url` | login | Pratinjau: signed URL berbatas waktu (PDF disimpan privat) Default: PDF FINAL bila sudah dirender (kontrak ACTIVE), selain itu draf. `?kind=DRAFT` = draf yang ditandatang |
+| `POST /v1/booking/contracts/:id/sign/request-otp` | login | Tanda tangan e-sign (native OTP): urutan Promotor → Manajemen → (Artis) ditegakkan di backend |
+| `POST /v1/booking/contracts/:id/sign/verify-otp` | login | — |
+| `GET /v1/booking/contracts/:id/audit-log` | login | Jejak audit (append-only): pihak dalam kontrak & admin |
+| `GET /v1/booking/contracts/:id/versions` | login | Riwayat versi + diff variabel antar versi (versi lama read-only) |
+| `GET /v1/booking/contract-files/*` | login / publik (lihat kode) | Unduh via signed URL: token = otorisasi (tanpa header Authorization agar bisa dimuat di <iframe>) Wildcard: token (~150 karakter) melebihi maxParamLength default Fastify  |
+| `GET /v1/booking/verify/:contractId` | login / publik (lihat kode) | Verifikasi publik (hasil scan QR): status & hash, tanpa data sensitif |
+| `GET /v1/booking/pro/insights.csv` | login / publik (lihat kode) | Ekspor CSV (paket Pro & Label) — satu baris per booking dalam rentang. |
+
+### 13.catalog
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `GET /v1/admin/artwork` | login / publik (lihat kode) | Kurasi artwork (izin catalog.curate): galeri semua sampul + ganti / minta ganti |
+| `POST /v1/admin/artwork/:id/replace` | login / publik (lihat kode) | — |
+| `POST /v1/admin/artwork/:id/request-change` | login / publik (lihat kode) | — |
+| `GET /v1/admin/catalog/categories` | login / publik (lihat kode) | — |
+| `POST /v1/admin/catalog/categories` | login / publik (lihat kode) | — |
+| `PATCH /v1/admin/catalog/categories/:id` | login / publik (lihat kode) | — |
+| `DELETE /v1/admin/catalog/categories/:id` | login / publik (lihat kode) | — |
+| `PUT /v1/admin/catalog/categories/order` | login / publik (lihat kode) | — |
+| `GET /v1/admin/qc/covers` | login / publik (lihat kode) | Pengajuan ganti sampul rilis yang sudah tayang |
+| `POST /v1/admin/qc/covers/:id/decision` | login / publik (lihat kode) | — |
+| `GET /v1/admin/qc/changes` | login / publik (lihat kode) | Pengajuan perubahan metadata rilis yang sudah lolos QC (Artist Studio) |
+| `POST /v1/admin/qc/changes/:id/decision` | login / publik (lihat kode) | — |
+| `GET /v1/admin/reports/transcoding` | Super Admin | — |
+| `GET /v1/catalog/releases` | login / publik (lihat kode) | — |
+| `GET /v1/catalog/demo-art/:file` | login / publik (lihat kode) | Karya demo lokal untuk data seed (pengganti host gambar eksternal) |
+| `GET /v1/catalog/tracks/:id/share` | login / publik (lihat kode) | — |
+| `POST /v1/catalog/tracks/:id/share` | login / publik (lihat kode) | — |
+| `GET /v1/catalog/share/t/:id` | login / publik (lihat kode) | — |
+| `GET /v1/catalog/share/t/:id/og.jpg` | login / publik (lihat kode) | — |
+| `GET /v1/admin/reports/share` | Super Admin | — |
+| `GET /v1/catalog/tracks/:id/spectrum` | login / publik (lihat kode) | — |
+| `POST /v1/admin/catalog/spectrum/backfill` | Super Admin | Backfill (Super Admin): antrekan lagu LIVE yang belum punya amplop (atau versi lama; `retry_failed` = ulang yang gagal). |
+| `GET /v1/admin/catalog/spectrum/status` | Super Admin | — |
+| `PUT /v1/studio/releases/:id/cover` | login / publik (lihat kode) | — |
+| `DELETE /v1/studio/releases/:id/cover/pending` | login / publik (lihat kode) | — |
+| `POST /v1/studio/releases/:id/withdraw` | login / publik (lihat kode) | — |
+| `PUT /v1/studio/releases/:id/changes` | login / publik (lihat kode) | — |
+| `DELETE /v1/studio/releases/:id/changes` | login / publik (lihat kode) | — |
+| `GET /v1/studio/tracks/:id/lyrics` | login / publik (lihat kode) | Lirik (teks biasa / LRC tersinkron) — dikelola artis langsung, semua status kecuali diturunkan |
+| `PUT /v1/studio/tracks/:id/lyrics` | login / publik (lihat kode) | — |
+| `DELETE /v1/studio/tracks/:id/lyrics` | login / publik (lihat kode) | — |
+| `GET /v1/studio/tracks/:id/preview` | login / publik (lihat kode) | Pratinjau audio lagu (termasuk rilis yang belum tayang) untuk artis pengelola atau reviewer QC (qc.review). Master tidak publik → URL bertanda tangan berumur pendek; tida |
+
+### 13.finance
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `POST /v1/pro/orgs/:orgId/resume` | login / publik (lihat kode) | — |
+| `DELETE /v1/pro/orgs/:orgId/scheduled-change` | login / publik (lihat kode) | Batalkan perubahan paket terjadwal. |
+| `POST /v1/admin/pro/orgs/:orgId/revoke` | izin `billing.manage` | — |
+| `GET /v1/admin/reports/payout` | Super Admin | — |
+| `POST /v1/webhooks/pg/midtrans` | login / publik (lihat kode) | Notifikasi HTTP Midtrans (Payment Notification URL di dasbor Midtrans = <PUBLIC_WEB_URL>/v1/webhooks/pg/midtrans). Diverifikasi signature_key SHA-512 dengan server key; s |
+| `GET /v1/admin/finance/payouts` | login / publik (lihat kode) | — |
+| `POST /v1/admin/finance/payouts/:id/approve` | izin `finance.payout` | — |
+| `POST /v1/admin/finance/payouts/:id/reveal` | izin `finance.payout` | — |
+| `POST /v1/admin/finance/payouts/:id/complete` | izin `finance.payout` | — |
+| `POST /v1/admin/finance/payouts/:id/reject` | izin `finance.payout` | — |
+| `GET /v1/royalty/statements/:period/export.csv` | login / publik (lihat kode) | — |
+| `GET /v1/admin/royalty/periods/:period` | login / publik (lihat kode) | — |
+| `POST /v1/admin/royalty/periods/:period/approve` | login / publik (lihat kode) | — |
+| `POST /v1/admin/royalty/periods/:period/reopen` | login / publik (lihat kode) | — |
+| `POST /v1/admin/royalty/periods/:period/publish` | login / publik (lihat kode) | — |
+| `GET /v1/admin/royalty/periods/:period/lines.csv` | login / publik (lihat kode) | Ekspor: rincian per pihak × lagu, dan laporan penggunaan untuk LMK/penerbit (REQ-ROY-04). |
+| `GET /v1/admin/royalty/periods/:period/lmkn.xlsx` | login / publik (lihat kode) | Laporan penggunaan LMKN (REQ-ROY-04): template resmi terisi (.xlsx) + tabel log untuk unggah massal SILM (.csv). |
+| `GET /v1/admin/royalty/periods/:period/usage.csv` | login / publik (lihat kode) | — |
+
+### 13.gateway
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `GET /v1/version` | login / publik (lihat kode) | Versi build yang sedang berjalan (publik, tanpa rahasia) — dipakai web, smoke test pasca-deploy, dan status page. |
+
+### 13.iam
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `GET /v1/admin/iam/orgs` | login / publik (lihat kode) | Cari organisasi (Back Office: pengguna & organisasi, langganan RAVE Pro). |
+| `POST /v1/auth/oauth/google/native` | login / publik (lihat kode) | — |
+| `GET /v1/auth/oauth/dev/authorize` | login / publik (lihat kode) | Halaman "provider" simulasi (dev saja): pilih email & nama → kembali ke callback seperti provider sungguhan. |
+| `GET /v1/auth/oauth/:provider/callback` | login / publik (lihat kode) | — |
+| `POST /v1/auth/oauth/:provider/callback` | login / publik (lihat kode) | — |
+| `GET /v1/admin/reports/subscription` | Super Admin | — |
+| `GET /v1/me/totp` | login / publik (lihat kode) | Verifikasi 2 langkah (2FA, aplikasi authenticator) |
+| `POST /v1/me/totp/setup` | login / publik (lihat kode) | Langkah 1: buat secret baru (disimpan sebagai "pending" sampai dikonfirmasi dengan kode dari aplikasi). |
+| `POST /v1/me/totp/enable` | login / publik (lihat kode) | Langkah 2: konfirmasi dengan kode dari aplikasi → aktif + kode pemulihan (ditampilkan sekali). Semua sesi lain dicabut (mis. sesi penyusup); perangkat ini menerima sesi b |
+| `POST /v1/me/totp/recovery-codes` | login / publik (lihat kode) | Buat ulang kode pemulihan (yang lama tidak berlaku lagi). |
+| `POST /v1/me/totp/disable` | login / publik (lihat kode) | Nonaktifkan: wajib kode authenticator / kode pemulihan (sesi yang dicuri saja tidak cukup). |
+| `GET /v1/admin/iam/verifications` | izin `users.verify` | — |
+| `POST /v1/admin/iam/verifications/:id/decision` | izin `users.verify` | — |
+| `POST /v1/admin/iam/users/:id/verification/revoke` | izin `users.verify` | — |
+
+### 13.live
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `GET /v1/admin/reports/live` | Super Admin | — |
+| `GET /v1/live/hls/:id/:file` | login / publik (lihat kode) | HLS: playlist ditulis ulang agar setiap URL segmen membawa token yang sama. |
+
+### 13.notification
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `GET /v1/notifications/preferences` | login / publik (lihat kode) | — |
+| `PUT /v1/notifications/preferences` | login / publik (lihat kode) | — |
+
+### 13.platform
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `GET /v1/admin/platform/integrations` | login / publik (lihat kode) | — |
+| `PUT /v1/admin/platform/integrations/:kind` | login / publik (lihat kode) | — |
+| `DELETE /v1/admin/platform/integrations/:kind` | login / publik (lihat kode) | — |
+| `POST /v1/admin/platform/integrations/:kind/test` | login / publik (lihat kode) | — |
+
+### 13.ticketing
+
+| Endpoint | Akses | Catatan |
+|---|---|---|
+| `GET /v1/admin/reports/ticketing` | Super Admin | — |

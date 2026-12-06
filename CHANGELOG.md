@@ -5,6 +5,10 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ## [Unreleased]
 
+### Dokumentasi
+
+- **docs/API.md lengkap (issue #41):** 85 rute yang sebelumnya hanya ada di kode kini tercatat di lampiran §13 (booking, catalog, finance, iam, live, notification, platform, ads, gateway, ticketing).
+
 ### Fitur
 
 - **ticketing: persetujuan artis sebelum dicantumkan di event (issue #12, audit go-live B3b):** `artist_ids` event kini menjadi daftar permintaan — artis yang dikelola pembuat langsung masuk, artis lain `PENDING` sampai artis/manajemen menyetujui di Studio → *Permintaan Line-up* (`/studio/lineup-requests`). Line-up publik, filter artis, dan notifikasi follower "Manggung dekatmu!" hanya untuk artis yang sudah menyetujui (event terbit memberi tahu follower artis tersetujui saja; persetujuan susulan memicu notifikasi baru, `ticketing.event.artist_approved`). Promotor melihat status menunggu/ditolak di form edit event. Migrasi ticketing `007_artist_consent` (event lama dianggap sudah disetujui). Tes: `lineup-consent.pg`.
