@@ -117,3 +117,20 @@ export async function shareOgImage(key: string, cover: string | null): Promise<s
   }
   return job;
 }
+
+/** Sisi terpanjang maksimum gambar yang disimpan (selain artwork rilis): cukup untuk layar 2K, jauh lebih hemat. */
+export const STORED_MAX_WIDTH = 2560;
+
+/**
+ * Padatkan gambar upload ke WebP (≤ STORED_MAX_WIDTH) di samping aslinya. Mengembalikan true bila `out` dibuat DAN lebih
+ * kecil dari `src`; selain itu `out` dihapus dan pemanggil tetap memakai berkas asli (ffmpeg tak ada/gagal/tidak lebih hemat).
+ */
+export async function compactToWebp(src: string, out: string): Promise<boolean> {
+  const ok = await slot(() => encode(src, out, STORED_MAX_WIDTH));
+  if (!ok) return false;
+  if (statSync(out).size >= statSync(src).size) {
+    rmSync(out, { force: true });
+    return false;
+  }
+  return true;
+}
