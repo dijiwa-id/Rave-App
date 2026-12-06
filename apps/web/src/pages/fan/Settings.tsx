@@ -385,7 +385,7 @@ export default function Settings() {
   const quietNow = prefOf(QUIET_CATS[0]);
   async function setQuiet(start: number | null, end: number | null) {
     const next = QUIET_CATS.map((c) => ({ ...prefOf(c), quiet_start: start, quiet_end: end }));
-    qc.setQueryData<{ data: NotifPref[] }>(['notif-prefs'], (old) => ({ data: [...(old?.data ?? []).filter((p) => !QUIET_CATS.includes(p.category as NotifCategory)), ...next] }));
+    qc.setQueryData<{ data: NotifPref[] }>(['notif-prefs'], (old) => ({ data: [...(old?.data ?? []).filter((p) => !(QUIET_CATS as string[]).includes(p.category)), ...next] }));
     try {
       await Promise.all(next.map((p) => api('/v1/notifications/preferences', { method: 'PUT', body: { category: p.category, push: p.push, email: p.email, whatsapp: p.whatsapp, quiet_start: start, quiet_end: end } })));
     } catch (e) {
