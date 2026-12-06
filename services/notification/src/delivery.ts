@@ -1,3 +1,4 @@
+import { signUnsubscribe } from './unsubscribe.js';
 import { brandedEmail, publicWebUrl, callService, DeliveryError, sendEmail, sendWhatsApp, wakeJob, type Job } from '@rave/service-kit';
 
 /**
@@ -13,8 +14,8 @@ const STALE_SENDING_MIN = 5;
 
 const webUrl = publicWebUrl;
 
-type Row = { id: string; channel: string; attempts: number; user_id: string; title: string; body: string; link: string | null };
-type Contact = { email: string | null; phone: string | null; suspended: boolean } | null;
+type Row = { id: string; channel: string; category: string; attempts: number; user_id: string; title: string; body: string; link: string | null };
+type Contact = { email: string | null; phone: string | null; suspended: boolean; locale?: string | null } | null;
 
 export const deliveryJob: Job = {
   name: 'deliveries',
@@ -31,9 +32,22 @@ export const deliveryJob: Job = {
         WHERE id IN (SELECT id FROM deliveries WHERE status='PENDING' AND channel='push' LIMIT 10000)`,
     );
 
+    // Jam tenang (WIB, per kategori): email/WhatsApp yang jatuh di jendela tenang pengguna ditunda sampai jendela berakhir.
+    // Kategori `system` (keamanan akun) dikecualikan. Jendela melewati tengah malam (mis. 22→7) didukung.
+    await db.query(
+      `WITH h AS (SELECT extract(hour FROM now() AT TIME ZONE 'Asia/Jakarta')::int AS h)
+       UPDATE deliveries d SET next_attempt_at =
+         (date_trunc('hour', now() AT TIME ZONE 'Asia/Jakarta') + (((p.quiet_end - h.h + 24) % 24) * interval '1 hour')) AT TIME ZONE 'Asia/Jakarta'
+       FROM notifications n, preferences p, h
+       WHERE d.id IN (SELECT id FROM deliveries WHERE status='PENDING' AND channel IN ('email','whatsapp') AND (next_attempt_at IS NULL OR next_attempt_at <= now()) LIMIT 10000)
+         AND n.id = d.notification_id AND p.user_id = n.user_id AND p.category = n.category AND n.category <> 'system'
+         AND p.quiet_start IS NOT NULL AND p.quiet_end IS NOT NULL AND p.quiet_start <> p.quiet_end
+         AND (CASE WHEN p.quiet_start < p.quiet_end THEN h.h >= p.quiet_start AND h.h < p.quiet_end ELSE h.h >= p.quiet_start OR h.h < p.quiet_end END)`,
+    );
+
     const rows = await db.tx(async (c) => {
       const r = await c.query(
-        `SELECT d.id, d.channel, d.attempts, n.user_id, n.title, n.body, n.link FROM deliveries d JOIN notifications n ON n.id = d.notification_id
+        `SELECT d.id, d.channel, d.attempts, n.category, n.user_id, n.title, n.body, n.link FROM deliveries d JOIN notifications n ON n.id = d.notification_id
          WHERE d.status='PENDING' AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= now())
          ORDER BY d.created_at LIMIT ${BATCH} FOR UPDATE OF d SKIP LOCKED`,
       );
@@ -84,7 +98,16 @@ export const deliveryJob: Job = {
             await finish(d.id, 'SKIPPED', { error: 'pengguna tidak punya email' });
             continue;
           }
-          const m = brandedEmail({ heading: d.title, lines: [d.body], cta: link ? { label: 'Buka di RAVE', url: link } : undefined, footer: 'Atur email notifikasi di Pengaturan akun RAVE.' });
+          const en = contact.locale?.toLowerCase().startsWith('en');
+          const unsub = `${webUrl()}/v1/notifications/unsubscribe?t=${signUnsubscribe(d.user_id, d.category)}`;
+          const m = brandedEmail({
+            heading: d.title,
+            lines: [d.body],
+            cta: link ? { label: en ? 'Open in RAVE' : 'Buka di RAVE', url: link } : undefined,
+            footer: en
+              ? `Manage email notifications in your RAVE account settings. Stop emails of this category: ${unsub}`
+              : `Atur email notifikasi di Pengaturan akun RAVE. Berhenti menerima email kategori ini: ${unsub}`,
+          });
           const r = await sendEmail({ to: contact.email, subject: d.title, ...m, tag: 'notification' });
           await finish(d.id, 'SENT', { provider: r.provider, ref: r.id });
         } else if (d.channel === 'whatsapp') {
