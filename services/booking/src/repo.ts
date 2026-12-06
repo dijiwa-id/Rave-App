@@ -1,4 +1,4 @@
-import { assertTransition, calendarStatusFor, type BookingActor, type BookingStatus } from '@rave/domain';
+import { assertTransition, calendarStatusFor, computeCancellation, type BookingActor, type BookingStatus } from '@rave/domain';
 import { notFound, publish, settings, uuidv7, type Client } from '@rave/service-kit';
 import type { BookingRow } from './common.js';
 
@@ -129,4 +129,20 @@ export async function managementOrgId(c: Client, b: BookingRow): Promise<string 
     [b.artist_id],
   );
   return r.rows[0]?.party_id ?? null;
+}
+
+/**
+ * Batalkan atas nama promotor karena pembayaran tidak masuk (sistem). Dana yang SUDAH masuk (bila ada) hangus ke artis
+ * sesuai kontrak (§7.2), dipotong komisi & PPh; tanpa dana masuk (DP tak dibayar) tidak ada yang hangus. Selalu mem-publish
+ * `booking.cancelled` agar finance menutup escrow (AWAITING_DP → REFUNDED) dan menandai invoice yang tersisa kedaluwarsa.
+ * Dipakai oleh: AT_RISK sampai hari-H, konsumen `finance.payment.failed` (DP kedaluwarsa), dan job pengaman DP.
+ */
+export async function cancelUnpaid(c: Client, b: BookingRow, note: string, reason: string): Promise<void> {
+  const out = computeCancellation({ party: 'promotor', daysBeforeEvent: 0, dpPaid: b.dp_paid, settlementPaid: b.settlement_paid, fee: b.agreed_fee ?? 0 });
+  await transition(c, b, 'CANCELLED_BY_PROMOTOR', 'system', { note, set: { cancellation: JSON.stringify({ ...out, days_before_event: 0, reason }) } });
+  const rt = await releaseTerms(c, b);
+  await publish(c, 'booking.cancelled', b.id, {
+    bookingId: b.id, party: 'promotor', daysBeforeEvent: 0, toArtist: out.toArtist, refundToPromotor: out.refundToPromotor, artistPenalty: 0, holdForReschedule: false,
+    artistId: b.artist_id, artistOrgId: b.artist_org_id, promotorOrgId: b.promotor_org_id, taxPct: rt.taxPct, commissionPct: rt.commissionPct, splits: rt.splits,
+  });
 }

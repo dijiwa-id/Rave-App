@@ -1,4 +1,4 @@
-import type { Consumers, ServiceContext } from '@rave/service-kit';
+import { settings, type Consumers, type ServiceContext } from '@rave/service-kit';
 import { collectArtistPenalty, createInvoice, refundEscrow, refundTicketOrder, releaseEscrow } from './escrow.js';
 import { disputeWindowMs } from './jobs.js';
 
@@ -24,7 +24,7 @@ export function consumers({ log }: ServiceContext): Consumers {
         payerUserId: payer,
         payerOrgId: p.promotorOrgId,
         description: `DP ${name} (+ biaya layanan platform)`,
-        dueAt: new Date(Date.now() + 72 * 3600_000),
+        dueAt: new Date(Date.now() + settings.num('booking.dp_due_hours') * 3600_000), // sama dengan tenggat job booking-timers (DP tak dibayar → batal)
       });
       let due = p.eventDate ? endOfDayWib(p.eventDate) : new Date(Date.now() + 14 * 86400_000);
       due = new Date(due.getTime() - (p.settlementDaysBefore ?? 7) * 86400_000);

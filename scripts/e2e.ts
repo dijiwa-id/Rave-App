@@ -702,6 +702,67 @@ check('wallet artis menerima dana off-air', wallet.data?.balances?.offair > 0, w
 const third = await call(P, 'POST', '/v1/booking/inquiries', { ...inqBody, event_name: 'Setelah booked' }, true);
 check('tanggal sudah booked → inquiry baru ditolak (409, anti double booking)', third.status === 409, [third.status, third.data]);
 
+console.log('\n▶ DP tidak dibayar → batal & escrow ditutup (finance → booking → finance, outbox nyata)');
+{
+  const pgUrl = process.env.DATABASE_URL;
+  if (!pgUrl) {
+    console.log('  ! DATABASE_URL tidak diset — skenario DP kedaluwarsa dilewati (butuh akses DB untuk memajukan jatuh tempo invoice)');
+  } else {
+    const { default: pg } = await import('pg');
+    const db = new pg.Client({ connectionString: pgUrl });
+    await db.connect();
+    try {
+      const d2 = new Date(Date.now() + (330 + Math.floor(Math.random() * 30)) * 86400_000).toISOString().slice(0, 10);
+      const i2 = await call(P, 'POST', '/v1/booking/inquiries', { ...inqBody, event_name: 'E2E DP macet', event_date: d2 }, true);
+      const B2 = i2.data?.id;
+      await call(M, 'POST', `/v1/booking/bookings/${B2}/offers`, { fee: 20_000_000, dp_pct: 50, settlement_days_before: 7 }, true);
+      const acc2 = await call(P, 'POST', `/v1/booking/bookings/${B2}/accept`);
+      const K2 = acc2.data?.contract?.id;
+      // PDF draf harus selesai dirender (ada draft_sha256) sebelum bisa ditandatangani.
+      await until(() => call(P, 'GET', `/v1/booking/contracts/${K2}/preview-url`), (r) => r.status === 200, 60_000, 1000);
+      const o1 = await call(P, 'POST', `/v1/booking/contracts/${K2}/sign/request-otp`, {});
+      const v1 = await call(P, 'POST', `/v1/booking/contracts/${K2}/sign/verify-otp`, { code: o1.data?.dev_code });
+      const o2 = await call(M, 'POST', `/v1/booking/contracts/${K2}/sign/request-otp`, {});
+      const v2 = await call(M, 'POST', `/v1/booking/contracts/${K2}/sign/verify-otp`, { code: o2.data?.dev_code });
+      if (v2.status !== 200) console.log('  ! tanda tangan booking kedua:', JSON.stringify({ o1: [o1.status, o1.data], v1: [v1.status, v1.data], o2: [o2.status, o2.data], v2: [v2.status, v2.data] }).slice(0, 500));
+      const inv2 = await until(() => call(P, 'GET', `/v1/finance/invoices?reference_id=${B2}`), (r) => r.data?.data?.length >= 2);
+      const dp2 = inv2.data?.data?.find((i: any) => i.purpose === 'BOOKING_DP');
+      check('booking kedua SIGNED + invoice DP & pelunasan terbit', !!dp2 && inv2.data.data.length >= 2, [i2.status, acc2.data?.status, inv2.data]);
+      const hold0 = (await db.query(`SELECT status FROM finance.escrow_holds WHERE reference_id=$1`, [B2])).rows[0];
+      check('escrow dibuka AWAITING_DP sebelum DP', hold0?.status === 'AWAITING_DP', hold0);
+
+      // Majukan jatuh tempo DP (tenggat nyata 72 jam) → job invoice-expiry (finance) berjalan tiap 30 dtk.
+      await db.query(`UPDATE finance.invoices SET due_at = now() - interval '1 minute' WHERE reference_id=$1 AND purpose='BOOKING_DP' AND status='PENDING'`, [B2]);
+      const cancelled = await until(() => call(P, 'GET', `/v1/booking/bookings/${B2}`), (r) => r.data?.status === 'CANCELLED_BY_PROMOTOR', 90_000, 1500);
+      check('finance: DP kedaluwarsa → booking CANCELLED_BY_PROMOTOR (finance.payment.failed → booking)', cancelled.data?.status === 'CANCELLED_BY_PROMOTOR', cancelled.data?.status);
+      const bk = (await db.query(`SELECT cancellation FROM booking.bookings WHERE id=$1`, [B2])).rows[0];
+      check('booking mencatat alasan & tanpa dana hangus', bk?.cancellation?.reason === 'DP tidak dibayar' && Number(bk?.cancellation?.toArtist) === 0, bk);
+      const cal2 = await call(M, 'GET', `/v1/booking/artists/${senja}/calendar?from=${d2}&to=${d2}`);
+      check('kalender artis dibebaskan', !(cal2.data?.data ?? []).some((c: any) => c.booking_id === B2), cal2.data?.data);
+      // Balik ke finance: booking.cancelled → refundEscrow menutup hold (sebelumnya tertinggal AWAITING_DP selamanya).
+      let hold1: any;
+      for (let i = 0; i < 40; i++) {
+        hold1 = (await db.query(`SELECT status FROM finance.escrow_holds WHERE reference_id=$1`, [B2])).rows[0];
+        if (hold1?.status === 'REFUNDED') break;
+        await wait(1000);
+      }
+      check('booking → finance: escrow ditutup REFUNDED (bukan AWAITING_DP selamanya)', hold1?.status === 'REFUNDED', hold1);
+      const invs = (await db.query(`SELECT purpose, status FROM finance.invoices WHERE reference_id=$1 ORDER BY purpose`, [B2])).rows;
+      check('semua invoice booking tak berlaku (EXPIRED)', invs.length >= 2 && invs.every((i: any) => i.status === 'EXPIRED'), invs);
+
+      // Pembayaran terlambat atas invoice yang sudah EXPIRED: booking tidak hidup lagi & uang tidak tersangkut.
+      const late = await call(P, 'POST', `/v1/finance/invoices/${dp2.id}/simulate-pay`, { method: 'VA' }, true);
+      await wait(4000);
+      const after = await call(P, 'GET', `/v1/booking/bookings/${B2}`);
+      const refunds = (await db.query(`SELECT status, amount FROM finance.refunds WHERE invoice_id=$1`, [dp2.id])).rows;
+      check('booking tetap batal setelah pembayaran terlambat', after.data?.status === 'CANCELLED_BY_PROMOTOR', after.data?.status);
+      check('pembayaran terlambat ditolak ATAU dikembalikan penuh (uang tidak tersangkut)', late.status >= 400 || refunds.length === 1, [late.status, late.data, refunds]);
+    } finally {
+      await db.end();
+    }
+  }
+}
+
 console.log('\n▶ Notifikasi, admin & rekonsiliasi');
 const notif = await call(M, 'GET', '/v1/notifications');
 check('manajer menerima notifikasi booking', notif.data?.data?.some((n: any) => n.category === 'booking'), notif.data?.data?.length);
