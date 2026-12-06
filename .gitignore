@@ -1,4 +1,5 @@
-node_modules/
+# tanpa "/" agar symlink node_modules (mis. dari git worktree) ikut diabaikan
+node_modules
 dist/
 .env
 .env.local
