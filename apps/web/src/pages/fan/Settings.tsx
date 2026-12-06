@@ -36,7 +36,9 @@ interface NotifPref {
   quiet_end: number | null;
 }
 const NOTIF_CATEGORIES: NotifCategory[] = ['event', 'release', 'payment', 'booking', 'system', 'social'];
-const NOTIF_CHANNELS: NotifChannel[] = ['push', 'email', 'whatsapp'];
+/** Push disembunyikan sampai ada penyedia push & registrasi perangkat (worker menandai SKIPPED) — toggle yang tak berefek menyesatkan. Ubah ke true saat push hidup. */
+const PUSH_AVAILABLE = false;
+const NOTIF_CHANNELS: NotifChannel[] = PUSH_AVAILABLE ? ['push', 'email', 'whatsapp'] : ['email', 'whatsapp'];
 /** Default server bila belum ada baris preferensi (notification/notify.ts): push aktif, email hanya booking/pembayaran, WhatsApp mati. */
 const defaultPref = (category: NotifCategory): NotifPref => ({ category, push: true, email: category === 'booking' || category === 'payment', whatsapp: false, quiet_start: null, quiet_end: null });
 const CITIES = ['Jakarta', 'Bandung', 'Yogyakarta', 'Surabaya', 'Malang', 'Bali', 'Medan', 'Semarang', 'Makassar', 'Solo', 'Palembang', 'Lainnya'];
@@ -664,7 +666,7 @@ export default function Settings() {
 
             <Section id="notifications" title={s.sections.notifications}>
               <Row label={s.notifications} desc={s.notifIntro} keywords="push email whatsapp notifikasi notification" stack>
-                <div className="settings-notif" role="table" aria-label={s.notifications}>
+                <div className="settings-notif" role="table" aria-label={s.notifications} style={{ ['--notif-cols' as string]: NOTIF_CHANNELS.length }}>
                   <div role="row" className="settings-notif__head">
                     <span role="columnheader">{s.category}</span>
                     {NOTIF_CHANNELS.map((ch) => (

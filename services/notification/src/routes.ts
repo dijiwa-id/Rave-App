@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { nextCursor, notFound, pageParams, requireAuth, z, type ServiceContext } from '@rave/service-kit';
+import { verifyUnsubscribe } from './unsubscribe.js';
+import { badRequest, nextCursor, notFound, pageParams, requireAuth, z, type ServiceContext } from '@rave/service-kit';
 
 const prefSchema = z.object({
   category: z.enum(['booking', 'payment', 'event', 'release', 'system', 'social']),
@@ -10,7 +11,60 @@ const prefSchema = z.object({
   quiet_end: z.number().int().min(0).max(23).nullable().optional(),
 });
 
-export async function routes(app: FastifyInstance, { db }: ServiceContext) {
+const page = (title: string, body: string) =>
+  `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>` +
+  `<body style="font-family:Arial,Helvetica,sans-serif;max-width:440px;margin:15vh auto;padding:0 20px;color:#181818"><h1 style="font-size:20px">${title}</h1>${body}</body></html>`;
+const CATEGORY_LABEL: Record<string, string> = { booking: 'booking', payment: 'pembayaran', event: 'event', release: 'rilis baru', system: 'sistem', social: 'sosial' };
+
+export async function routes(root: FastifyInstance, ctx: ServiceContext) {
+  // Dua konteks terenkapsulasi: hook requireAuth hanya berlaku di `authed`, bukan di tautan berhenti langganan.
+  await root.register(async (app) => publicRoutes(app, ctx));
+  await root.register(async (app) => authedRoutes(app, ctx));
+}
+
+async function publicRoutes(app: FastifyInstance, { db }: ServiceContext) {
+  // Publik (tanpa login): tautan di footer email. GET hanya menampilkan konfirmasi — pemindai tautan email tidak boleh
+  // berhenti-langganan-kan pengguna; POST (tombol, atau one-click RFC 8058) yang mematikan email kategori itu.
+  // Tombol di halaman konfirmasi mengirim form urlencoded; isinya tidak dipakai (token ada di query).
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, _body, done) => done(null, {}));
+
+  app.get('/v1/notifications/unsubscribe', async (req, reply) => {
+    const { t } = req.query as { t?: string };
+    const v = verifyUnsubscribe(t);
+    reply.type('text/html; charset=utf-8');
+    if (!v) return reply.code(400).send(page('Tautan tidak valid', '<p>Tautan berhenti langganan ini tidak valid. Atur notifikasi di Pengaturan akun RAVE.</p>'));
+    return page(
+      'Berhenti menerima email?',
+      `<p>Email notifikasi kategori <b>${CATEGORY_LABEL[v.category]}</b> tidak akan dikirim lagi. Notifikasi di dalam aplikasi tetap masuk.</p>` +
+        `<form method="post" action="/v1/notifications/unsubscribe?t=${encodeURIComponent(t!)}"><button style="background:#5b2a6e;color:#fff;border:0;padding:12px 18px;font-weight:700;cursor:pointer">Ya, berhenti</button></form>`,
+    );
+  });
+
+  app.post('/v1/notifications/unsubscribe', async (req, reply) => {
+    const { t } = req.query as { t?: string };
+    const v = verifyUnsubscribe(t);
+    if (!v) throw badRequest('Tautan berhenti langganan tidak valid');
+    await db.query(
+      `INSERT INTO preferences (user_id, category, email) VALUES ($1,$2,false)
+       ON CONFLICT (user_id, category) DO UPDATE SET email=false`,
+      [v.userId, v.category],
+    );
+    // Hentikan juga email kategori ini yang sudah mengantre.
+    await db.query(
+      `UPDATE deliveries SET status='SKIPPED', last_error='pengguna berhenti langganan email kategori ini'
+        WHERE status='PENDING' AND channel='email' AND notification_id IN (SELECT id FROM notifications WHERE user_id=$1 AND category=$2)`,
+      [v.userId, v.category],
+    );
+    if ((req.headers.accept ?? '').includes('text/html')) {
+      reply.type('text/html; charset=utf-8');
+      return page('Berhenti berlangganan berhasil', `<p>Email kategori <b>${CATEGORY_LABEL[v.category]}</b> dimatikan. Anda bisa menyalakannya lagi di Pengaturan akun RAVE.</p>`);
+    }
+    return { ok: true, category: v.category };
+  });
+
+}
+
+async function authedRoutes(app: FastifyInstance, { db }: ServiceContext) {
   app.addHook('preHandler', requireAuth);
 
   app.get('/v1/notifications', async (req) => {

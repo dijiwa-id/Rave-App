@@ -1890,7 +1890,7 @@ h2 {
 .settings-notif__head,
 .settings-notif__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, 5.5rem);
+  grid-template-columns: minmax(0, 1fr) repeat(var(--notif-cols, 3), 5.5rem);
   align-items: center;
   gap: 0.5rem;
 }
@@ -1910,7 +1910,7 @@ h2 {
 .settings-notif__label { display: none; }
 @container (max-width: 560px) {
   .settings-notif__head { display: none; }
-  .settings-notif__row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .settings-notif__row { grid-template-columns: repeat(var(--notif-cols, 3), minmax(0, 1fr)); }
   .settings-notif__row > :first-child { grid-column: 1 / -1; }
   .settings-notif__cell { justify-content: flex-start; align-items: center; gap: 0.5rem; }
   .settings-notif__label { display: inline; font-size: 12px; font-weight: 700; color: var(--color-rave-muted); }
