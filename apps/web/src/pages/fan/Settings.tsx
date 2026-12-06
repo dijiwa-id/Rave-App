@@ -380,6 +380,21 @@ export default function Settings() {
 
   const notif = useQuery({ queryKey: ['notif-prefs'], queryFn: () => api<{ data: NotifPref[] }>('/v1/notifications/preferences') });
   const prefOf = (c: NotifCategory) => notif.data?.data.find((p) => p.category === c) ?? defaultPref(c);
+  // Jam tenang berlaku untuk semua kategori kecuali `system` (keamanan akun tetap langsung — dikecualikan juga di worker).
+  const QUIET_CATS = NOTIF_CATEGORIES.filter((c) => c !== 'system');
+  const quietNow = prefOf(QUIET_CATS[0]);
+  async function setQuiet(start: number | null, end: number | null) {
+    const next = QUIET_CATS.map((c) => ({ ...prefOf(c), quiet_start: start, quiet_end: end }));
+    qc.setQueryData<{ data: NotifPref[] }>(['notif-prefs'], (old) => ({ data: [...(old?.data ?? []).filter((p) => !QUIET_CATS.includes(p.category as NotifCategory)), ...next] }));
+    try {
+      await Promise.all(next.map((p) => api('/v1/notifications/preferences', { method: 'PUT', body: { category: p.category, push: p.push, email: p.email, whatsapp: p.whatsapp, quiet_start: start, quiet_end: end } })));
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      qc.invalidateQueries({ queryKey: ['notif-prefs'] });
+    }
+  }
+  const hourOpt = (h: number) => `${String(h).padStart(2, '0')}:00`;
   async function setPref(c: NotifCategory, ch: NotifChannel, value: boolean) {
     const next = { ...prefOf(c), [ch]: value };
     qc.setQueryData<{ data: NotifPref[] }>(['notif-prefs'], (old) => ({ data: [...(old?.data ?? []).filter((p) => p.category !== c), next] }));
@@ -692,6 +707,35 @@ export default function Settings() {
                       </div>
                     );
                   })}
+                </div>
+                <div className="mt-4 border-t border-white/10 pt-4">
+                  <p className="font-bold text-white">{s.quietTitle}</p>
+                  <p className="text-sm text-rave-muted">{s.quietDesc}</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm text-rave-muted">
+                      {s.quietFrom}
+                      <SelectBox value={quietNow.quiet_start == null ? '' : String(quietNow.quiet_start)} onChange={(v) => (v === '' ? setQuiet(null, null) : setQuiet(Number(v), quietNow.quiet_end ?? (Number(v) + 8) % 24))}>
+                        <option value="">{s.quietOff}</option>
+                        {Array.from({ length: 24 }, (_, h) => (
+                          <option key={h} value={h}>
+                            {hourOpt(h)}
+                          </option>
+                        ))}
+                      </SelectBox>
+                    </label>
+                    {quietNow.quiet_start != null && (
+                      <label className="flex items-center gap-2 text-sm text-rave-muted">
+                        {s.quietTo}
+                        <SelectBox value={String(quietNow.quiet_end ?? 0)} onChange={(v) => setQuiet(quietNow.quiet_start, Number(v))}>
+                          {Array.from({ length: 24 }, (_, h) => (
+                            <option key={h} value={h}>
+                              {hourOpt(h)}
+                            </option>
+                          ))}
+                        </SelectBox>
+                      </label>
+                    )}
+                  </div>
                 </div>
                 {notif.isError && <p className="mt-2 text-sm text-red-400">{s.notifPrefsFailed}</p>}
               </Row>
