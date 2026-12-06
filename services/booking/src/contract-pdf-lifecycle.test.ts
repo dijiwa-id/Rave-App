@@ -339,5 +339,5 @@ describe('entrypoint booking: shutdown', () => {
       vi.doUnmock('@rave/service-kit');
     }
     // Impor dingin seluruh entrypoint service bisa >5 dtk saat suite jalan paralel (mis. di /mnt WSL).
-  }, 30_000);
+  }, 90_000);
 });

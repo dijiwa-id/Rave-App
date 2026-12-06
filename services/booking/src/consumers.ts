@@ -1,7 +1,7 @@
 import { bookingInvoice } from '@rave/domain';
 import { suspensionConsumers, type Consumers, type ServiceContext } from '@rave/service-kit';
 import { bookingCommission } from './common.js';
-import { loadBooking, transition } from './repo.js';
+import { cancelUnpaid, loadBooking, transition } from './repo.js';
 
 export function consumers({ log }: ServiceContext): Consumers {
   return {
@@ -51,7 +51,7 @@ export function consumers({ log }: ServiceContext): Consumers {
       if (p.purpose !== 'BOOKING_DP') return;
       const b = await loadBooking(tx, p.referenceId, true).catch(() => null);
       if (!b || b.status !== 'SIGNED' || Number(b.dp_paid) > 0) return;
-      await transition(tx, b, 'CANCELLED_BY_PROMOTOR', 'system', { note: 'DP tidak dibayar sampai jatuh tempo — booking batal, tanggal dibebaskan' });
+      await cancelUnpaid(tx, b, 'DP tidak dibayar sampai jatuh tempo — booking batal, tanggal dibebaskan', 'DP tidak dibayar');
     },
     'finance.escrow.released': async (e, tx) => {
       const b = await loadBooking(tx, e.payload.referenceId, true).catch(() => null);

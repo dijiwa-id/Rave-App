@@ -1,8 +1,10 @@
-import { publish, settings, type Job } from '@rave/service-kit';
-import { computeCancellation } from '@rave/domain';
+import { settings, type Job } from '@rave/service-kit';
 import { AUTO_COMPLETE_MS, FAST_CLOCK, todayWib, type BookingRow } from './common.js';
 import { completeBooking, } from './routes-bookings.js';
-import { loadBooking, releaseTerms, transition } from './repo.js';
+import { cancelUnpaid, loadBooking, transition } from './repo.js';
+
+/** Toleransi di atas tenggat DP agar pembayaran yang sedang diproses (webhook/ledger) tidak keburu dibatalkan. */
+export const DP_GRACE_SECONDS = 3600;
 
 /**
  * Timer saga booking (§7.1, §10.6). Di produksi dijalankan Temporal workflow per booking;
@@ -44,17 +46,21 @@ export const bookingTimers: Job = {
         await transition(c, b, 'EXPIRED', 'system', { note: 'Kontrak tidak ditandatangani semua pihak sampai batas waktu' });
       },
     );
-    // AT_RISK sampai hari-H tanpa pelunasan → dibatalkan atas nama promotor; dana yang sudah masuk (DP) hangus ke artis
-    // sesuai kontrak (§7.2), dipotong komisi & PPh sesuai kontrak.
+    // Jalur utama DP tak dibayar: invoice-expiry di finance → finance.payment.failed → konsumen booking (consumers.ts), memakai cancelUnpaid.
+    // Job ini PENGAMAN bila jalur itu tidak berjalan (invoice DP tak ada / event macet): batal setelah booking.dp_due_hours + toleransi.
+    await step(
+      `SELECT b.id FROM bookings b WHERE b.status='SIGNED' AND b.dp_paid = 0
+          AND (SELECT max(e.created_at) FROM booking_events e WHERE e.booking_id=b.id AND e.to_status='SIGNED') < now() - make_interval(secs => $1)`,
+      [settings.num('booking.dp_due_hours') * 3600 + DP_GRACE_SECONDS],
+      async (c, b) => {
+        if (b.status !== 'SIGNED' || Number(b.dp_paid) > 0) return;
+        await cancelUnpaid(c, b, 'DP tidak dibayar sampai tenggat — booking dibatalkan, tanggal dibebaskan', 'DP tidak dibayar');
+      },
+    );
+    // AT_RISK sampai hari-H tanpa pelunasan → dibatalkan atas nama promotor; DP hangus ke artis.
     await step(`SELECT id FROM bookings WHERE status='AT_RISK' AND event_date <= $1::date`, [today], async (c, b) => {
       if (b.status !== 'AT_RISK') return;
-      const out = computeCancellation({ party: 'promotor', daysBeforeEvent: 0, dpPaid: b.dp_paid, settlementPaid: b.settlement_paid, fee: b.agreed_fee ?? 0 });
-      await transition(c, b, 'CANCELLED_BY_PROMOTOR', 'system', { note: 'Pelunasan tidak masuk sampai hari-H — DP hangus ke artis', set: { cancellation: JSON.stringify({ ...out, days_before_event: 0, reason: 'Pelunasan tidak dibayar' }) } });
-      const rt = await releaseTerms(c, b);
-      await publish(c, 'booking.cancelled', b.id, {
-        bookingId: b.id, party: 'promotor', daysBeforeEvent: 0, toArtist: out.toArtist, refundToPromotor: out.refundToPromotor, artistPenalty: 0, holdForReschedule: false,
-        artistId: b.artist_id, artistOrgId: b.artist_org_id, promotorOrgId: b.promotor_org_id, taxPct: rt.taxPct, commissionPct: rt.commissionPct, splits: rt.splits,
-      });
+      await cancelUnpaid(c, b, 'Pelunasan tidak masuk sampai hari-H — DP hangus ke artis', 'Pelunasan tidak dibayar');
     });
     // Pelunasan belum masuk pada H-N → AT_RISK (manajemen berhak membatalkan, DP tidak kembali).
     await step(`SELECT id FROM bookings WHERE status='BOOKED' AND event_date - settlement_days_before <= $1::date`, [today], (c, b) =>
