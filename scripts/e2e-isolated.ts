@@ -27,6 +27,9 @@ const env: NodeJS.ProcessEnv = {
   BACKUP_DIR: join(storage, 'backups'),
   BRANDING_DIR: join(storage, 'branding'),
   LIVE_DIR: join(storage, 'live'),
+  // Origin web = host yang dipakai e2e memanggil gateway (127.0.0.1): alur OAuth (#59) mengalihkan `start` ke host PUBLIC_WEB_URL
+  // agar cookie pengikat cocok — dengan bawaan `localhost` e2e dialihkan ke host lain dan cookie tidak pernah terpasang.
+  PUBLIC_WEB_URL: process.env.PUBLIC_WEB_URL ?? `http://127.0.0.1:${8080 + OFFSET}`,
   LOG_LEVEL: 'warn',
   // Stack uji berbagi Postgres (max_connections 100) dengan stack dev yang sedang dipakai: pool kecil agar keduanya muat.
   DB_POOL_MAX: process.env.DB_POOL_MAX ?? '3',
