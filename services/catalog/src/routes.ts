@@ -10,7 +10,7 @@ import { GENRES } from '@rave/domain';
 
 const GENRE_META = new Map(GENRES.map((g) => [g.id, g]));
 
-export function canManageArtist(u: AuthUser | null, artistId: string, action: ArtistAction = 'write') {
+export function canManageArtist(u: AuthUser | null, artistId: string, action: ArtistAction) {
   // Admin back office tidak mengelola karya artis (audit go-live A1); moderasi lewat /v1/admin/* (qc.review).
   // Matriks peran pusat (#46): baca = semua peran org; tulis = OWNER/ADMIN/MEMBER.
   return !!u?.roles.includes('service') || canActForArtist(u, artistId, action);

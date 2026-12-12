@@ -15,7 +15,7 @@ describe('booking: matriks peran per pihak (#46)', () => {
   for (const role of ['VIEWER', 'FINANCE'] as OrgRole[]) {
     it(`${role} manajemen/artis: boleh baca, ditolak menulis & menandatangani`, () => {
       for (const u of [mgmt(role), artistOrg(role)]) {
-        expect(canManageArtist(u, ART)).toBe(true);
+        expect(canManageArtist(u, ART, 'read')).toBe(true);
         expect(canManageArtist(u, ART, 'write')).toBe(false);
         expect(partyOf(u, b)).toBe('management');
         expect(requireParty(u, b, true, 'read')).toBe('management');

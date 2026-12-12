@@ -119,7 +119,7 @@ export async function visibleRateCard(db: Db, artistId: string, u: AuthUser | nu
     `SELECT category, format, zone, duration_min, fee, rider_estimate, accommodation_by_promotor, transport_by_promotor FROM rate_card_items WHERE artist_id=$1 ORDER BY fee`,
     [artistId],
   );
-  const manage = canManageArtist(u, artistId);
+  const manage = canManageArtist(u, artistId, 'read');
   const allowed = rc.visibility === 'PUBLIC' || manage || (rc.visibility === 'VERIFIED_PROMOTOR' && isVerifiedPromotor(u));
   const minFee = items.length ? Math.min(...items.map((i) => i.fee)) : null;
   return {
@@ -186,7 +186,7 @@ export async function artistRoutes(app: FastifyInstance, { db, log }: ServiceCon
       if (!s) throw notFound('Link EPK (kedaluwarsa atau tidak valid)');
       shareOk = true;
     }
-    const manage = canManageArtist(req.user, a.id);
+    const manage = canManageArtist(req.user, a.id, 'read');
     const full = manage || shareOk || isVerifiedPromotor(req.user);
     const [pb, off, rc] = await Promise.all([playbackEpk(a.id, log), offairStats(db, a.id), visibleRateCard(db, a.id, req.user)]);
     const stats: Record<string, unknown> = {

@@ -1052,7 +1052,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       const sp = await db.one(`SELECT rs.*, t.artist_id FROM rights_shares rs JOIN tracks t ON t.id = rs.track_id WHERE rs.id = $1`, [splitId]);
       if (!sp) throw notFound('Split');
       const mine = sp.email && sp.email.toLowerCase() === req.user!.email?.toLowerCase();
-      if (!mine && !(canManageArtist(req.user, sp.artist_id) && !sp.email)) throw forbidden('Hanya pihak yang diundang dapat menyetujui split ini');
+      if (!mine && !(canManageArtist(req.user, sp.artist_id, 'write') && !sp.email)) throw forbidden('Hanya pihak yang diundang dapat menyetujui split ini');
       const out = await db.one(
         `UPDATE rights_shares SET approved_at = coalesce(approved_at, now()) WHERE id = $1 RETURNING id, type, party_name, email, pct, approved_at`,
         [splitId],

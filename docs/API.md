@@ -341,7 +341,8 @@ Satu aturan pusat (`canActForArtist` / `assertActForArtist` / `managedArtistIds(
 - Tanda tangan butuh akun terverifikasi (klaim token `kyc === true`) **dan** peran OWNER/ADMIN/MEMBER di org pihak tersebut; satu akun tetap tidak boleh mewakili dua pihak.
 - Tidak berubah: keputusan berdampak ke pendengar (`offline_allowed`) = OWNER/ADMIN; penarikan dana = OWNER/FINANCE; RAVE Pro = OWNER/ADMIN. FINANCE tetap boleh membaca data finansial menurut aturan finance.
 - Di Studio, metode GET/HEAD dihitung baca, selain itu tulis. 403 berupa Problem Details dengan pesan yang membedakan: bukan pengelola artis, peran hanya-baca, atau verifikasi akun (KYC) diperlukan.
-- Sisi promotor (booking/event) tidak diubah oleh #46 (tetap per keanggotaan org / aturan event yang ada), kecuali tanda tangan di atas.
+- Sisi promotor (booking): aturan yang sama pada org PROMOTOR booking itu. VIEWER/FINANCE promotor boleh membaca (GET booking, kontrak, daftar) tetapi 403 untuk inquiry (`POST /v1/booking/inquiries`), offer, accept, decline, cancel, pesan, rating, dispute, dan tanda tangan; OWNER/ADMIN/MEMBER boleh menulis. Peran yang kurang tidak "jatuh" ke jalur manajemen/admin lewat klaim lain. Endpoint finance/invoice promotor tidak berubah. Jalur tanda tangan lama `POST /v1/booking/bookings/:id/sign` ikut mewajibkan KYC + peran OWNER/ADMIN/MEMBER.
+- Sisi event ticketing (`assertOrg` per org event) tidak diubah.
 
 ## 6. Finance (REQ-B2B-04, REQ-PAY-01..05)
 

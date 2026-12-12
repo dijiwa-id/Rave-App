@@ -696,6 +696,22 @@ for (const role of ['VIEWER', 'FINANCE']) {
   const sg = await call(roleUsers[role], 'POST', `/v1/booking/contracts/${KID}/sign/request-otp`, {});
   check(`#46: ${role} manajemen ditolak menandatangani (403)`, sg.status === 403, [sg.status, sg.data?.detail]);
 }
+// #46: sisi promotor — VIEWER org promotor boleh membaca booking, tetapi tidak boleh membuat inquiry / menulis.
+{
+  const pvEmail = `e2e-prom-viewer-${Date.now()}@rave.test`;
+  const pvInv = await call(P, 'POST', `/v1/orgs/${SEED.orgs.pensiPromotor}/members`, { email: pvEmail, role: 'VIEWER' });
+  check('#46: OWNER promotor mengundang VIEWER (201)', pvInv.status === 201, [pvInv.status, pvInv.data?.detail]);
+  const PV = (await login(pvEmail)).access_token;
+  const pvRead = await call(PV, 'GET', `/v1/booking/bookings/${B}`);
+  check('#46: VIEWER promotor boleh membaca booking (200)', pvRead.status === 200, [pvRead.status, pvRead.data?.detail]);
+  const pvInq = await call(PV, 'POST', '/v1/booking/inquiries', {
+    artist_id: senja, promotor_org_id: SEED.orgs.pensiPromotor, event_name: 'Uji VIEWER Promotor', event_date: date, start_time: '19:00', duration_min: 60,
+    city: 'Jakarta', venue: 'Aula Uji', capacity: 300, category: 'PENSI', format: 'AKUSTIK', budget: 5_000_000,
+  }, true);
+  check('#46: VIEWER promotor ditolak membuat inquiry (403)', pvInq.status === 403, [pvInq.status, pvInq.data?.detail]);
+  const pvMsg = await call(PV, 'POST', `/v1/booking/bookings/${B}/messages`, { body: 'tidak boleh' }, true);
+  check('#46: VIEWER promotor ditolak mengirim pesan booking (403)', pvMsg.status === 403, [pvMsg.status, pvMsg.data?.detail]);
+}
 const memNoKyc = await call(roleUsers.MEMBER, 'POST', `/v1/booking/contracts/${KID}/sign/request-otp`, {});
 check('#46: MEMBER manajemen tanpa KYC ditolak menandatangani (403, minta verifikasi)', memNoKyc.status === 403 && /Verifikasi/.test(memNoKyc.data?.detail ?? ''), [memNoKyc.status, memNoKyc.data?.detail]);
 const memStudio = await call(roleUsers.MEMBER, 'PATCH', `/v1/studio/artists/${senja}`, { bio: 'Bio dari MEMBER manajemen (uji #46)' });

@@ -8,8 +8,7 @@ const u = (role: OrgRole): AuthUser => ({ sub: 'u', roles: [], orgs: [{ id: 'o',
 describe('catalog: matriks peran Studio (#46)', () => {
   it('tulis: OWNER/ADMIN/MEMBER saja; baca: semua peran', () => {
     for (const [role, write] of [['OWNER', true], ['ADMIN', true], ['MEMBER', true], ['FINANCE', false], ['VIEWER', false]] as [OrgRole, boolean][]) {
-      expect(canManageArtist(u(role), ART)).toBe(write);
-      expect(canManageArtist(u(role), ART, 'write')).toBe(write);
+            expect(canManageArtist(u(role), ART, 'write')).toBe(write);
       expect(canManageArtist(u(role), ART, 'read')).toBe(true);
     }
   });
@@ -17,7 +16,7 @@ describe('catalog: matriks peran Studio (#46)', () => {
     for (const [role, ok] of [['OWNER', true], ['ADMIN', true], ['MEMBER', false], ['FINANCE', false], ['VIEWER', false]] as [OrgRole, boolean][]) expect(canAdminArtist(u(role), ART)).toBe(ok);
   });
   it('artis lain & service', () => {
-    expect(canManageArtist(u('OWNER'), '99999999-9999-4999-8999-999999999999')).toBe(false);
-    expect(canManageArtist({ sub: 's', roles: ['service'], orgs: [] }, ART)).toBe(true);
+    expect(canManageArtist(u('OWNER'), '99999999-9999-4999-8999-999999999999', 'write')).toBe(false);
+    expect(canManageArtist({ sub: 's', roles: ['service'], orgs: [] }, ART, 'write')).toBe(true);
   });
 });
