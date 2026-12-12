@@ -69,6 +69,8 @@ export interface DomainEvents {
    * disembunyikan, tidak tayang lagi, atau dihapus → playback mencabut lisensi offline konten ini.
    */
   'catalog.offline.revoked': { contentKind: 'track' | 'episode'; contentIds: string[]; reason: 'TAKEN_DOWN' | 'OFFLINE_DISABLED' | 'UNPUBLISHED' | 'DELETED' };
+  'catalog.artist.name_submitted': { artistId: string; currentName: string; pendingName: string };
+  'catalog.artist.name_reviewed': { artistId: string; name: string; pendingName: string; approved: boolean; reason: string | null };
   'catalog.artist.upserted': { artistId: string; name: string; slug: string; city: string | null; genres: string[]; orgId: string | null; imageUrl: string | null };
 
   // Library

@@ -108,6 +108,9 @@ Artist Studio (role artist/manager/label; ABAC: `artist_id ∈ token.orgs[].arti
 |---|---|---|
 | `GET /v1/studio/artists/:artistId/releases` | | `{ data: Release[] }` (semua status) |
 | `PATCH /v1/studio/artists/:artistId` | `{ bio?, image_url?, cover_url?, city?, genres? }` | `Artist` |
+| `GET /v1/studio/artists/:artistId/name` | – | `{ name, verified, pending_name, pending_name_at, name_review_note, can_rename, blocked_reason: null\|"kyc"\|"role" }` |
+| `PUT /v1/studio/artists/:artistId/name` | `{ name }` (2–80 karakter, tanpa karakter tak terlihat) | `{ status:"APPLIED", name }` (artis belum terverifikasi) atau `{ status:"PENDING", pending_name }` (terverifikasi → tinjauan admin). Hanya anggota **langsung** org ARTIST (OWNER/ADMIN/MEMBER) yang lolos KYC — manajer/label & VIEWER/FINANCE 403. Slug tidak berubah. 400 nama sama, 422 validasi |
+| `DELETE /v1/studio/artists/:artistId/name` | – | Batalkan pengajuan → `{ ok:true }`; 409 bila tidak ada |
 | `POST /v1/studio/releases` | `{ artist_id, title, type:"SINGLE"\|"EP"\|"ALBUM", release_date, genre, label?, cover_url?, explicit?, tracks: { title, duration_ms?, isrc?, explicit?, audio_url? }[] }` | `Release` (DRAFT) |
 | `PATCH /v1/studio/releases/:id` | subset | `Release` |
 | `POST /v1/studio/uploads` | `{ kind: "audio"\|"artwork", purpose?: "release"\|"playlist", filename, content_type, size }` | `{ upload_id, upload_url, public_url }` (dev: PUT biner ke `upload_url`). `content_type` boleh kosong — MIME audio ditentukan dari ekstensi. `purpose: "playlist"` = sampul playlist pengguna (gambar saja, ≤ 8 MB, ≥ 300 px) |
@@ -1078,6 +1081,8 @@ Daftar lengkap rute yang sebelumnya belum tercatat di bagian di atas, dihasilkan
 | `POST /v1/admin/qc/covers/:id/decision` | login / publik (lihat kode) | — |
 | `GET /v1/admin/qc/changes` | login / publik (lihat kode) | Pengajuan perubahan metadata rilis yang sudah lolos QC (Artist Studio) |
 | `POST /v1/admin/qc/changes/:id/decision` | login / publik (lihat kode) | — |
+| `GET /v1/admin/qc/artist-names` | admin `qc.review` | Pengajuan nama artis terverifikasi: `{ data: [{ artist_id, slug, image_url, current_name, pending_name, submitted_at }] }` |
+| `POST /v1/admin/qc/artist-names/:artistId/decision` | admin `qc.review` | `{ approve, reason? }` (tolak: alasan ≥ 5 karakter) → `{ artist_id, approved, name }`; 409 bila tidak ada pengajuan |
 | `GET /v1/admin/reports/transcoding` | Super Admin | — |
 | `GET /v1/catalog/releases` | login / publik (lihat kode) | — |
 | `GET /v1/catalog/demo-art/:file` | login / publik (lihat kode) | Karya demo lokal untuk data seed (pengganti host gambar eksternal) |

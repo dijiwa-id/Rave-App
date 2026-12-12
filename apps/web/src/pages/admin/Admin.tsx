@@ -346,6 +346,79 @@ function ChangesQueue() {
   );
 }
 
+type NameRow = { artist_id: string; slug: string; image_url: string | null; current_name: string; pending_name: string; submitted_at: string };
+
+/** Antrean pengajuan ganti nama artis terverifikasi: nama lama → baru, setujui / tolak beralasan (slug tetap). */
+function NameQueue() {
+  const d = useDict('admin');
+  const t = d.qc;
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['qc-artist-names'], queryFn: () => api<{ data: NameRow[] }>('/v1/admin/qc/artist-names') });
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  async function decide(id: string, approve: boolean) {
+    if (busy) return;
+    setBusy(id);
+    try {
+      await api(`/v1/admin/qc/artist-names/${id}/decision`, { body: approve ? { approve } : { approve, reason: why.trim() } });
+      toast.success(approve ? t.namesApproved : t.namesRejectedToast);
+      setRejecting(null);
+      setWhy('');
+      qc.invalidateQueries({ queryKey: ['qc-artist-names'] });
+      if (approve) qc.invalidateQueries({ queryKey: ['artist'] });
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+  if (!q.data?.data.length) return null;
+  return (
+    <Card title={t.namesQueue(q.data.data.length)} className="mb-6">
+      <p className="mb-2 text-xs text-b2b-muted">{t.namesHint}</p>
+      <ul className="divide-y divide-b2b-line">
+        {q.data.data.map((r) => (
+          <li key={r.artist_id} className="flex flex-wrap items-center gap-4 py-3">
+            {r.image_url ? <img src={r.image_url} alt="" width={48} height={48} loading="lazy" className="size-12 rounded-full object-cover" /> : <span className="grid size-12 shrink-0 place-items-center rounded-full bg-b2b-bg"><Initial name={r.current_name} /></span>}
+            <div className="min-w-0 flex-1">
+              <p className="break-words">
+                <span className="line-through opacity-60">{r.current_name}</span> → <strong>{r.pending_name}</strong>
+              </p>
+              <p className="text-xs text-b2b-muted">
+                <Link to={`/app/artist/${r.slug}`} target="_blank" className="underline">
+                  {t.namesSlug(r.slug)}
+                </Link>{' '}
+                · {fmt.dateTime(r.submitted_at)}
+              </p>
+            </div>
+            {rejecting === r.artist_id ? (
+              <div className="flex w-full flex-wrap items-end gap-2 md:w-auto">
+                <Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t.namesRejectReason} aria-label={t.namesRejectReason} className="w-64 max-w-full" />
+                <Button size="sm" variant="danger" loading={busy === r.artist_id} disabled={why.trim().length < 5} onClick={() => decide(r.artist_id, false)}>
+                  {d.common.reject}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setRejecting(null)}>
+                  {d.common.cancel}
+                </Button>
+              </div>
+            ) : (
+              <span className="inline-flex items-start gap-2">
+                <Button size="sm" variant="outline-ink" disabled={!!busy} onClick={() => { setWhy(''); setRejecting(r.artist_id); }}>
+                  {d.common.reject}
+                </Button>
+                <Button size="sm" variant="ink" loading={busy === r.artist_id} disabled={!!busy} onClick={() => decide(r.artist_id, true)}>
+                  {d.common.approve}
+                </Button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export function AdminQc() {
   const d = useDict('admin');
   const t = d.qc;
@@ -392,6 +465,7 @@ export function AdminQc() {
       />
       <CoverQueue />
       <ChangesQueue />
+      <NameQueue />
       <QueryState q={q} empty={q.data && !q.data.data.length ? <Empty title={t.empty} /> : undefined}>
         <div className="space-y-4">
           {q.data?.data.map((r) => (

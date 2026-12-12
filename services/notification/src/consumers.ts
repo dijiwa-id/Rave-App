@@ -313,6 +313,15 @@ export function consumers(ctx: ServiceContext): Consumers {
         link: `/studio/releases/${p.releaseId}`,
       });
     },
+    'catalog.artist.name_reviewed': async (e, tx) => {
+      const p = e.payload;
+      await notifyUsers(tx, await artistRecipients(tx, p.artistId), e.id, {
+        category: 'release',
+        title: p.approved ? 'Nama artis diperbarui' : 'Pengajuan nama artis ditolak',
+        body: p.approved ? `Nama artis kini "${p.name}". Tautan profil tetap sama.` : `Nama "${p.pendingName}" tidak disetujui: ${p.reason}. Nama "${p.name}" tetap tayang.`,
+        link: '/studio/profile',
+      });
+    },
     'catalog.split.invited': async (e) => {
       const p = e.payload;
       const url = `${publicWebUrl()}/studio`;

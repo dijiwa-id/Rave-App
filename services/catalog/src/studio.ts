@@ -38,6 +38,7 @@ import { ffmpegPath, initialTranscodeStatus, probeAudio } from './audio.js';
 import { AUDIO_UPLOAD_TYPES, type AudioMeta } from '@rave/domain/audio';
 import { publishArtist } from './artists.js';
 import { normalizeArtistLinks } from './artist-links.js';
+import { normalizeArtistName, renameBlock, RENAME_BLOCK_MESSAGE } from './artist-name.js';
 import { lyricsToText, parseLyrics } from './lyrics.js';
 import { formatIsrc, ISRC_MAX_DESIGNATION, normalizeIsrc, normalizeRegistrant, normalizeUpc } from './codes.js';
 
@@ -413,6 +414,66 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         await tx.query(`UPDATE artists SET ${sets.join(', ')}, updated_at = now() WHERE id = $${vals.length}`, vals);
         await audit(tx, { actorId: req.user!.sub, action: 'artist.update', entity: 'artist', entityId: artistId, data: b, ip: req.ip });
         return publishArtist(tx, artistId);
+      });
+    });
+
+    // ---- Ubah nama artis (anggota org artis ber-KYC; artis terverifikasi → tinjauan admin; slug tetap) ----
+    s.get('/v1/studio/artists/:artistId/name', async (req) => {
+      const { artistId } = req.params as { artistId: string };
+      if (!isUuid(artistId)) throw notFound('Artis');
+      assertArtist(req, artistId);
+      const a = await db.one(`SELECT name, verified, pending_name, pending_name_at, name_review_note FROM artists WHERE id = $1`, [artistId]);
+      if (!a) throw notFound('Artis');
+      const blocked = renameBlock(req.user, artistId);
+      return { ...a, verified: !!a.verified, can_rename: blocked === null, blocked_reason: blocked };
+    });
+
+    s.put('/v1/studio/artists/:artistId/name', async (req) => {
+      const { artistId } = req.params as { artistId: string };
+      if (!isUuid(artistId)) throw notFound('Artis');
+      const blocked = renameBlock(req.user, artistId);
+      if (blocked) throw forbidden(RENAME_BLOCK_MESSAGE[blocked]);
+      const b = z.object({ name: z.string().max(400) }).parse(req.body);
+      const n = normalizeArtistName(b.name);
+      if (!n.ok) throw unprocessable(n.error, { field: 'name' });
+      return db.tx(async (tx) => {
+        const cur = (await tx.query(`SELECT name, verified, pending_name FROM artists WHERE id = $1 FOR UPDATE`, [artistId])).rows[0];
+        if (!cur) throw notFound('Artis');
+        if (n.name === cur.name) throw badRequest('Nama baru sama dengan nama sekarang');
+        if (cur.verified) {
+          await tx.query(
+            `UPDATE artists SET pending_name = $2, pending_name_at = now(), pending_name_by = $3, name_review_note = NULL, updated_at = now() WHERE id = $1`,
+            [artistId, n.name, req.user!.sub],
+          );
+          await publish(tx, 'catalog.artist.name_submitted', artistId, { artistId, currentName: cur.name, pendingName: n.name });
+          await audit(tx, { actorId: req.user!.sub, action: 'artist.name_request', entity: 'artist', entityId: artistId, data: { from: cur.name, to: n.name }, ip: req.ip });
+          return { status: 'PENDING' as const, pending_name: n.name };
+        }
+        // Belum terverifikasi: langsung berlaku; pengajuan lama (bila ada, mis. lencana baru dicabut) ikut dibuang.
+        await tx.query(
+          `UPDATE artists SET name = $2, pending_name = NULL, pending_name_at = NULL, pending_name_by = NULL, name_review_note = NULL, updated_at = now() WHERE id = $1`,
+          [artistId, n.name],
+        );
+        await audit(tx, { actorId: req.user!.sub, action: 'artist.rename', entity: 'artist', entityId: artistId, data: { from: cur.name, to: n.name }, ip: req.ip });
+        await publishArtist(tx, artistId);
+        return { status: 'APPLIED' as const, name: n.name };
+      });
+    });
+
+    s.delete('/v1/studio/artists/:artistId/name', async (req) => {
+      const { artistId } = req.params as { artistId: string };
+      if (!isUuid(artistId)) throw notFound('Artis');
+      const blocked = renameBlock(req.user, artistId);
+      // Membatalkan tak butuh KYC (mengurangi perubahan), tapi tetap hanya anggota org artis ber-peran tulis.
+      if (blocked === 'role') throw forbidden(RENAME_BLOCK_MESSAGE.role);
+      return db.tx(async (tx) => {
+        const r = await tx.query(
+          `UPDATE artists SET pending_name = NULL, pending_name_at = NULL, pending_name_by = NULL, updated_at = now() WHERE id = $1 AND pending_name IS NOT NULL RETURNING id`,
+          [artistId],
+        );
+        if (!r.rowCount) throw conflict('Tidak ada pengajuan nama untuk artis ini');
+        await audit(tx, { actorId: req.user!.sub, action: 'artist.name_request_cancel', entity: 'artist', entityId: artistId, ip: req.ip });
+        return { ok: true };
       });
     });
 

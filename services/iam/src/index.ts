@@ -34,6 +34,11 @@ const svc = createService({
         p.orgId, p.entitled ? p.plan : null, p.entitled ? p.status : null, p.entitled ? (p.graceUntil ?? p.periodEnd) : null,
       ]);
     },
+    // Nama org ARTIST mengikuti nama artis di katalog (ubah nama dari Studio / tinjauan admin). Klaim token ikut saat refresh.
+    'catalog.artist.upserted': async (e, tx) => {
+      const p = e.payload;
+      await tx.query(`UPDATE orgs SET name = $2 WHERE artist_id = $1 AND type = 'ARTIST' AND name IS DISTINCT FROM $2`, [p.artistId, p.name]);
+    },
     // RAVE Premium: iam satu-satunya penulis masa member (idempoten per pesanan; tenggang/akhir dijaga kondisi periode).
     'finance.premium.paid': async (e, tx) => {
       await applyPremiumPaid(tx, e.payload);
