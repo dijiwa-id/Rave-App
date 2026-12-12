@@ -27,6 +27,7 @@ import {
   wakeJob,
   HttpError,
   patchOf,
+  assertActForArtist,
 } from '@rave/service-kit';
 import { isUuid, releaseFull, releasesFull } from './queries.js';
 import { publishOfflineRevoked } from './offline.js';
@@ -332,8 +333,11 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
   app.register(async (s) => {
     s.addHook('preHandler', requireAuth);
 
+    // Matriks peran (#46): GET/HEAD = baca (semua peran org artis/manajemen); selain itu tulis (OWNER/ADMIN/MEMBER).
+    const actionOf = (req: any) => (req.method === 'GET' || req.method === 'HEAD' ? 'read' : 'write') as 'read' | 'write';
     const assertArtist = (req: any, artistId: string) => {
-      if (!canManageArtist(req.user, artistId)) throw forbidden('Anda tidak mengelola artis ini');
+      if (req.user?.roles.includes('service')) return;
+      assertActForArtist(req.user, artistId, actionOf(req));
     };
     const loadRelease = async (req: any, id: string) => {
       if (!isUuid(id)) throw notFound('Rilis');
@@ -701,7 +705,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         [id],
       );
       if (!t) throw notFound('Lagu');
-      if (!canManageArtist(req.user, t.artist_id) && !hasPermission(req.user, 'qc.review')) throw forbidden('Anda tidak mengelola artis ini');
+      if (!canManageArtist(req.user, t.artist_id, 'read') && !hasPermission(req.user, 'qc.review')) throw forbidden('Anda tidak mengelola artis ini');
       if (!t.audio_url) throw notFound('Audio');
       const ttl = 3600;
       const sign = (url: string) => (url.startsWith(MEDIA_PREFIX) ? signMediaUrl(url, ttl) : url);
@@ -1048,7 +1052,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       const sp = await db.one(`SELECT rs.*, t.artist_id FROM rights_shares rs JOIN tracks t ON t.id = rs.track_id WHERE rs.id = $1`, [splitId]);
       if (!sp) throw notFound('Split');
       const mine = sp.email && sp.email.toLowerCase() === req.user!.email?.toLowerCase();
-      if (!mine && !(canManageArtist(req.user, sp.artist_id) && !sp.email)) throw forbidden('Hanya pihak yang diundang dapat menyetujui split ini');
+      if (!mine && !(canManageArtist(req.user, sp.artist_id, 'write') && !sp.email)) throw forbidden('Hanya pihak yang diundang dapat menyetujui split ini');
       const out = await db.one(
         `UPDATE rights_shares SET approved_at = coalesce(approved_at, now()) WHERE id = $1 RETURNING id, type, party_name, email, pct, approved_at`,
         [splitId],

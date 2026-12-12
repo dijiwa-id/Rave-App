@@ -328,6 +328,22 @@ Dispute = { id, booking_id, by_party, reason, status: "OPEN"|"RESOLVED", outcome
 - `show-done`: normalnya hanya saat `SHOW_DAY` (job memajukan BOOKED_AND_SECURED → SHOW_DAY pada hari-H). **Dev fast clock** (`RAVE_FAST_CLOCK=1`, default aktif bila NODE_ENV≠production): show-done boleh kapan saja setelah BOOKED_AND_SECURED, auto-complete 60 dtk, jendela dispute finance 30 dtk.
 - Admin resolve dispute: `RELEASE_TO_ARTIST` → SETTLED + pencairan; `REFUND_PROMOTOR` → CANCELLED_BY_ARTIST + refund penuh (event `booking.dispute.resolved`).
 
+## Matriks peran org artis/manajemen (#46)
+
+Satu aturan pusat (`canActForArtist` / `assertActForArtist` / `managedArtistIds(u, aksi)` di `@rave/service-kit`) dipakai catalog (Studio), booking, ticketing (line-up), playback (analitik), dan finance (baca). Berlaku untuk klaim org yang memiliki `artistId` (org ARTIST sendiri atau MANAGEMENT/LABEL yang mengelola artis itu).
+
+| Aksi | OWNER | ADMIN | MEMBER | FINANCE | VIEWER |
+|---|---|---|---|---|---|
+| Baca (Studio, booking, EPK, kalender, analitik, line-up masuk) | ya | ya | ya | ya | ya |
+| Tulis (Studio: rilis/lagu/profil/split; booking: offer, pesan, rating, EPK, rate card, kalender; setujui/tolak line-up) | ya | ya | ya | tidak (403) | tidak (403) |
+| Tanda tangan kontrak (pihak promotor, manajemen, artis) | ya, bila `kyc` | ya, bila `kyc` | ya, bila `kyc` | tidak (403) | tidak (403) |
+
+- Tanda tangan butuh akun terverifikasi (klaim token `kyc === true`) **dan** peran OWNER/ADMIN/MEMBER di org pihak tersebut; satu akun tetap tidak boleh mewakili dua pihak.
+- Tidak berubah: keputusan berdampak ke pendengar (`offline_allowed`) = OWNER/ADMIN; penarikan dana = OWNER/FINANCE; RAVE Pro = OWNER/ADMIN. FINANCE tetap boleh membaca data finansial menurut aturan finance.
+- Di Studio, metode GET/HEAD dihitung baca, selain itu tulis. 403 berupa Problem Details dengan pesan yang membedakan: bukan pengelola artis, peran hanya-baca, atau verifikasi akun (KYC) diperlukan.
+- Sisi promotor (booking): aturan yang sama pada org PROMOTOR booking itu. VIEWER/FINANCE promotor boleh membaca (GET booking, kontrak, daftar) tetapi 403 untuk inquiry (`POST /v1/booking/inquiries`), offer, accept, decline, cancel, pesan, rating, dispute, dan tanda tangan; OWNER/ADMIN/MEMBER boleh menulis. Peran yang kurang tidak "jatuh" ke jalur manajemen/admin lewat klaim lain. Endpoint finance/invoice promotor tidak berubah. Jalur tanda tangan lama `POST /v1/booking/bookings/:id/sign` ikut mewajibkan KYC + peran OWNER/ADMIN/MEMBER.
+- Sisi event ticketing (`assertOrg` per org event) tidak diubah.
+
 ## 6. Finance (REQ-B2B-04, REQ-PAY-01..05)
 
 | Method & Path | Aktor | Body / Query | Respons |

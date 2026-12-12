@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { commissionFor, type CommissionPolicy } from '@rave/domain';
-import { config, forbidden, isAdmin, managedArtistIds, settings, type AuthUser } from '@rave/service-kit';
+import { assertActForArtist, canActForArtist, config, forbidden, isAdmin, orgRoleAllows, settings, type ArtistAction, type AuthUser } from '@rave/service-kit';
 
 // Kolom DATE dikembalikan sebagai string 'YYYY-MM-DD' (bukan Date lokal yang bergeser zona).
 pg.types.setTypeParser(1082, (v) => v);
@@ -102,31 +102,55 @@ export interface BookingRow {
   updated_at: string;
 }
 
-/** Mengelola artis = anggota org artis/manajemen yang mengelolanya. Admin back office tidak (audit go-live A1). */
-export function canManageArtist(u: AuthUser | null, artistId: string): boolean {
-  return !!u?.roles.includes('service') || managedArtistIds(u).includes(artistId);
+/**
+ * Mengelola artis = anggota org artis/manajemen yang mengelolanya, menurut matriks peran pusat (service-kit, #46):
+ * 'read' semua peran, 'write' OWNER/ADMIN/MEMBER. Admin back office tidak (audit go-live A1).
+ */
+export function canManageArtist(u: AuthUser | null, artistId: string, action: ArtistAction): boolean {
+  return !!u?.roles.includes('service') || canActForArtist(u, artistId, action);
 }
-export function assertManageArtist(u: AuthUser | null, artistId: string) {
-  if (!canManageArtist(u, artistId)) throw forbidden('Anda tidak mengelola artis ini');
+/** Aksi tulis (default) untuk artis; VIEWER/FINANCE ditolak 403. */
+export function assertManageArtist(u: AuthUser | null, artistId: string, action: ArtistAction = 'write') {
+  if (u?.roles.includes('service')) return;
+  assertActForArtist(u, artistId, action);
 }
 export function isPromotorMember(u: AuthUser | null, orgId: string): boolean {
   return !!u?.orgs.some((o) => o.id === orgId && o.type === 'PROMOTOR');
+}
+/** Anggota org promotor dengan peran yang cukup untuk `action` (tulis = OWNER/ADMIN/MEMBER; baca = semua peran). */
+export function canActForPromotor(u: AuthUser | null, orgId: string, action: ArtistAction): boolean {
+  return !!u?.orgs.some((o) => o.id === orgId && o.type === 'PROMOTOR' && orgRoleAllows(o.role, action));
+}
+export function assertActForPromotor(u: AuthUser | null, orgId: string, action: ArtistAction): void {
+  if (canActForPromotor(u, orgId, action)) return;
+  const m = u?.orgs.find((o) => o.id === orgId && o.type === 'PROMOTOR');
+  if (!m) throw forbidden('Anda bukan anggota organisasi promotor ini');
+  throw forbidden(`Peran ${m.role} hanya boleh membaca; aksi ini butuh OWNER, ADMIN, atau MEMBER`);
 }
 /** Promotor terverifikasi (KYC lolos) — berhak melihat metrik & rate card terbatas. */
 export function isVerifiedPromotor(u: AuthUser | null): boolean {
   return !!u && !!u.kyc && u.orgs.some((o) => o.type === 'PROMOTOR');
 }
 
-export function partyOf(u: AuthUser | null, b: Pick<BookingRow, 'artist_id' | 'promotor_org_id'>): Party | null {
+export function partyOf(u: AuthUser | null, b: Pick<BookingRow, 'artist_id' | 'promotor_org_id'>, action: ArtistAction = 'read'): Party | null {
   if (!u) return null;
-  if (isPromotorMember(u, b.promotor_org_id)) return 'promotor';
-  if (managedArtistIds(u).includes(b.artist_id)) return 'management';
+  // Anggota org promotor booking ini diputuskan di sini saja: peran kurang → null (tidak jatuh ke management/admin lewat klaim lain).
+  if (isPromotorMember(u, b.promotor_org_id)) return canActForPromotor(u, b.promotor_org_id, action) ? 'promotor' : null;
+  if (canActForArtist(u, b.artist_id, action)) return 'management';
   if (isAdmin(u)) return 'admin';
   return null;
 }
-export function requireParty(u: AuthUser | null, b: BookingRow, allowAdmin = true): Party {
-  const p = partyOf(u, b);
-  if (!p || (p === 'admin' && !allowAdmin)) throw forbidden('Bukan pihak dalam booking ini');
+/** `action` default 'write' (aksi mengubah); pakai 'read' untuk GET. Pihak artis/manajemen berperan VIEWER/FINANCE ditolak menulis. */
+export function requireParty(u: AuthUser | null, b: BookingRow, allowAdmin = true, action: ArtistAction = 'write'): Party {
+  const p = partyOf(u, b, action);
+  if (!p || (p === 'admin' && !allowAdmin)) {
+    if (u && action !== 'read') {
+      const readParty = partyOf(u, b, 'read');
+      if (readParty === 'promotor') assertActForPromotor(u, b.promotor_org_id, action);
+      if (readParty === 'management') assertActForArtist(u, b.artist_id, action);
+    }
+    throw forbidden('Bukan pihak dalam booking ini');
+  }
   return p;
 }
 

@@ -30,12 +30,12 @@ import {
   unprocessable,
   assertNotSuspended,
 } from '@rave/service-kit';
-import { FAST_CLOCK, RATING_REVEAL_DAYS, bookingCommission, daysUntil, isPromotorMember, partyOf, requireParty, todayWib, type BookingRow, type Party } from './common.js';
+import { FAST_CLOCK, RATING_REVEAL_DAYS, assertActForPromotor, bookingCommission, daysUntil, partyOf, requireParty, todayWib, type BookingRow, type Party } from './common.js';
 import { renderContract } from './contract.js';
 import { LEGACY_ARTIST_PENALTY_PCT, SPK_TEMPLATE_VERSION, buildContractData } from './contract-data.js';
 import { enqueueContractJob } from './contract-jobs.js';
 import { contractAudit } from './routes-contracts.js';
-import { activateBooking } from './contract-sign.js';
+import { activateBooking, canSignAs } from './contract-sign.js';
 import { loadBooking, transition, releaseTerms } from './repo.js';
 
 const SUMMARY_SQL = `SELECT b.*, a.name AS artist_name, a.image_url AS artist_image, a.city AS artist_city, coalesce(o.name, 'Promotor') AS promotor_name
@@ -204,7 +204,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
     const p = inquirySchema.parse(req.body);
     const u = req.user!;
     await assertNotSuspended(db, u.sub); // akun ditangguhkan tidak boleh membuat booking (#16)
-    if (!isPromotorMember(u, p.promotor_org_id)) throw forbidden('Anda bukan anggota organisasi promotor ini');
+    assertActForPromotor(u, p.promotor_org_id, 'write');
     if (!u.kyc) throw forbidden('Verifikasi akun wajib sebelum mengirim inquiry (REQ-IAM-04)');
     if (p.event_date <= todayWib()) throw badRequest('Tanggal acara harus di masa depan');
     return idempotent(db, req, reply, 'inquiry', async (c) => {
@@ -342,6 +342,8 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
     return idempotent(db, req, reply, `sign:${id}`, async (c) => {
       let b = await loadBooking(c, id, true);
       const party = requireParty(req.user, b, false) as Exclude<Party, 'admin'>;
+      // Jalur lama pun wajib lolos aturan tanda tangan yang sama (KYC + peran OWNER/ADMIN/MEMBER) — #46.
+      if (!canSignAs(req.user, b, party)) throw forbidden('Menandatangani butuh akun terverifikasi (KYC) dengan peran OWNER, ADMIN, atau MEMBER');
       if (b.status !== 'CONTRACT_SENT') throw conflict(`Kontrak tidak menunggu tanda tangan (status ${b.status})`);
       const k = (await c.query(`SELECT * FROM contracts WHERE booking_id=$1 ORDER BY version DESC LIMIT 1`, [id])).rows[0];
       if (k.status !== 'SENT') throw conflict('Kontrak ini ditandatangani dengan OTP: minta OTP lalu verifikasi (POST /v1/booking/contracts/:id/sign/request-otp)');
@@ -495,7 +497,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
     const k = await db.one(`SELECT * FROM contracts WHERE id=$1`, [(req.params as any).id]);
     if (!k) throw notFound('Kontrak');
     const b = await db.tx((c) => loadBooking(c, k.booking_id));
-    requireParty(req.user, b);
+    requireParty(req.user, b, true, 'read');
     return { id: k.id, booking_id: k.booking_id, template_version: k.template_version, body_markdown: k.body_markdown, sha256: k.sha256, status: k.status, created_at: k.created_at, signed_at: k.signed_at };
   });
 }

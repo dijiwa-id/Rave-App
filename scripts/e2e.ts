@@ -673,9 +673,67 @@ const turnNotif = await until(() => call(M, 'GET', '/v1/notifications'), (r) => 
 check('manajemen dinotifikasi giliran tanda tangan setelah promotor menandatangani', turnNotif.data?.data?.some((n: any) => n.title === 'Giliran Anda menandatangani kontrak'));
 const stillDraft = await call(P, 'GET', `/v1/booking/contracts/${KID}/preview-url`);
 check('sebelum ACTIVE pratinjau tetap DRAF', stillDraft.data?.kind === 'DRAFT', stillDraft.data?.kind);
-const otp2 = await call(M, 'POST', `/v1/booking/contracts/${KID}/sign/request-otp`, {});
+// ---- #46: matriks peran — VIEWER/FINANCE/MEMBER tanpa KYC ditolak; MEMBER terverifikasi boleh mewakili manajemen ----
+const mgmtOrgId = SEED.orgs.nadaManagement;
+const roleUsers: Record<string, string> = {};
+for (const role of ['VIEWER', 'FINANCE', 'MEMBER']) {
+  const email = `e2e-sign-${role.toLowerCase()}-${Date.now()}@rave.test`;
+  const inv46 = await call(M, 'POST', `/v1/orgs/${mgmtOrgId}/members`, { email, role });
+  check(`#46: OWNER manajemen mengundang ${role} (201)`, inv46.status === 201, [inv46.status, inv46.data?.detail]);
+  roleUsers[role] = (await login(email)).access_token;
+}
+for (const role of ['VIEWER', 'FINANCE']) {
+  const rd = await call(roleUsers[role], 'GET', `/v1/booking/bookings/${B}`);
+  check(`#46: ${role} manajemen boleh membaca booking (200)`, rd.status === 200, [rd.status, rd.data?.detail]);
+  const wr = await call(roleUsers[role], 'POST', `/v1/booking/bookings/${B}/messages`, { body: 'tidak boleh' });
+  check(`#46: ${role} manajemen ditolak mengirim pesan booking (403)`, wr.status === 403, [wr.status, wr.data?.detail]);
+  const epkW = await call(roleUsers[role], 'PUT', `/v1/booking/artists/${senja}/epk`, { tagline: 'tidak boleh' });
+  check(`#46: ${role} manajemen ditolak mengubah EPK (403)`, epkW.status === 403, [epkW.status, epkW.data?.detail]);
+  const stuW = await call(roleUsers[role], 'PATCH', `/v1/studio/artists/${senja}`, { bio: 'tidak boleh' });
+  check(`#46: ${role} manajemen ditolak menulis di Studio (403)`, stuW.status === 403, [stuW.status, stuW.data?.detail]);
+  const stuR = await call(roleUsers[role], 'GET', `/v1/studio/artists/${senja}/releases`);
+  check(`#46: ${role} manajemen boleh membaca Studio (200)`, stuR.status === 200, [stuR.status, stuR.data?.detail]);
+  const sg = await call(roleUsers[role], 'POST', `/v1/booking/contracts/${KID}/sign/request-otp`, {});
+  check(`#46: ${role} manajemen ditolak menandatangani (403)`, sg.status === 403, [sg.status, sg.data?.detail]);
+}
+// #46: sisi promotor — VIEWER org promotor boleh membaca booking, tetapi tidak boleh membuat inquiry / menulis.
+{
+  const pvEmail = `e2e-prom-viewer-${Date.now()}@rave.test`;
+  const pvInv = await call(P, 'POST', `/v1/orgs/${SEED.orgs.pensiPromotor}/members`, { email: pvEmail, role: 'VIEWER' });
+  check('#46: OWNER promotor mengundang VIEWER (201)', pvInv.status === 201, [pvInv.status, pvInv.data?.detail]);
+  const PV = (await login(pvEmail)).access_token;
+  const pvRead = await call(PV, 'GET', `/v1/booking/bookings/${B}`);
+  check('#46: VIEWER promotor boleh membaca booking (200)', pvRead.status === 200, [pvRead.status, pvRead.data?.detail]);
+  const pvInq = await call(PV, 'POST', '/v1/booking/inquiries', {
+    artist_id: senja, promotor_org_id: SEED.orgs.pensiPromotor, event_name: 'Uji VIEWER Promotor', event_date: date, start_time: '19:00', duration_min: 60,
+    city: 'Jakarta', venue: 'Aula Uji', capacity: 300, category: 'PENSI', format: 'AKUSTIK', budget: 5_000_000,
+  }, true);
+  check('#46: VIEWER promotor ditolak membuat inquiry (403)', pvInq.status === 403, [pvInq.status, pvInq.data?.detail]);
+  const pvMsg = await call(PV, 'POST', `/v1/booking/bookings/${B}/messages`, { body: 'tidak boleh' }, true);
+  check('#46: VIEWER promotor ditolak mengirim pesan booking (403)', pvMsg.status === 403, [pvMsg.status, pvMsg.data?.detail]);
+}
+const memNoKyc = await call(roleUsers.MEMBER, 'POST', `/v1/booking/contracts/${KID}/sign/request-otp`, {});
+check('#46: MEMBER manajemen tanpa KYC ditolak menandatangani (403, minta verifikasi)', memNoKyc.status === 403 && /Verifikasi/.test(memNoKyc.data?.detail ?? ''), [memNoKyc.status, memNoKyc.data?.detail]);
+const memStudio = await call(roleUsers.MEMBER, 'PATCH', `/v1/studio/artists/${senja}`, { bio: 'Bio dari MEMBER manajemen (uji #46)' });
+check('#46: MEMBER manajemen boleh menulis di Studio (200)', memStudio.status === 200, [memStudio.status, memStudio.data?.detail]);
+// MEMBER terverifikasi: akun diverifikasi lewat alur Verifikasi akun, lalu diundang & login ulang agar klaim kyc masuk token.
+const vEmail = `e2e-sign-verified-${Date.now()}@rave.test`;
+const vFirst = await login(vEmail);
+await call(vFirst.access_token, 'PATCH', '/v1/me', {
+  full_name: 'Anggota Terverifikasi E2E', birth_date: '1996-03-14', gender: 'undisclosed', bio: 'Anggota tim manajemen artis indie untuk uji tanda tangan.',
+  socials: ['https://instagram.com/e2e.member'], avatar_url: '/v1/catalog/media/e2e-avatar.jpg', city: 'Bandung', id_number: '3273 0114 0396 0002',
+});
+const vWa = `0813${String(Date.now()).slice(-8)}`;
+const vOtp = await call(vFirst.access_token, 'POST', '/v1/me/contact/otp', { channel: 'whatsapp', destination: vWa });
+await call(vFirst.access_token, 'POST', '/v1/me/contact/verify', { channel: 'whatsapp', destination: vWa, code: vOtp.data?.dev_code });
+const vReq46 = await call(vFirst.access_token, 'POST', '/v1/me/verification', {});
+await call(admin.access_token, 'POST', `/v1/admin/iam/verifications/${vReq46.data?.id}/decision`, { approve: true });
+await call(M, 'POST', `/v1/orgs/${mgmtOrgId}/members`, { email: vEmail, role: 'MEMBER' });
+const vMember = (await login(vEmail)).access_token;
+const otp2 = await call(vMember, 'POST', `/v1/booking/contracts/${KID}/sign/request-otp`, {});
+check('#46: MEMBER terverifikasi boleh meminta OTP sebagai manajemen', otp2.status === 200 && otp2.data?.party === 'management', [otp2.status, otp2.data?.detail ?? otp2.data?.party]);
 const signed = await (async () => {
-  await call(M, 'POST', `/v1/booking/contracts/${KID}/sign/verify-otp`, { code: otp2.data.dev_code });
+  await call(vMember, 'POST', `/v1/booking/contracts/${KID}/sign/verify-otp`, { code: otp2.data?.dev_code });
   return call(M, 'GET', `/v1/booking/bookings/${B}`);
 })();
 check('tanda tangan kedua pihak (SIGNED)', signed.data?.status === 'SIGNED' && signed.data?.contract?.status === 'ACTIVE', [signed.data?.status, signed.data?.contract?.status]);
