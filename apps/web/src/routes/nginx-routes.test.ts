@@ -55,3 +55,12 @@ describe('nginx: allowlist rute SPA (issue #27)', () => {
     expect(block).toContain('Sitemap: $rave_seo_scheme://$host/sitemap.xml');
   });
 });
+
+describe('nginx: JWKS publik (issue #39)', () => {
+  it('/.well-known/jwks.json diteruskan ke gateway (bukan HTML SPA) dengan keepalive upstream', () => {
+    const block = nginx.match(/location = \/\.well-known\/jwks\.json \{[\s\S]*?\n  \}/)?.[0] ?? '';
+    expect(block).toContain('proxy_pass http://rave_gateway;');
+    expect(block).toContain('proxy_http_version 1.1;');
+    expect(block).toContain('proxy_set_header Connection "";');
+  });
+});

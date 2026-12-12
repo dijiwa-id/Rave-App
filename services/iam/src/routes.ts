@@ -10,6 +10,7 @@ import {
   forbidden,
   HttpError,
   notFound,
+  publicJwks,
   publish,
   requireAuth,
   sendEmail,
@@ -103,6 +104,13 @@ async function publishManagerAccess(tx: Client, managementOrgId: string, artistO
 }
 
 export async function routes(app: FastifyInstance, { db }: ServiceContext) {
+  // JWKS publik (#39): hanya kunci publik RS256 (aktif + jendela rotasi). Verifikasi antar-service TIDAK memakai endpoint ini
+  // (kunci dimuat lokal dari env/berkas); ini untuk klien/pihak ketiga & audit. Cache pendek agar rotasi cepat terlihat.
+  app.get('/.well-known/jwks.json', async (_req, reply) => {
+    reply.header('cache-control', 'public, max-age=300').header('x-content-type-options', 'nosniff');
+    return publicJwks();
+  });
+
   const pool = db.pool as unknown as Q;
 
   // ---------------- Auth ----------------

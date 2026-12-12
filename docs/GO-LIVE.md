@@ -29,8 +29,12 @@ Jalankan `npm run prod:preflight` sebelum setiap deploy; blocker di bawah juga m
   uptime eksternal GitHub Actions (`.github/workflows/uptime.yml`). **Sisa (pengguna)**: pasang timer di VPS, isi
   `/etc/rave/monitor.env`, set `RAVE_STATUS_URL`, terima satu alert uji (docs/OPERATIONS.md §2.3–2.6). Metrik
   Prometheus/OTel & agregasi log JSON masih belum.
-- **JWT RS256 + JWKS** (sekarang HS256 dengan satu secret bersama — docs/ARCHITECTURE.md).
-- **Rotasi secret** terdokumentasi (JWT/INTERNAL bisa dirotasi dengan restart; `KYC_KEY` tidak — data terenkripsi).
+- **JWT RS256 + JWKS** (#39): **tahap 1 selesai** — verifikasi semua service menerima HS256 + RS256 (kid, JWKS lokal), penerbitan
+  dikontrol `JWT_SIGN_ALG` (bawaan HS256, belum di-flip), `GET /.well-known/jwks.json`, runbook rotasi tanpa downtime di
+  docs/DEPLOYMENT.md "Rotasi kunci JWT". **Sisa (butuh persetujuan)**: tahap 2 = flip `JWT_SIGN_ALG=RS256` di produksi setelah
+  seluruh service tahap 1 ter-deploy & kunci produksi dibuat, lalu hapus penerimaan HS256 (dan putuskan nasib token service
+  yang masih HS256) setelah ≥ 1 TTL (15 mnt).
+- **Rotasi secret**: JWT (RS256 lewat runbook di atas; HS256/INTERNAL dengan restart) terdokumentasi; `KYC_KEY` tidak bisa dirotasi sederhana — data terenkripsi.
 - **Uji beban** — *alat siap & diukur di dev* (`npm run loadtest:*`, docs/OPERATIONS.md): playback 30 VU p95 sesi
   175 ms / TTFA 278 ms (lolos); checkout tanpa oversell & idempotensi utuh, **tetapi `POST /v1/ticketing/orders`
   p95 690–840 ms saat 30 pembeli berebut satu jenis tiket** (target < 500 ms) — antre di kunci baris `ticket_types` +

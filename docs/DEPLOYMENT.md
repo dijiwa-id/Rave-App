@@ -76,6 +76,34 @@ variable repo `RAVE_STATUS_URL`. Setelah `npm ci` dihapus/`git clean -x`, monito
    Compose hanya membuat ulang container yang image-nya berubah; migrasi berjalan otomatis saat service start.
 3. `npm run prod:smoke` harus lolos (tanpa `version_drift`).
 
+### Rotasi kunci JWT (RS256 + JWKS, issue #39)
+
+Token akses (15 mnt) dapat bertanda tangan **HS256** (bawaan, `JWT_SECRET`) atau **RS256**. Semua service **selalu menerima keduanya**;
+yang menentukan hanya penerbit (IAM) lewat `JWT_SIGN_ALG` (bawaan `HS256`). Verifikasi sepenuhnya lokal: tiap service memuat kunci publik
+dari env/berkas **sekali saat start** (tanpa panggilan ke IAM per request, tanpa fetch JWKS), jadi IAM mati tidak menghentikan verifikasi.
+`kid` = thumbprint RFC 7638 kunci publik (otomatis). Token service-to-service tetap HS256 (`JWT_SECRET`) agar hanya IAM memegang kunci privat.
+
+Variabel: `JWT_PRIVATE_KEY_FILE` | `JWT_PRIVATE_KEY_PEM` (PKCS8 RSA ≥ 2048 bit; **hanya IAM**), `JWT_PUBLIC_JWKS_FILE` | `JWT_PUBLIC_JWKS`
+(JWKS berisi kunci publik **aktif + sebelumnya**; **semua service**), `JWT_SIGN_ALG`. Endpoint publik `GET /.well-known/jwks.json`
+(IAM, lewat gateway & nginx) menyajikan JWKS itu untuk klien/audit (cache 5 mnt) — bukan dipakai antar-service.
+
+**Aktivasi pertama (HS256 → RS256) & rotasi kunci — urutan wajib (tanpa downtime):**
+1. Buat kunci baru: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out jwt-2026-12.pem`; turunkan JWKS publik (mis.
+   `node -e "const c=require('crypto');const k=c.createPublicKey(c.createPrivateKey(require('fs').readFileSync('jwt-2026-12.pem'))).export({format:'jwk'});console.log(JSON.stringify({keys:[k]}))"`).
+   Untuk rotasi, gabungkan kunci publik lama + baru dalam satu `{"keys":[...]}` (kid dihitung otomatis; JWK tanpa `kid` OK).
+2. **Publikasikan dulu**: taruh JWKS (lama+baru) di `JWT_PUBLIC_JWKS_FILE` semua service. Penerbit masih memakai kunci/algoritma lama.
+3. Deploy **semua** service (restart memuat kunci). Tunggu `prod:smoke` hijau tanpa `version_drift`. Sekarang semua verifier menerima kunci baru.
+4. **Ganti penerbit**: pasang `JWT_PRIVATE_KEY_FILE` baru (+ `JWT_SIGN_ALG=RS256` bila ini aktivasi pertama) di IAM saja, restart IAM.
+   Cek `GET /.well-known/jwks.json` memuat kedua kid, login → token berheader `alg=RS256` + `kid` baru.
+5. **Tunggu ≥ 1 TTL akses (15 mnt, beri 20)** supaya semua token bertanda kunci lama habis; token refresh tidak terpengaruh (opak, di DB).
+6. **Buang kunci lama** dari JWKS semua service, deploy ulang. Token bertanda kunci lama kini 401 (klien refresh otomatis).
+
+**Rollback ke HS256 (kapan saja, tahap 1):** set `JWT_SIGN_ALG=HS256` (atau hapus) di IAM, restart IAM. Token RS256 yang sudah terbit
+tetap valid sampai kedaluwarsa karena JWKS masih dimuat; setelah itu kunci boleh dibuang. Kunci privat **bocor**: lakukan langkah 1–6 dengan kunci baru
+tanpa menunggu jadwal, dan keluarkan kunci lama dari JWKS segera (token lama 401; klien refresh).
+**Kunci privat IAM hilang**: tidak ada yang bisa menerbitkan RS256 — set `JWT_SIGN_ALG=HS256` (login tetap jalan), buat kunci baru, ulangi dari langkah 1.
+Preflight (`scripts/prod-preflight.sh`) memperingatkan bila `JWT_SIGN_ALG=RS256` tanpa kunci privat/JWKS.
+
 ### Rollback
 
 `scripts/prod.sh rollback <versi>` menjalankan image lama. **Migrasi DB tidak di-rollback** — aman selama rilis

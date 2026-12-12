@@ -42,6 +42,7 @@ Endpoint internal antar-service memakai prefix `/internal/...` (TIDAK diekspos g
 |---|---|---|---|
 | `POST /v1/auth/otp` | – | `{ channel: "email"\|"whatsapp", destination }` | `{ sent: true, expires_in: 300, dev_code?: "123456" }` (`dev_code` hanya NODE_ENV≠production) |
 | `POST /v1/auth/token` | – | `{ grant_type:"otp", destination, code }`, `{ grant_type:"refresh_token", refresh_token }`, atau `{ grant_type:"oauth_code", code }` (kode sekali pakai 60 dtk dari callback login sosial) | `TokenResponse` |
+| `GET /.well-known/jwks.json` | – | | `{ keys: [{ kty:"RSA", n, e, kid, alg:"RS256", use:"sig" }] }` — kunci publik penandatangan token akses (aktif + jendela rotasi). `Cache-Control: public, max-age=300`. Token akses `alg` = `HS256` (bawaan, tanpa `kid`) atau `RS256` (header `kid` ∈ JWKS), mengikuti `JWT_SIGN_ALG` di IAM; verifikasi menerima keduanya dan menolak alg lain (`none`, dll). Klien tidak perlu memverifikasi token — cukup memperlakukannya opak & refresh saat 401 |
 | `POST /v1/auth/logout` | – | `{ refresh_token }` | `{ ok: true }` |
 | `GET /v1/auth/oauth/providers` | – | | `{ providers: ("google"\|"facebook"\|"apple"\|"dev")[] }` — provider berkredensial lengkap (Super Admin → Integrasi → Login sosial, cadangan env); `dev` = simulasi, hanya NODE_ENV≠production |
 | `GET /v1/auth/oauth/:provider/start` | – | `?next=/path&intent=fan\|artist\|promotor` | `302` ke provider; set cookie `rave_oauth` (pengikat browser, 10 mnt). Rate limit kelas OTP |
