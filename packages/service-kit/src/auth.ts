@@ -160,8 +160,46 @@ export function assertOrg(u: AuthUser | null, orgId: string, roles?: OrgRole[]):
   return m;
 }
 
-/** ID artis yang dapat dikelola user (org ARTIST miliknya). Manajemen/label mendapat akses via orgs[].artistId juga. */
-export function managedArtistIds(u: AuthUser | null): string[] {
+/**
+ * Matriks peran org artis/manajemen untuk sebuah artis (issue #46) — satu-satunya sumber kebenaran.
+ *  - read : semua peran (OWNER/ADMIN/FINANCE/MEMBER/VIEWER)
+ *  - write: OWNER/ADMIN/MEMBER (Studio, booking, line-up). VIEWER & FINANCE hanya baca.
+ *  - sign : peran `write` DAN akun terverifikasi (`kyc === true`).
+ * Aksi lebih sensitif (canAdminArtist catalog: OWNER/ADMIN; payout finance: OWNER/FINANCE) tetap aturan sendiri.
+ */
+export type ArtistAction = 'read' | 'write' | 'sign';
+export const ARTIST_WRITE_ROLES: readonly OrgRole[] = ['OWNER', 'ADMIN', 'MEMBER'];
+
+export function orgRoleAllows(role: OrgRole, action: ArtistAction): boolean {
+  return action === 'read' ? true : ARTIST_WRITE_ROLES.includes(role);
+}
+
+/** Klaim org yang memberi akses ke artis tsb (org artis sendiri atau manajemen via artistId). */
+export function artistClaims(u: AuthUser | null, artistId: string): OrgClaim[] {
   if (!u) return [];
-  return u.orgs.filter((o) => o.artistId).map((o) => o.artistId!) as string[];
+  return u.orgs.filter((o) => (o.artistId ?? o.artist_id) === artistId);
+}
+
+export function canActForArtist(u: AuthUser | null, artistId: string, action: ArtistAction): boolean {
+  if (!u) return false;
+  if (action === 'sign' && u.kyc !== true) return false;
+  return artistClaims(u, artistId).some((o) => orgRoleAllows(o.role, action));
+}
+
+/** Melempar 403 (pesan jelas, membedakan bukan-anggota vs peran tidak cukup vs belum terverifikasi). */
+export function assertActForArtist(u: AuthUser | null, artistId: string, action: ArtistAction): void {
+  if (canActForArtist(u, artistId, action)) return;
+  const claims = artistClaims(u, artistId);
+  if (!claims.length) throw forbidden('Anda tidak mengelola artis ini');
+  if (action === 'sign' && claims.some((o) => orgRoleAllows(o.role, 'write')))
+    throw forbidden('Verifikasi akun (KYC) wajib untuk menandatangani');
+  throw forbidden(`Peran ${claims.map((o) => o.role).join('/')} hanya boleh membaca; aksi ini butuh OWNER, ADMIN, atau MEMBER`);
+}
+
+/** ID artis yang dapat diakses user pada `action` (default baca). Manajemen/label lewat orgs[].artistId. */
+export function managedArtistIds(u: AuthUser | null, action: ArtistAction = 'read'): string[] {
+  if (!u) return [];
+  if (action === 'sign' && u.kyc !== true) return [];
+  const ids = u.orgs.filter((o) => (o.artistId ?? o.artist_id) && orgRoleAllows(o.role, action)).map((o) => (o.artistId ?? o.artist_id) as string);
+  return [...new Set(ids)];
 }

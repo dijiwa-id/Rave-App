@@ -81,10 +81,12 @@ export async function seed({ db, log }: ServiceContext) {
         artistId: SEED.artists[0].id,
       });
 
-    // KYC terverifikasi untuk promotor (individu + badan) dan artis Senja
+    // KYC terverifikasi untuk promotor (individu + badan), artis Senja, dan manajer Nada
     for (const k of [
       { user: U.promotor, org: SEED.orgs.pensiPromotor, level: 'BUSINESS', name: 'Laras Wulandari', idn: '3174012345678901' },
       { user: U.artist, org: SEED.orgs.senjaArtist, level: 'INDIVIDUAL', name: 'Sekar Ayu', idn: '3273019876543210' },
+      // Manajer menandatangani kontrak booking sebagai pihak manajemen → wajib terverifikasi (#46).
+      { user: U.manager, org: SEED.orgs.nadaManagement, level: 'INDIVIDUAL', name: 'Dimas Manajer', idn: '3171012003900003' },
     ]) {
       const exists = await tx.query(`SELECT 1 FROM kyc_submissions WHERE user_id = $1 AND status = 'VERIFIED'`, [k.user]);
       if (exists.rowCount) continue;

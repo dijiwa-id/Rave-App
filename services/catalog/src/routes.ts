@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { forbidden, HttpError, isPublicMediaFile, managedArtistIds, notFound, reqLocale, verifyMediaSig, z, type AuthUser, type ServiceContext } from '@rave/service-kit';
+import { type ArtistAction, forbidden, HttpError, isPublicMediaFile, canActForArtist, notFound, reqLocale, verifyMediaSig, z, type AuthUser, type ServiceContext } from '@rave/service-kit';
 import { ARTIST_SUMMARY_COLS, EPISODE_COLS, EPISODE_VISIBLE, RELEASE_SUMMARY_SELECT, SHOW_COLS, SHOW_VISIBLE, TRACK_SELECT, isUuid, releaseFull } from './queries.js';
 import { UPLOAD_DIR } from './storage.js';
 import { demoArtFile, QueueFullError } from './demo-art.js';
@@ -10,9 +10,10 @@ import { GENRES } from '@rave/domain';
 
 const GENRE_META = new Map(GENRES.map((g) => [g.id, g]));
 
-export function canManageArtist(u: AuthUser | null, artistId: string) {
+export function canManageArtist(u: AuthUser | null, artistId: string, action: ArtistAction = 'write') {
   // Admin back office tidak mengelola karya artis (audit go-live A1); moderasi lewat /v1/admin/* (qc.review).
-  return !!u?.roles.includes('service') || managedArtistIds(u).includes(artistId);
+  // Matriks peran pusat (#46): baca = semua peran org; tulis = OWNER/ADMIN/MEMBER.
+  return !!u?.roles.includes('service') || canActForArtist(u, artistId, action);
 }
 
 /**
@@ -186,7 +187,7 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
     const { id } = req.params as { id: string };
     if (!isUuid(id)) throw notFound('Rilis');
     const r = await releaseFull(db, id);
-    if (!r || (r.status !== 'LIVE' && !canManageArtist(req.user, r.artist_id))) throw notFound('Rilis');
+    if (!r || (r.status !== 'LIVE' && !canManageArtist(req.user, r.artist_id, 'read'))) throw notFound('Rilis');
     delete r.artist_id;
     return r;
   });

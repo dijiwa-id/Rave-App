@@ -23,6 +23,7 @@ import {
   type ServiceContext,
   isSuperAdmin,
   managedArtistIds,
+  assertActForArtist,
   patchOf,
   assertNotSuspended,
 } from '@rave/service-kit';
@@ -167,7 +168,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           [id, slug, b.org_id, b.booking_id ?? null, b.title, b.description, b.city, b.venue_name, b.venue_address, b.starts_at, b.ends_at, b.poster_url ?? null, [], b.rules ?? null, req.user!.sub],
         );
         // Line-up baru hanya memuat artis yang sudah menyetujui (B3b #12); sisanya menunggu persetujuan.
-        await syncLineup(tx, { id, title: b.title, city: b.city, starts_at: b.starts_at, artist_ids: [] }, b.artist_ids, { id: req.user!.sub, managed: managedArtistIds(req.user) });
+        await syncLineup(tx, { id, title: b.title, city: b.city, starts_at: b.starts_at, artist_ids: [] }, b.artist_ids, { id: req.user!.sub, managed: managedArtistIds(req.user, 'write') });
         await insertTypes(tx, id, b.ticket_types);
         await audit(tx, { actorId: req.user!.sub, action: 'event.create', entity: 'event', entityId: id, data: { title: b.title, org_id: b.org_id } });
       });
@@ -197,7 +198,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         if (set.length)
           await tx.query(`UPDATE events SET ${set.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1`, [e.id, ...set.map((c) => (b as any)[c] ?? null)]);
         if (b.artist_ids)
-          await syncLineup(tx, { id: e.id, title: b.title ?? e.title, city: b.city ?? e.city, starts_at: b.starts_at ?? e.starts_at, artist_ids: e.artist_ids }, b.artist_ids, { id: req.user!.sub, managed: managedArtistIds(req.user) });
+          await syncLineup(tx, { id: e.id, title: b.title ?? e.title, city: b.city ?? e.city, starts_at: b.starts_at ?? e.starts_at, artist_ids: e.artist_ids }, b.artist_ids, { id: req.user!.sub, managed: managedArtistIds(req.user, 'write') });
         if (rescheduled) {
           await tx.query(`UPDATE events SET rescheduled_at = now() WHERE id = $1`, [e.id]);
           const days = settings.num('refund.reschedule_opt_out_days');
@@ -254,7 +255,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     a.post('/v1/ticketing/events/:id/lineup/:artistId/approve', async (req) => {
       const { id, artistId } = req.params as { id: string; artistId: string };
       if (!isUuid(id) || !isUuid(artistId)) throw notFound('Permintaan');
-      if (!managedArtistIds(req.user).includes(artistId)) throw forbidden('Anda tidak mengelola artis ini');
+      assertActForArtist(req.user, artistId, 'write');
       return db.tx(async (tx) => {
         const e = (await tx.query(`SELECT * FROM events WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         const r = e && (await tx.query(`SELECT status FROM event_artist_requests WHERE event_id = $1 AND artist_id = $2`, [id, artistId])).rows[0];
@@ -272,7 +273,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     a.post('/v1/ticketing/events/:id/lineup/:artistId/decline', async (req) => {
       const { id, artistId } = req.params as { id: string; artistId: string };
       if (!isUuid(id) || !isUuid(artistId)) throw notFound('Permintaan');
-      if (!managedArtistIds(req.user).includes(artistId)) throw forbidden('Anda tidak mengelola artis ini');
+      assertActForArtist(req.user, artistId, 'write');
       const b = decideBody.parse(req.body ?? {});
       await db.tx(async (tx) => {
         const r = await tx.query(

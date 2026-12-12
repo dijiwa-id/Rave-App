@@ -291,7 +291,7 @@ export async function artistRoutes(app: FastifyInstance, { db, log }: ServiceCon
 
   app.get('/v1/booking/artists/:artistId/calendar', { preHandler: requireAuth }, async (req) => {
     const { artistId } = req.params as { artistId: string };
-    assertManageArtist(req.user, artistId);
+    assertManageArtist(req.user, artistId, 'read');
     const { from, to } = range(req.query);
     const data = await db.query(
       `SELECT id, artist_id, lower(period)::text AS start_date, (upper(period) - 1)::text AS end_date, status, booking_id, note
@@ -349,7 +349,7 @@ export async function artistRoutes(app: FastifyInstance, { db, log }: ServiceCon
   // ---------- Split fee band & kru (REQ-B2B-13) ----------
   app.get('/v1/booking/artists/:artistId/fee-splits', { preHandler: requireAuth }, async (req) => {
     const { artistId } = req.params as { artistId: string };
-    assertManageArtist(req.user, artistId);
+    assertManageArtist(req.user, artistId, 'read');
     return { items: await db.query(`SELECT label, party_id, pct FROM fee_splits WHERE artist_id=$1 ORDER BY position`, [artistId]) };
   });
 

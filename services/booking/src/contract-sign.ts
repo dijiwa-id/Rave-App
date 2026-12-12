@@ -8,7 +8,7 @@ import {
   type ContractStatus,
   type SignParty,
 } from '@rave/domain';
-import { audit, conflict, forbidden, managedArtistIds, notFound, publish, unprocessable, type AuthUser, type Client, type Db } from '@rave/service-kit';
+import { artistClaims, audit, canActForArtist, conflict, forbidden, notFound, orgRoleAllows, publish, unprocessable, type AuthUser, type Client, type Db } from '@rave/service-kit';
 import { bookingCommission, isPromotorMember, type BookingRow } from './common.js';
 import { enqueueContractJob } from './contract-jobs.js';
 import { contractAudit } from './routes-contracts.js';
@@ -19,10 +19,21 @@ const PARTY_LABEL: Record<SignParty, string> = { promotor: 'Promotor', managemen
 
 /** Apakah pengguna berhak bertindak sebagai `party` pada booking ini (RBAC per pihak). */
 export function canSignAs(u: AuthUser | null, b: BookingRow, party: SignParty): boolean {
+  // Matriks #46: semua pihak = akun terverifikasi (kyc) + peran OWNER/ADMIN/MEMBER; VIEWER/FINANCE tidak boleh.
+  if (!u || u.kyc !== true) return false;
+  if (party === 'promotor') return u.orgs.some((o) => o.id === b.promotor_org_id && o.type === 'PROMOTOR' && orgRoleAllows(o.role, 'write'));
+  if (party === 'management') return canActForArtist(u, b.artist_id, 'sign');
+  return !!b.artist_org_id && u.orgs.some((o) => o.id === b.artist_org_id && o.type === 'ARTIST' && orgRoleAllows(o.role, 'write'));
+}
+
+/** Anggota pihak mana pun (peran/kyc apa pun) — untuk membedakan "bukan pihak" dari "peran/verifikasi kurang". */
+function isMemberOfAnyParty(u: AuthUser | null, b: BookingRow): boolean {
   if (!u) return false;
-  if (party === 'promotor') return isPromotorMember(u, b.promotor_org_id);
-  if (party === 'management') return managedArtistIds(u).includes(b.artist_id);
-  return !!b.artist_org_id && u.orgs.some((o) => o.id === b.artist_org_id && o.type === 'ARTIST');
+  return (
+    isPromotorMember(u, b.promotor_org_id) ||
+    artistClaims(u, b.artist_id).length > 0 ||
+    (!!b.artist_org_id && u.orgs.some((o) => o.id === b.artist_org_id && o.type === 'ARTIST'))
+  );
 }
 
 /** Pihak yang sedang ditunggu & boleh dimainkan pengguna; melempar 403/409 bila bukan gilirannya. */
@@ -32,7 +43,11 @@ async function resolveTurn(db: Db, u: AuthUser | null, contractId: string) {
   const b = (await db.one<BookingRow>(`SELECT * FROM bookings WHERE id=$1`, [k.booking_id]))!;
   const turn = expectedSigner(k.status as ContractStatus);
   const involved = (['promotor', 'management', 'artist'] as const).some((p) => canSignAs(u, b, p));
-  if (!involved) throw forbidden('Bukan pihak dalam kontrak ini');
+  if (!involved) {
+    if (isMemberOfAnyParty(u, b))
+      throw forbidden(u!.kyc === true ? 'Peran Anda (VIEWER/FINANCE) tidak boleh menandatangani; butuh OWNER, ADMIN, atau MEMBER' : 'Verifikasi akun (KYC) wajib untuk menandatangani kontrak');
+    throw forbidden('Bukan pihak dalam kontrak ini');
+  }
   if (!turn) throw conflict(isContractLocked(k.status) ? `Kontrak sudah final (${k.status})` : `Kontrak belum menunggu tanda tangan (${k.status})`);
   if (!canSignAs(u, b, turn)) throw conflict(`Saat ini giliran ${PARTY_LABEL[turn]} menandatangani`);
   if (!k.draft_key || !k.draft_sha256) throw conflict('Dokumen PDF belum siap; coba lagi sebentar');

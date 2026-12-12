@@ -495,7 +495,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
     const k = await db.one(`SELECT * FROM contracts WHERE id=$1`, [(req.params as any).id]);
     if (!k) throw notFound('Kontrak');
     const b = await db.tx((c) => loadBooking(c, k.booking_id));
-    requireParty(req.user, b);
+    requireParty(req.user, b, true, 'read');
     return { id: k.id, booking_id: k.booking_id, template_version: k.template_version, body_markdown: k.body_markdown, sha256: k.sha256, status: k.status, created_at: k.created_at, signed_at: k.signed_at };
   });
 }
