@@ -314,7 +314,7 @@ Booking = BookingSummary & { start_time, duration_min, capacity, notes, hold_exp
   signatures: { party, signer_name, signed_at }[], show_done: { promotor: bool, management: bool },
   rating: { mine_submitted: bool, revealed: bool, received?: { scores, comment } }, dispute: Dispute | null }
 Contract = { id, booking_id, template_version, body_markdown, sha256, status: "SENT"|"SIGNED"|"VOID", created_at, signed_at }
-Dispute = { id, booking_id, by_party, reason, status: "OPEN"|"RESOLVED", outcome, note, created_at }
+Dispute = { id, booking_id, by_party, reason, status: "OPEN"|"RESOLVED", outcome, note, created_at, escalated_at: ISO|null, age_days?: number /* hanya rute admin */ }
 ```
 
 **Catatan implementasi booking (v1):**
