@@ -396,6 +396,8 @@ export interface Dispute {
   note: string | null;
   created_at: string;
   kind?: 'GENERAL' | 'FORCE_MAJEURE';
+  escalated_at?: string | null;
+  age_days?: number;
   evidence?: string | null;
   claimed_costs?: number | null;
   awarded_costs?: number | null;

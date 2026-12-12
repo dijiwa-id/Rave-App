@@ -287,7 +287,7 @@ Catatan playback: body sesi boleh menyertakan `source: "editorial"|"search"|"pro
 | `POST /v1/booking/bookings/:id/ratings` | pihak COMPLETED | `{ scores: Record<string, 1..5>, comment? }` | `{ submitted: true, revealed: bool }` (double-blind) |
 | `POST /v1/booking/bookings/:id/disputes` | pihak terkait | `{ reason }` | `Dispute` |
 | `GET /v1/booking/contracts/:id` | pihak terkait | | `Contract` |
-| `GET /v1/admin/disputes` / `POST /v1/admin/disputes/:id/resolve` | admin | `{ outcome: "RELEASE_TO_ARTIST"\|"REFUND_PROMOTOR", note }` | `Dispute` |
+| `GET /v1/admin/disputes` / `POST /v1/admin/disputes/:id/resolve` | admin (`dispute.resolve`) | `{ outcome: "RELEASE_TO_ARTIST"\|"REFUND_PROMOTOR", note }` | `Dispute` |
 
 ```ts
 RateItem = { category: "KAMPUS"|"PENSI"|"FESTIVAL"|"KORPORAT"|"WEDDING"|"CAFE_CLUB"|"SHOWCASE",
@@ -326,6 +326,7 @@ Dispute = { id, booking_id, by_party, reason, status: "OPEN"|"RESOLVED", outcome
 - Discovery dengan `date` hanya mengembalikan artis yang available. Tanpa data playback, Audience Match memakai heuristik kota asal artis.
 - `cancel`/`decline` sebelum SIGNED → `WITHDRAWN` ("Ditarik Promotor") bila dipanggil promotor, `DECLINED` ("Ditolak") bila dipanggil pihak artis/manajemen (kontrak SENT di-VOID; tanpa dana/escrow, tanpa `booking.cancelled`). Status `WITHDRAWN` (baru, terminal) melepas slot kalender seperti `DECLINED`; booking lama tetap `DECLINED`. Setelah SIGNED → `CANCELLED_BY_*`/`FORCE_MAJEURE` + event `booking.cancelled` berisi jumlah refund/forfeit.
 - `show-done`: normalnya hanya saat `SHOW_DAY` (job memajukan BOOKED_AND_SECURED → SHOW_DAY pada hari-H). **Dev fast clock** (`RAVE_FAST_CLOCK=1`, default aktif bila NODE_ENV≠production): show-done boleh kapan saja setelah BOOKED_AND_SECURED, auto-complete 60 dtk, jendela dispute finance 30 dtk.
+- **Eskalasi sengketa (#11):** job `dispute-escalation` menandai sengketa `OPEN` yang lebih tua dari `booking.dispute_escalation_days` (default 14 hari, Super Admin → Booking) dengan `escalated_at` + event `booking.dispute.escalated` (notifikasi ke kedua pihak) + audit `dispute.escalate`. **Dana tetap ditahan di escrow; status booking tidak berubah; tidak ada refund/pencairan otomatis** — hanya putusan mediator yang melepas dana. `GET /v1/admin/disputes` menambah `age_days` & `escalated_at` pada tiap `Dispute` dan mengurutkan: OPEN dulu, yang dieskalasi dulu, lalu tertua dulu.
 - Admin resolve dispute: `RELEASE_TO_ARTIST` → SETTLED + pencairan; `REFUND_PROMOTOR` → CANCELLED_BY_ARTIST + refund penuh (event `booking.dispute.resolved`).
 
 ## 6. Finance (REQ-B2B-04, REQ-PAY-01..05)

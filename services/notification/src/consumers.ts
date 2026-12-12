@@ -368,6 +368,20 @@ export function consumers(ctx: ServiceContext): Consumers {
       await notifyUsers(tx, await orgRecipients(tx, p.promotorOrgId), e.id, { ...msg, link: `/promotor/bookings/${p.bookingId}` });
     },
 
+    // Sengketa melewati tenggat → para pihak diberi tahu bahwa mediator RAVE menanganinya & dana aman ditahan (tanpa refund/pencairan otomatis).
+    // Admin dengan izin `dispute.resolve`: belum ada read model penerima admin di notification (peran ada di IAM) — mereka melihatnya
+    // lewat Dispute Center (lencana "Dieskalasi", diurut teratas) & KPI dispute di dashboard admin.
+    'booking.dispute.escalated': async (e, tx) => {
+      const p = e.payload;
+      const msg = {
+        category: 'booking' as const,
+        title: 'Sengketa dieskalasi ke mediator RAVE',
+        body: `Sengketa booking${p.eventName ? ` "${p.eventName}"` : ''} sudah ${p.ageDays} hari belum diputus dan kini dieskalasi ke mediator RAVE. Dana tetap aman ditahan di escrow sampai ada putusan; tidak ada pencairan atau refund otomatis.`,
+      };
+      if (p.artistId) await notifyUsers(tx, await artistRecipients(tx, p.artistId), e.id, { ...msg, link: `/studio/bookings/${p.bookingId}` });
+      await notifyUsers(tx, await orgRecipients(tx, p.promotorOrgId), e.id, { ...msg, link: `/promotor/bookings/${p.bookingId}` });
+    },
+
     // ---- Tiket & rilis ----
     'ticketing.order.paid': async (e, tx) => {
       const p = e.payload;
