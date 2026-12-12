@@ -569,9 +569,9 @@ export const SETTINGS: SettingDef[] = [
     group: 'transcoding',
     label: 'Rilis wajib menunggu persetujuan split',
     description:
-      'Aktif (bawaan) = QC baru bisa menyetujui rilis setelah semua pihak split MASTER/PUBLISHING menyetujui bagiannya (REQ-STU-02). Mati = persetujuan admin RAVE / Super Admin di QC sudah cukup; split yang belum disetujui tetap tercatat & bisa disetujui pihaknya kemudian.',
+      'Aktif = QC baru bisa menyetujui rilis setelah semua pihak split MASTER/PUBLISHING menyetujui bagiannya (REQ-STU-02). Mati (bawaan, fase awal) = persetujuan admin RAVE / Super Admin di QC sudah cukup; split yang belum disetujui tetap tercatat & bisa disetujui pihaknya kemudian.',
     type: 'boolean',
-    default: true,
+    default: false,
     consumers: ['catalog'],
   },
   { key: 'catalog.isrc_registrant_code', group: 'transcoding', label: 'Kode pendaftar ISRC RAVE', description: 'Format CC-XXX (kode negara + kode pendaftar dari agensi ISRC nasional, mis. PAPPRI/IFPI). Bila diisi, lagu tanpa ISRC otomatis diberi CC-XXX-YY-NNNNN dengan nomor urut per tahun (tidak berulang). Kosong = tidak ada ISRC otomatis; artis/label wajib mengisi ISRC sendiri dan QC melihat "ISRC kosong".', type: 'string', default: '', consumers: ['catalog'] },

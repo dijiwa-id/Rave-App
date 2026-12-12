@@ -154,10 +154,10 @@ describe.skipIf(!PG_URL)('catalog: persetujuan split & QC (Postgres asli)', () =
     expect((await q(`SELECT status FROM releases WHERE id=$1`, [rel]))[0].status).toBe('LIVE');
   });
 
-  it('bawaan registri: QC wajib menunggu persetujuan split (aktif)', async () => {
+  it('bawaan registri: QC tidak terkunci persetujuan split (mati, fase awal)', async () => {
     const { SETTINGS } = await import('@rave/domain');
     const def = SETTINGS.find((x) => x.key === 'catalog.qc_require_split_approval');
     expect(def).toBeDefined();
-    expect(def!.default).toBe(true);
+    expect(def!.default).toBe(false);
   });
 });
