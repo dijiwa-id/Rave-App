@@ -2,6 +2,7 @@ import { createService, config } from '@rave/service-kit';
 import { routes } from './routes.js';
 import { adminRoutes } from './admin.js';
 import { reportRoutes } from './reports.js';
+import { privacyRoutes } from './privacy.js';
 import { seed } from './seed.js';
 import { oauthRoutes } from './oauth.js';
 import { verificationRoutes } from './verification.js';
@@ -23,6 +24,7 @@ const svc = createService({
     await deviceRoutes(app, ctx);
     await reportRoutes(app, ctx);
     await premiumRoutes(app, ctx);
+    await privacyRoutes(app, ctx);
   },
   // RAVE Pro: proyeksi status langganan org dari finance (badge, gating klien, batas roster).
   consumers: () => ({

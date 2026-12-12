@@ -126,6 +126,35 @@ check('promotor KYC terverifikasi', promotor.user.kyc_status === 'VERIFIED', pro
   const cfgT = await call(null, 'GET', '/v1/platform/config');
   check('default tema aplikasi dengar publik = dark', cfgT.data?.settings?.['appearance.player_theme'] === 'dark', cfgT.data?.settings?.['appearance.player_theme']);
 }
+// UU PDP: riwayat consent (append-only, tanpa duplikat) & ekspor data pribadi lintas service.
+{
+  const before = await call(fan.access_token, 'GET', '/v1/me/consents/history?limit=500');
+  const n0 = before.data?.data?.length ?? -1;
+  const cur = (await call(fan.access_token, 'GET', '/v1/me/consents')).data?.data?.find((c: any) => c.purpose === 'marketing');
+  const flip = !(cur?.granted ?? false);
+  const c1 = await call(fan.access_token, 'PUT', '/v1/me/consents', { purpose: 'marketing', granted: flip });
+  const c2 = await call(fan.access_token, 'PUT', '/v1/me/consents', { purpose: 'marketing', granted: flip });
+  const after = await call(fan.access_token, 'GET', '/v1/me/consents/history?limit=500');
+  check('riwayat consent: perubahan tercatat sekali, pengulangan nilai sama tidak', c1.status === 200 && c2.status === 200 && after.data?.data?.length === n0 + 1 && after.data.data[0].purpose === 'marketing' && after.data.data[0].granted === flip, [n0, after.data?.data?.length]);
+  const bad = await call(fan.access_token, 'PUT', '/v1/me/consents', { purpose: 'lainnya', granted: true });
+  check('consent: tujuan tak dikenal ditolak (400)', bad.status === 400, bad.status);
+  const anon = await call(null, 'GET', '/v1/me/export');
+  check('ekspor data butuh login (401)', anon.status === 401, anon.status);
+  const ex = await call(fan.access_token, 'GET', '/v1/me/export');
+  const s = ex.data?.sections ?? {};
+  check(
+    'ekspor data pribadi: profil, consent & riwayat, plus bagian library/playback/notification/finance/ticketing',
+    ex.status === 200 && s.profile?.rows?.[0]?.id === fan.user.id && Array.isArray(s.consent_history?.rows) && ex.data.unavailable_services?.length === 0 &&
+      ['library.likes', 'playback.qualified_streams', 'notification.notifications', 'finance.invoices', 'ticketing.tickets'].every((k) => Array.isArray(s[k]?.rows)),
+    [ex.status, ex.data?.unavailable_services, Object.keys(s)],
+  );
+  const blob = JSON.stringify(ex.data);
+  check('ekspor tidak memuat rahasia (kunci QR, TOTP, NIK terenkripsi, kunci lisensi offline)', !/"secret"|totp_secret|id_number_enc|wrapped_key|public_key|token_hash/.test(blob));
+  const ex2 = await call(fan.access_token, 'GET', '/v1/me/export');
+  check('ekspor dibatasi frekuensinya (429)', ex2.status === 429, ex2.status);
+  const gw = await call(null, 'GET', '/internal/users/x/export');
+  check('/internal/users/*/export tidak terekspos (404)', gw.status === 404, gw.status);
+}
 const bad = await call('rusak.token.x', 'GET', '/v1/me');
 check('token rusak ditolak di gateway (401)', bad.status === 401);
 const internal = await call(null, 'GET', '/internal/tracks/x/media');

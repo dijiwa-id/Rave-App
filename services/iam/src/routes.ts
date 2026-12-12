@@ -1,3 +1,4 @@
+import { setConsent } from './privacy.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   audit,
@@ -498,12 +499,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     authed.put('/v1/me/consents', async (req) => {
       const b = z.object({ purpose: z.enum(['marketing', 'personalization', 'ads', 'aggregate_sharing']), granted: z.boolean() }).parse(req.body);
       await db.tx(async (tx) => {
-        await tx.query(
-          `INSERT INTO consents (user_id, purpose, policy_version, granted) VALUES ($1,$2,$3,$4)
-           ON CONFLICT (user_id, purpose) DO UPDATE SET granted = $4, policy_version = $3, updated_at = now()`,
-          [req.user!.sub, b.purpose, POLICY_VERSION, b.granted],
-        );
-        await audit(tx, { actorId: req.user!.sub, action: 'consent.update', entity: 'consent', entityId: b.purpose, data: b, ip: ip(req) });
+        const changed = await setConsent(tx, req.user!.sub, b.purpose, b.granted);
+        if (changed) await audit(tx, { actorId: req.user!.sub, action: 'consent.update', entity: 'consent', entityId: b.purpose, data: b, ip: ip(req) });
       });
       return { data: await db.query(`SELECT purpose, policy_version, granted, updated_at FROM consents WHERE user_id = $1 ORDER BY purpose`, [req.user!.sub]) };
     });

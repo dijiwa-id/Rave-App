@@ -418,10 +418,35 @@ export default function Settings() {
       setSaving(false);
     }
   }
+  const [showHistory, setShowHistory] = useState(false);
+  const history = useQuery({
+    queryKey: ['consents-history'],
+    queryFn: () => api<{ data: { id: number; purpose: string; granted: boolean; created_at: string }[] }>('/v1/me/consents/history', { query: { limit: 50 } }),
+    enabled: showHistory,
+  });
+  const [exporting, setExporting] = useState(false);
+  async function exportData() {
+    setExporting(true);
+    try {
+      const data = await api('/v1/me/export');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `rave-data-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(s.exportDone);
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setExporting(false);
+    }
+  }
   async function setConsent(purpose: string, value: boolean) {
     try {
       await api('/v1/me/consents', { method: 'PUT', body: { purpose, granted: value } });
       qc.invalidateQueries({ queryKey: ['consents'] });
+      qc.invalidateQueries({ queryKey: ['consents-history'] });
     } catch (e) {
       toast.error(e);
     }
@@ -751,6 +776,31 @@ export default function Settings() {
                 );
               })}
               {consents.isError && <p className="px-5 pb-4 text-sm text-red-400">{s.consentsFailed}</p>}
+              <Row label={s.historyTitle} desc={s.historyDesc} keywords="riwayat history consent pdp" stack>
+                <Button variant="outline" size="sm" onClick={() => setShowHistory((v) => !v)}>
+                  {showHistory ? s.historyHide : s.historyShow}
+                </Button>
+                {showHistory && (
+                  <ul className="mt-3 space-y-1.5 text-sm">
+                    {history.data?.data.length === 0 && <li className="text-white/60">{s.historyEmpty}</li>}
+                    {history.data?.data.map((h) => (
+                      <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          {s.consents[h.purpose as (typeof CONSENTS)[number]]?.[0] ?? h.purpose} — {h.granted ? s.consentGranted : s.consentRevoked}
+                        </span>
+                        <time className="text-white/60" dateTime={h.created_at}>
+                          {new Date(h.created_at).toLocaleString()}
+                        </time>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Row>
+              <Row label={s.exportTitle} desc={s.exportDesc} keywords="ekspor export unduh data pribadi pdp">
+                <Button variant="outline" size="sm" icon={<Download className="size-4" />} loading={exporting} onClick={exportData}>
+                  {s.exportCta}
+                </Button>
+              </Row>
             </Section>
 
             <Section id="security" title={s.sections.security}>

@@ -1,3 +1,4 @@
+import { sharedCity } from './consent.js';
 import type { FastifyInstance } from 'fastify';
 import { resolvePlayback, type AudioMeta, type Renditions } from '@rave/domain/audio';
 import { Readable } from 'node:stream';
@@ -76,6 +77,7 @@ export async function sessionRoutes(app: FastifyInstance, { db, name }: ServiceC
     // Master asli & rendisi khusus Premium hanya bisa diambil lewat URL bertanda tangan (catalog memverifikasi; kedaluwarsa
     // bersama sesi). Rendisi gratis (AAC 64/160) & URL eksternal data demo dikembalikan apa adanya.
     const audioUrl = signProtectedMediaUrl(choice.url, ttlSec);
+    const sessionCity = await sharedCity(name, user && !user.roles.includes('service') ? user.sub : null, user?.city);
     await db.tx(async (tx) => {
       await tx.query(
         `INSERT INTO sessions (id, user_id, track_id, episode_id, artist_id, quality, codec_label, city, source, preview_only, audio_url, duration_ms, expires_at)
@@ -88,7 +90,7 @@ export async function sessionRoutes(app: FastifyInstance, { db, name }: ServiceC
           media.artist_id ?? null,
           quality,
           choice.codec_label,
-          user?.city ?? null,
+          sessionCity,
           b.source ?? 'library',
           previewOnly,
           audioUrl,

@@ -2,6 +2,7 @@ import { createService, config } from '@rave/service-kit';
 import { completeEventsJob, consumers, expireJob, refundCancelledJob } from './consumers.js';
 import { reportRoutes } from './reports.js';
 import { routes } from './routes.js';
+import { userExportRoutes } from './user-export.js';
 import { seed } from './seed.js';
 
 const svc = createService({
@@ -11,6 +12,7 @@ const svc = createService({
   migrationsDir: new URL('../migrations/', import.meta.url),
   routes: async (app, ctx) => {
     await routes(app, ctx);
+    userExportRoutes(app, ctx);
     await reportRoutes(app, ctx);
   },
   consumers,
