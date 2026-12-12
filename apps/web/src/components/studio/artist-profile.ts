@@ -77,3 +77,16 @@ export function readImageSize(file: File): Promise<{ w: number; h: number }> {
     img.src = url;
   });
 }
+
+/** Batas panjang nama artis (selaras dengan validasi PUT /v1/studio/artists/:artistId/name). */
+export const ARTIST_NAME_MIN = 2;
+export const ARTIST_NAME_MAX = 80;
+
+/** Validasi nama artis di klien sebelum dikirim: dipangkas, 2–80 karakter, dan harus berbeda dari nama saat ini. */
+export function artistNameError(input: string, current: string): 'short' | 'long' | 'same' | null {
+  const v = input.trim();
+  if (v.length < ARTIST_NAME_MIN) return 'short';
+  if (v.length > ARTIST_NAME_MAX) return 'long';
+  if (v === current.trim()) return 'same';
+  return null;
+}

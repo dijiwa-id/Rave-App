@@ -2457,5 +2457,32 @@ console.log('\n▶ Langganan Premium (B2C)');
   await call(SA, 'POST', '/v1/admin/platform/settings/reset', { keys: ['subscription.enabled'], reason: 'selesai uji e2e Premium' });
 }
 
+{
+  // Ubah nama artis: anggota langsung org artis ber-KYC; artis terverifikasi lewat tinjauan admin; slug tetap; nama org IAM ikut.
+  console.log('\n▶ Ubah nama artis');
+  const SENJA = SEED.artists[0];
+  const ART = (await login(SEED.emails.artist)).access_token;
+  const MGR = (await login(SEED.emails.manager)).access_token;
+  const SA = (await login(SEED.emails.superadmin)).access_token;
+  const st = await call(ART, 'GET', `/v1/studio/artists/${SENJA.id}/name`);
+  check('status nama: pemilik Senja ber-KYC boleh, artis terverifikasi', st.status === 200 && st.data?.can_rename === true && st.data.verified === true, st.data);
+  const mg = await call(MGR, 'PUT', `/v1/studio/artists/${SENJA.id}/name`, { name: 'Senja Diambil Manajer' });
+  check('manajer (akses lewat manajemen) tidak bisa mengubah nama (403)', mg.status === 403, mg.status);
+  const sub = await call(ART, 'PUT', `/v1/studio/artists/${SENJA.id}/name`, { name: 'Senja Kolektif Baru' });
+  const pub0 = await call(null, 'GET', `/v1/catalog/artists/${SENJA.slug}`);
+  check('artis terverifikasi: pengajuan PENDING, nama publik belum berubah', sub.data?.status === 'PENDING' && pub0.data?.name === SENJA.name, [sub.status, sub.data, pub0.data?.name]);
+  const qn = await call(SA, 'GET', '/v1/admin/qc/artist-names');
+  check('antrean admin memuat pengajuan nama', qn.status === 200 && qn.data?.data?.some((x: any) => x.artist_id === SENJA.id && x.pending_name === 'Senja Kolektif Baru'), qn.status);
+  const ok = await call(SA, 'POST', `/v1/admin/qc/artist-names/${SENJA.id}/decision`, { approve: true });
+  const pub1 = await call(null, 'GET', `/v1/catalog/artists/${SENJA.slug}`);
+  check('disetujui: nama publik berubah, slug lama tetap jalan', ok.status === 200 && pub1.status === 200 && pub1.data?.name === 'Senja Kolektif Baru' && pub1.data.slug === SENJA.slug, [ok.status, pub1.data?.name]);
+  const me = await until(() => call(ART, 'GET', '/v1/me'), (r) => r.data?.orgs?.some((o: any) => o.artist_id === SENJA.id && o.name === 'Senja Kolektif Baru'), 15000, 500);
+  check('nama org artis di IAM ikut berubah (event)', me.data?.orgs?.some((o: any) => o.artist_id === SENJA.id && o.name === 'Senja Kolektif Baru'), me.data?.orgs?.map((o: any) => o.name));
+  // Pulihkan nama seed agar run berikutnya konsisten.
+  await call(ART, 'PUT', `/v1/studio/artists/${SENJA.id}/name`, { name: SENJA.name });
+  const back = await call(SA, 'POST', `/v1/admin/qc/artist-names/${SENJA.id}/decision`, { approve: true });
+  check('nama seed dipulihkan', back.status === 200 && back.data?.name === SENJA.name, back.data);
+}
+
 console.log(`\n${failed ? '\x1b[31m' : '\x1b[32m'}${passed} lulus, ${failed} gagal\x1b[0m\n`);
 process.exit(failed ? 1 : 0);

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, badRequest, config, conflict, isSuperAdmin, forbidden, notFound, publish, requirePermission, settings, unauthorized, wakeJob, z, type Client, type Job, type ServiceContext, patchOf } from '@rave/service-kit';
 import { EPISODE_VISIBLE, isUuid, releaseFull, releasesFull } from './queries.js';
+import { publishArtist } from './artists.js';
 import { open as fsOpen } from 'node:fs/promises';
 import { join } from 'node:path';
 import { imageSize, UPLOAD_DIR } from './storage.js';
@@ -376,6 +377,42 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
         await publish(tx, 'catalog.release.changes_reviewed', id, { releaseId: id, artistId: r.artist_id, title, approved: b.approve, reason: b.approve ? null : b.reason! });
         await audit(tx, { actorId: req.user!.sub, action: b.approve ? 'qc.changes_approve' : 'qc.changes_reject', entity: 'release', entityId: id, data: { ...b, changes: ch }, ip: req.ip });
         return { id, approved: b.approve };
+      });
+    });
+
+    // ---- Pengajuan nama artis terverifikasi (Artist Studio) — slug tidak berubah ----
+    s.get('/v1/admin/qc/artist-names', async () => {
+      const rows = await db.query(
+        `SELECT id AS artist_id, slug, image_url, name AS current_name, pending_name, pending_name_at AS submitted_at
+           FROM artists WHERE pending_name IS NOT NULL ORDER BY pending_name_at`,
+      );
+      return { data: rows };
+    });
+
+    s.post('/v1/admin/qc/artist-names/:artistId/decision', async (req) => {
+      const { artistId } = req.params as { artistId: string };
+      if (!isUuid(artistId)) throw notFound('Artis');
+      const b = z.object({ approve: z.boolean(), reason: z.string().trim().max(1000).optional() }).parse(req.body);
+      if (!b.approve && (b.reason ?? '').length < 5) throw badRequest('Alasan penolakan nama wajib diisi (min. 5 karakter)');
+      return db.tx(async (tx) => {
+        const a = (await tx.query(`SELECT name, pending_name FROM artists WHERE id = $1 FOR UPDATE`, [artistId])).rows[0];
+        if (!a) throw notFound('Artis');
+        if (!a.pending_name) throw conflict('Tidak ada pengajuan nama untuk artis ini');
+        if (b.approve)
+          await tx.query(
+            `UPDATE artists SET name = pending_name, pending_name = NULL, pending_name_at = NULL, pending_name_by = NULL, name_review_note = NULL, updated_at = now() WHERE id = $1`,
+            [artistId],
+          );
+        else
+          await tx.query(
+            `UPDATE artists SET pending_name = NULL, pending_name_at = NULL, pending_name_by = NULL, name_review_note = $2, updated_at = now() WHERE id = $1`,
+            [artistId, b.reason],
+          );
+        const name = b.approve ? a.pending_name : a.name;
+        await publish(tx, 'catalog.artist.name_reviewed', artistId, { artistId, name, pendingName: a.pending_name, approved: b.approve, reason: b.approve ? null : b.reason! });
+        await audit(tx, { actorId: req.user!.sub, action: b.approve ? 'qc.artist_name_approve' : 'qc.artist_name_reject', entity: 'artist', entityId: artistId, data: { ...b, from: a.name, to: a.pending_name }, ip: req.ip });
+        if (b.approve) await publishArtist(tx, artistId);
+        return { artist_id: artistId, approved: b.approve, name };
       });
     });
 
