@@ -42,6 +42,15 @@ else ok "OFFLINE_KEY tidak diset — kunci unduhan offline diturunkan dari KYC_K
 dupes="$(for n in JWT_SECRET INTERNAL_SERVICE_SECRET MEDIA_SIGNING_SECRET PG_WEBHOOK_SECRET KYC_KEY OFFLINE_KEY; do get "$n"; done | grep -v '^$' | sort | uniq -d)"
 [ -z "$dupes" ] || err "ada secret yang sama dipakai ulang — buat nilai unik per secret"
 
+# 2b. JWT RS256 (#39): flag RS256 tanpa kunci = IAM gagal start / tidak bisa menerbitkan token
+SA="$(get JWT_SIGN_ALG)"
+if [ -n "$SA" ] && [ "$SA" != HS256 ] && [ "$SA" != RS256 ]; then err "JWT_SIGN_ALG='$SA' tidak dikenal (HS256|RS256)"
+elif [ "$SA" = RS256 ]; then
+  if [ -z "$(get JWT_PRIVATE_KEY_PEM)$(get JWT_PRIVATE_KEY_FILE)" ]; then err "JWT_SIGN_ALG=RS256 tetapi JWT_PRIVATE_KEY_PEM/FILE kosong"
+  elif [ -z "$(get JWT_PUBLIC_JWKS)$(get JWT_PUBLIC_JWKS_FILE)" ]; then warn "JWT_SIGN_ALG=RS256 tanpa JWT_PUBLIC_JWKS[_FILE] — service selain IAM tidak bisa memverifikasi (taruh JWKS di semua service)"
+  else ok "JWT RS256: kunci privat & JWKS terisi (rotasi: docs/DEPLOYMENT.md)"; fi
+else ok "JWT_SIGN_ALG=HS256 (bawaan)"; fi
+
 # 3. Database
 DBURL="$(get DATABASE_URL)"; PGPW="$(get POSTGRES_PASSWORD)"
 if [ -n "$DBURL" ]; then

@@ -2,6 +2,7 @@ export * from './config.js';
 export * from './db.js';
 export * from './errors.js';
 export * from './auth.js';
+export { publicJwks, resetJwtKeysForTests, signAlg, rsaThumbprint, type SignAlg, type PublicJwk } from './jwt-keys.js';
 export * from './access.js';
 export * from './bus.js';
 export * from './suspension.js';

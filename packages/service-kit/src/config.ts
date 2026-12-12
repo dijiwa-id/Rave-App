@@ -85,6 +85,12 @@ if (!config.isDev) {
   if (off !== undefined && off.trim().length < 32) bad.push('OFFLINE_KEY (kosong/kurang dari 32 karakter — isi nilai acak ≥ 32 karakter atau hapus barisnya agar diturunkan dari KYC_KEY)');
   else if (off && [process.env.KYC_KEY, process.env.JWT_SECRET, process.env.INTERNAL_SERVICE_SECRET, process.env.MEDIA_SIGNING_SECRET, process.env.PG_WEBHOOK_SECRET].includes(off))
     bad.push('OFFLINE_KEY (sama dengan secret lain — buat nilai unik)');
+  // JWT RS256 (#39): alg tak dikenal / RS256 tanpa kunci apa pun = konfigurasi salah (tanpa fallback diam-diam ke dev key).
+  const sa = (process.env.JWT_SIGN_ALG ?? 'HS256').trim().toUpperCase();
+  if (sa !== 'HS256' && sa !== 'RS256') bad.push('JWT_SIGN_ALG (HS256|RS256)');
+  const hasPriv = !!(process.env.JWT_PRIVATE_KEY_PEM?.trim() || process.env.JWT_PRIVATE_KEY_FILE?.trim());
+  const hasPub = !!(process.env.JWT_PUBLIC_JWKS?.trim() || process.env.JWT_PUBLIC_JWKS_FILE?.trim());
+  if (sa === 'RS256' && !hasPriv && !hasPub) bad.push('JWT_PRIVATE_KEY_PEM/FILE atau JWT_PUBLIC_JWKS (JWT_SIGN_ALG=RS256)');
   if (bad.length) throw new Error(`NODE_ENV=${config.nodeEnv} (mode produksi): set nilai produksi untuk ${bad.join(', ')}`);
 }
 

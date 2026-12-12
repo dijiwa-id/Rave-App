@@ -114,6 +114,18 @@ const manager = await login(SEED.emails.manager);
 const promotor = await login(SEED.emails.promotor);
 const admin = await login(SEED.emails.admin);
 check('login OTP 4 akun demo', !!fan.access_token && !!manager.access_token && !!promotor.access_token && !!admin.access_token);
+{
+  // JWT (#39 tahap 1): JWKS publik hanya berisi kunci publik; alg token mengikuti JWT_SIGN_ALG (default HS256) dan diterima semua service.
+  const jw = await call(null, 'GET', '/.well-known/jwks.json');
+  const jwBlob = JSON.stringify(jw.data);
+  check('JWKS publik: 200, cache publik, hanya kunci publik RS256', jw.status === 200 && /public/.test(jw.headers.get('cache-control') ?? '') && Array.isArray(jw.data?.keys) && jw.data.keys.every((k: any) => k.kty === 'RSA' && k.alg === 'RS256' && k.kid && k.n && k.e && !k.d && !k.p && !k.q), [jw.status, jwBlob.slice(0, 120)]);
+  const wantAlg = process.env.JWT_SIGN_ALG?.toUpperCase() === 'RS256' ? 'RS256' : 'HS256';
+  const hdr = JSON.parse(Buffer.from(String(fan.access_token).split('.')[0], 'base64url').toString());
+  check(`token akses ${wantAlg} (sesuai JWT_SIGN_ALG)${wantAlg === 'RS256' ? ' dengan kid yang ada di JWKS' : ''}`, hdr.alg === wantAlg && (wantAlg === 'HS256' || jw.data?.keys?.some((k: any) => k.kid === hdr.kid)), hdr);
+  const none = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: SEED.users.superadmin, roles: ['superadmin'], iss: 'rave-iam', aud: 'rave', exp: Math.floor(Date.now() / 1000) + 600 })).toString('base64url')}.`;
+  const noneR = await call(none, 'GET', '/v1/me');
+  check('token alg=none ditolak (401)', noneR.status === 401, noneR.status);
+}
 check('manajer mendapat akses artis Senja', manager.user.orgs.some((o: any) => o.artist_id === SEED.artists[0].id), manager.user.orgs);
 check('promotor KYC terverifikasi', promotor.user.kyc_status === 'VERIFIED', promotor.user.kyc_status);
 // Tema aplikasi dengar tersimpan di akun (web/desktop/mobile ikut); null = default platform appearance.player_theme.

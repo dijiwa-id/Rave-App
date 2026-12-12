@@ -1,9 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT, jwtVerify, errors as joseErrors } from 'jose';
 import type { OrgType } from '@rave/domain';
 import { config } from './config.js';
 import { forbidden, unauthorized } from './errors.js';
+import { activeSigningKey, signAlg, verificationKey, type SignAlg } from './jwt-keys.js';
 
 export type PlatformRole = 'fan' | 'artist' | 'manager' | 'label' | 'promotor' | 'creator' | 'admin' | 'superadmin' | 'service';
 export type OrgRole = 'OWNER' | 'ADMIN' | 'FINANCE' | 'MEMBER' | 'VIEWER';
@@ -40,19 +41,44 @@ declare module 'fastify' {
 const key = () => new TextEncoder().encode(config.jwtSecret);
 export const ACCESS_TOKEN_TTL_SEC = 15 * 60; // REQ-IAM-01: ≤ 15 menit
 
-export async function signAccessToken(u: AuthUser, ttlSec = ACCESS_TOKEN_TTL_SEC): Promise<string> {
-  return new SignJWT({ email: u.email, name: u.name, roles: u.roles, orgs: u.orgs, city: u.city, kyc: u.kyc, premium: u.premium, admin_role: u.admin_role ?? null })
-    .setProtectedHeader({ alg: 'HS256' })
+/**
+ * `alg` bawaan mengikuti env `JWT_SIGN_ALG` (default HS256 = perilaku lama). Token RS256 membawa `kid` kunci aktif.
+ * Token service-to-service memaksa HS256 (lihat serviceToken) agar hanya IAM yang perlu memegang kunci privat.
+ */
+export async function signAccessToken(u: AuthUser, ttlSec = ACCESS_TOKEN_TTL_SEC, opts: { alg?: SignAlg } = {}): Promise<string> {
+  const alg = opts.alg ?? signAlg();
+  const jwt = new SignJWT({ email: u.email, name: u.name, roles: u.roles, orgs: u.orgs, city: u.city, kyc: u.kyc, premium: u.premium, admin_role: u.admin_role ?? null })
     .setSubject(u.sub)
     .setIssuer('rave-iam')
     .setAudience('rave')
     .setIssuedAt()
-    .setExpirationTime(`${ttlSec}s`)
-    .sign(key());
+    .setExpirationTime(`${ttlSec}s`);
+  if (alg === 'RS256') {
+    const { key, kid } = activeSigningKey();
+    return jwt.setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' }).sign(key);
+  }
+  return jwt.setProtectedHeader({ alg: 'HS256' }).sign(key());
 }
 
+/**
+ * Verifikasi lokal. Menerima HS256 (legacy, secret bersama) dan RS256 (kunci menurut `kid`); alg lain (termasuk `none`)
+ * ditolak oleh daftar `algorithms`. Pemilihan kunci mengikuti alg header: HS256 → hanya secret, RS256 → hanya kunci RSA
+ * terdaftar (tak pernah kunci publik sebagai secret HMAC = tak ada alg-confusion).
+ */
 export async function verifyAccessToken(token: string): Promise<AuthUser> {
-  const { payload } = await jwtVerify(token, key(), { issuer: 'rave-iam', audience: 'rave' });
+  const { payload } = await jwtVerify(
+    token,
+    async (header) => {
+      if (header.alg === 'HS256') return key();
+      if (header.alg === 'RS256') {
+        const k = verificationKey(header.kid);
+        if (!k) throw new joseErrors.JWSSignatureVerificationFailed('kid tidak dikenal');
+        return k;
+      }
+      throw new joseErrors.JOSEAlgNotAllowed('alg tidak diizinkan');
+    },
+    { issuer: 'rave-iam', audience: 'rave', algorithms: ['HS256', 'RS256'] },
+  );
   return {
     sub: payload.sub!,
     email: payload.email as string | undefined,
@@ -72,7 +98,7 @@ let svcToken: { token: string; exp: number } | null = null;
 export async function serviceToken(name: string): Promise<string> {
   const now = Date.now() / 1000;
   if (svcToken && svcToken.exp - 60 > now) return svcToken.token;
-  const token = await signAccessToken({ sub: `svc:${name}`, roles: ['service'], orgs: [] }, 600);
+  const token = await signAccessToken({ sub: `svc:${name}`, roles: ['service'], orgs: [] }, 600, { alg: 'HS256' });
   svcToken = { token, exp: now + 600 };
   return token;
 }

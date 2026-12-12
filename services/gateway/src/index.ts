@@ -28,6 +28,7 @@ type Upstream = Exclude<ServiceName, 'gateway'>;
 
 // Urutan penting: prefix lebih spesifik lebih dulu.
 export const ROUTES: [prefix: string, upstream: Upstream][] = [
+  ['/.well-known/jwks.json', 'iam'], // JWKS publik (#39); nginx meneruskan jalur ini ke gateway
   ['/v1/auth', 'iam'],
   ['/v1/me', 'iam'],
   ['/v1/orgs', 'iam'],
