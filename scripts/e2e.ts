@@ -1806,6 +1806,22 @@ console.log('\n▶ Akses per peran (fan, artis, manajer, promotor, admin, Super 
   const disputes = await call(S, 'GET', '/v1/admin/disputes');
   const dsp = disputes.data?.data?.find((x: any) => x.booking_id === fm.id && x.status === 'OPEN');
   check('B6: sengketa berjenis FORCE_MAJEURE dengan bukti tampil di mediasi', dsp?.kind === 'FORCE_MAJEURE' && !!dsp?.evidence && dsp?.claimed_costs === 2_000_000, dsp);
+  // #11: sengketa tanpa putusan > 14 hari → dieskalasi job dispute-escalation; booking tetap DISPUTED & dana tetap ditahan.
+  if (process.env.DATABASE_URL) {
+    const { default: pg } = await import('pg');
+    const edb = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await edb.connect();
+    try {
+      await edb.query(`UPDATE booking.disputes SET created_at = now() - interval '15 days' WHERE id=$1 AND status='OPEN'`, [dsp?.id]);
+      const esc = await until(() => call(S, 'GET', '/v1/admin/disputes'), (r) => !!r.data?.data?.find((x: any) => x.id === dsp?.id)?.escalated_at, 60_000, 1500);
+      const ed = esc.data?.data?.find((x: any) => x.id === dsp?.id);
+      check('#11: sengketa lewat 14 hari dieskalasi (escalated_at, age_days ≥ 15), masih OPEN', !!ed?.escalated_at && ed.age_days >= 15 && ed.status === 'OPEN', ed);
+      const escBk = await call(P, 'GET', `/v1/booking/bookings/${fm.id}`);
+      check('#11: eskalasi tidak mengubah status booking (tetap DISPUTED, tanpa refund/pencairan otomatis)', escBk.data?.status === 'DISPUTED', escBk.data?.status);
+    } finally {
+      await edb.end();
+    }
+  }
   const wal0 = Number((await call(ART, 'GET', `/v1/finance/wallets/${artistOrg}`)).data?.balances?.offair ?? 0);
   const resolved = await call(S, 'POST', `/v1/admin/disputes/${dsp?.id}/resolve`, { outcome: 'FORCE_MAJEURE', note: 'Bukti valid, biaya riil disetujui sebagian', awarded_costs: 1_000_000 });
   check('B6: mediator memutus force majeure dengan biaya riil', resolved.status === 200 && resolved.data?.awarded_costs === 1_000_000, [resolved.status, resolved.data]);

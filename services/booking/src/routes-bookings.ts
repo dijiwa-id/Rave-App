@@ -138,6 +138,7 @@ export const pickDispute = (d: any) => ({
   outcome: d.outcome,
   note: d.note,
   created_at: d.created_at,
+  escalated_at: d.escalated_at ?? null,
 });
 
 const inquirySchema = z.object({

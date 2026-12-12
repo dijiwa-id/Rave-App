@@ -107,6 +107,8 @@ export interface DomainEvents {
     taxPct?: number; commissionPct?: number; splits?: { partyId: string; pct: number }[];
   };
   'booking.dispute.opened': { bookingId: string; disputeId: string; byParty: string };
+  // Sengketa OPEN melewati tenggat (booking.dispute_escalation_days) → ditandai untuk mediator; TIDAK mengubah status/dana.
+  'booking.dispute.escalated': { bookingId: string; disputeId: string; ageDays: number; byParty: string; artistId?: string; promotorOrgId: string; eventName?: string };
   'booking.dispute.resolved': {
     bookingId: string; disputeId: string; outcome: 'RELEASE_TO_ARTIST' | 'REFUND_PROMOTOR';
     fee: number; splits: { partyId: string; pct: number }[]; payeeType: 'individual' | 'company'; promotorOrgId: string;

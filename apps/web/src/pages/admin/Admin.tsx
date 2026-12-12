@@ -568,7 +568,10 @@ export function AdminDisputes() {
         <Table head={[...t.head]}>
           {q.data?.data.map((d) => (
             <tr key={d.id}>
-              <td className="px-4 py-3 whitespace-nowrap">{fmt.dateTime(d.created_at)}</td>
+              <td className="px-4 py-3 whitespace-nowrap">
+                {fmt.dateTime(d.created_at)}
+                {d.status === 'OPEN' && d.age_days != null && <p className="mt-1 text-xs text-b2b-muted">{t.age(d.age_days)}</p>}
+              </td>
               <td className="px-4 py-3 font-mono text-xs">{d.booking_id.slice(0, 8)}…</td>
               <td className="px-4 py-3">{d.by_party}</td>
               <td className="max-w-sm px-4 py-3">
@@ -576,6 +579,12 @@ export function AdminDisputes() {
               </td>
               <td className="px-4 py-3">
                 <Badge tone={d.status === 'OPEN' ? 'red' : 'neutral'}>{d.status}</Badge>
+                {d.status === 'OPEN' && d.escalated_at && (
+                  <span title={t.escalatedHint(fmt.dateTime(d.escalated_at))}>
+                    {' '}
+                    <Badge tone="amber">{t.escalated}</Badge>
+                  </span>
+                )}
                 {d.outcome && <p className="mt-1 text-xs text-b2b-muted">{d.outcome}</p>}
               </td>
               <td className="px-4 py-3 text-right">

@@ -8,14 +8,16 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
   app.get('/v1/admin/disputes', { preHandler: requirePermission('dispute.resolve') }, async (req) => {
     const { status } = req.query as { status?: string };
     const rows = await db.query(
-      `SELECT d.*, b.event_name, b.event_date, b.agreed_fee, b.status AS booking_status, a.name AS artist_name
+      `SELECT d.*, floor(extract(epoch FROM (coalesce(d.resolved_at, now()) - d.created_at)) / 86400)::int AS age_days,
+              b.event_name, b.event_date, b.agreed_fee, b.status AS booking_status, a.name AS artist_name
        FROM disputes d JOIN bookings b ON b.id=d.booking_id JOIN artists a ON a.id=b.artist_id
-       ${status ? 'WHERE d.status=$1' : ''} ORDER BY d.created_at DESC LIMIT 200`,
+       ${status ? 'WHERE d.status=$1' : ''} ORDER BY (d.status = 'OPEN') DESC, (d.escalated_at IS NOT NULL) DESC, CASE WHEN d.status = 'OPEN' THEN d.created_at END ASC, d.created_at DESC LIMIT 200`,
       status ? [status] : [],
     );
     return {
       data: rows.map((r) => ({
         ...pickDispute(r),
+        age_days: r.age_days,
         booking: { event_name: r.event_name, event_date: r.event_date, fee: r.agreed_fee, status: r.booking_status, artist_name: r.artist_name },
       })),
     };

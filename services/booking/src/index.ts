@@ -3,7 +3,7 @@ import './common.js';
 import { consumers } from './consumers.js';
 import { contractJobs } from './contract-jobs.js';
 import { closePdfBrowser } from './contract-pdf.js';
-import { bookingTimers } from './jobs.js';
+import { bookingTimers, disputeEscalation } from './jobs.js';
 import { adminRoutes } from './routes-admin.js';
 import { artistRoutes } from './routes-artist.js';
 import { bookingRoutes } from './routes-bookings.js';
@@ -27,7 +27,7 @@ const svc = createService({
     await app.register(async (s) => bookingRoutes(s, ctx));
   },
   consumers,
-  jobs: [bookingTimers, contractJobs],
+  jobs: [bookingTimers, disputeEscalation, contractJobs],
   stats: async ({ db }) => (await db.one(
     `SELECT (SELECT count(*) FROM bookings WHERE status NOT IN ('DRAFT','SETTLED','DECLINED','WITHDRAWN','EXPIRED','CANCELLED_BY_PROMOTOR','CANCELLED_BY_ARTIST','FORCE_MAJEURE'))::int AS bookings_active,
               (SELECT count(*) FROM bookings WHERE status = 'SETTLED')::int AS bookings_settled,

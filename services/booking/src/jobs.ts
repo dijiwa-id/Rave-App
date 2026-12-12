@@ -1,4 +1,4 @@
-import { settings, type Job } from '@rave/service-kit';
+import { audit, publish, settings, type Job } from '@rave/service-kit';
 import { AUTO_COMPLETE_MS, FAST_CLOCK, todayWib, type BookingRow } from './common.js';
 import { completeBooking, } from './routes-bookings.js';
 import { cancelUnpaid, loadBooking, transition } from './repo.js';
@@ -74,5 +74,46 @@ export const bookingTimers: Job = {
     await step(`SELECT id FROM bookings WHERE status='SHOW_DAY' AND coalesce(show_day_at, event_date::timestamptz) < now() - make_interval(secs => $1)`, [AUTO_COMPLETE_MS / 1000], (c, b) =>
       b.status === 'SHOW_DAY' ? completeBooking(c, b, 'system') : Promise.resolve(),
     );
+  },
+};
+
+/**
+ * Eskalasi sengketa tanpa putusan (issue #11, B6): sengketa OPEN yang lebih tua dari `booking.dispute_escalation_days`
+ * ditandai `escalated_at` + event `booking.dispute.escalated` (notifikasi para pihak). SENGAJA tidak menyentuh status booking,
+ * escrow, atau dana: dana tidak pernah dilepas sepihak — hanya putusan mediator (`/v1/admin/disputes/:id/resolve`).
+ * Idempoten: UPDATE ... WHERE escalated_at IS NULL AND status='OPEN' di dalam tx + FOR UPDATE SKIP LOCKED (aman paralel/restart).
+ */
+export const disputeEscalation: Job = {
+  name: 'dispute-escalation',
+  everyMs: FAST_CLOCK ? 10_000 : 300_000,
+  async run({ db, log }) {
+    const days = settings.num('booking.dispute_escalation_days');
+    const ids = (
+      await db.query(
+        `SELECT id FROM disputes WHERE status='OPEN' AND escalated_at IS NULL AND created_at < now() - make_interval(days => $1) ORDER BY created_at LIMIT 200`,
+        [days],
+      )
+    ).map((r) => r.id);
+    for (const id of ids) {
+      await db
+        .tx(async (c) => {
+          const d = (
+            await c.query(
+              `SELECT d.id, d.booking_id, d.by_party, floor(extract(epoch FROM (now() - d.created_at)) / 86400)::int AS age_days,
+                      b.artist_id, b.promotor_org_id, b.event_name
+                 FROM disputes d JOIN bookings b ON b.id = d.booking_id
+                WHERE d.id=$1 AND d.status='OPEN' AND d.escalated_at IS NULL FOR UPDATE OF d SKIP LOCKED`,
+              [id],
+            )
+          ).rows[0];
+          if (!d) return;
+          const r = await c.query(`UPDATE disputes SET escalated_at = now() WHERE id=$1 AND status='OPEN' AND escalated_at IS NULL`, [id]);
+          if (r.rowCount !== 1) return;
+          const payload = { bookingId: d.booking_id, disputeId: d.id, ageDays: d.age_days, byParty: d.by_party, artistId: d.artist_id, promotorOrgId: d.promotor_org_id, eventName: d.event_name };
+          await publish(c, 'booking.dispute.escalated', d.booking_id, payload);
+          await audit(c, { actorId: null, action: 'dispute.escalate', entity: 'dispute', entityId: d.id, data: { booking_id: d.booking_id, age_days: d.age_days, threshold_days: days, funds_unchanged: true } });
+        })
+        .catch((e) => log.warn({ err: e?.message, id }, 'eskalasi sengketa gagal'));
+    }
   },
 };
