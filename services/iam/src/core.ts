@@ -261,7 +261,7 @@ export async function buildMe(q: Q, userId: string) {
     theme: (u.theme as 'light' | 'dark' | 'system' | null) ?? null,
     genres: u.genres,
     roles: deriveRoles(u.admin_role ?? (u.is_admin ? 'OPS' : null), orgs),
-    orgs: orgs.map((o) => ({ id: o.id, type: o.type, name: o.name, role: o.role, artist_id: o.artist_id, pro: orgPro(o) })),
+    orgs: orgs.map((o) => ({ id: o.id, type: o.type, name: o.name, role: o.role, artist_id: o.artist_id, direct: o.direct, pro: orgPro(o) })),
     kyc_status: await kycStatus(q, userId),
     mfa_enabled: u.mfa_enabled,
     /** Aplikasi authenticator (TOTP) aktif — bisa masuk dengan email + kode authenticator. */
@@ -307,7 +307,7 @@ export async function issueTokens(q: Q, me: Me, familyId?: string) {
     email: me.email ?? undefined,
     name: me.display_name,
     roles: me.roles,
-    orgs: me.orgs.map((o) => ({ id: o.id, type: o.type, role: o.role, artistId: o.artist_id, artist_id: o.artist_id }) as any),
+    orgs: me.orgs.map((o) => ({ id: o.id, type: o.type, role: o.role, artistId: o.artist_id, artist_id: o.artist_id, direct: o.direct }) as any),
     city: me.city,
     kyc: me.kyc_status === 'VERIFIED',
     premium: me.premium,

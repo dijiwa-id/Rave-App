@@ -15,6 +15,8 @@ export function consumers({ log }: ServiceContext): Consumers {
            city=EXCLUDED.city, genres=EXCLUDED.genres, image_url=coalesce(EXCLUDED.image_url, artists.image_url), updated_at=now()`,
         [p.artistId, p.orgId, p.name, p.slug, p.city, p.genres, p.imageUrl],
       );
+      // Nama org ARTIST (kontrak, invoice draft, daftar pihak) mengikuti ubah nama artis.
+      if (p.orgId) await tx.query(`UPDATE orgs SET name = $2 WHERE id = $1 AND type = 'ARTIST' AND name IS DISTINCT FROM $2`, [p.orgId, p.name]);
     },
     'iam.org.created': async (e, tx) => {
       const p = e.payload;

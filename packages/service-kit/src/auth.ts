@@ -15,6 +15,8 @@ export interface OrgClaim {
   role: OrgRole;
   artistId?: string | null; // untuk org ARTIST: id artis di katalog
   artist_id?: string | null; // alias sesuai kontrak API
+  /** true = anggota langsung org ini; false = akses lewat manajemen/label. Token lama (tanpa field) = tidak diketahui. */
+  direct?: boolean;
 }
 
 export interface AuthUser {

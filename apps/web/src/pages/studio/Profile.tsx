@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useBlocker } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, ChevronDown, CircleCheck, Circle, ExternalLink, ImagePlus, Info, Lock, MapPin, Plus, Trash, Upload } from 'lucide-react';
+import { BadgeCheck, ChevronDown, CircleCheck, Circle, ExternalLink, ImagePlus, MapPin, Plus, Trash, Upload } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
 import type { Artist, ArtistLink, ArtistLinkPlatform } from '@/lib/types';
 import { Button, Field, Input, PageHeader, Select, Textarea, cx, toast } from '@/components/ui';
@@ -22,6 +22,7 @@ import {
   sameDraft,
   type ProfileDraft,
 } from '@/components/studio/artist-profile';
+import { ArtistNameControl } from '@/components/studio/artist-name';
 
 type T = ReturnType<typeof useDict<'b2b'>>['studio']['profile'];
 
@@ -282,14 +283,16 @@ export default function StudioProfile() {
   const [showPreview, setShowPreview] = useState(false);
   const t = useDict('b2b').studio.profile;
 
+  const dirty = !!f && !!base && !sameDraft(f, base);
+  // Data artis bisa dimuat ulang di latar (mis. setelah ganti nama) — jangan buang suntingan profil yang belum disimpan.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   useEffect(() => {
     if (!q.data) return;
     const d = toDraft(q.data);
     setBase(d);
-    setF(d);
+    if (!dirtyRef.current) setF(d);
   }, [q.data]);
-
-  const dirty = !!f && !!base && !sameDraft(f, base);
 
   // Peringatan saat meninggalkan halaman dengan perubahan belum disimpan (navigasi internal & tutup tab).
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !busy && currentLocation.pathname !== nextLocation.pathname);
@@ -375,15 +378,7 @@ export default function StudioProfile() {
                   <ImageField kind="banner" label={t.cover} hint={t.coverHint} url={f.cover_url} onChange={(u) => setF({ ...f, cover_url: u })} t={t} />
                   <ImageField kind="photo" label={t.photo} hint={t.photoHint} url={f.image_url} onChange={(u) => setF({ ...f, image_url: u })} t={t} />
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label={t.displayName}>
-                      <div className="relative">
-                        <Input value={q.data.name} readOnly aria-readonly className="pr-9 text-b2b-muted" />
-                        <Lock className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-b2b-muted" aria-hidden />
-                      </div>
-                      <span className="mt-1 flex gap-1 text-xs text-b2b-muted">
-                        <Info className="mt-0.5 size-3 shrink-0" aria-hidden /> {t.displayNameHint}
-                      </span>
-                    </Field>
+                    <ArtistNameControl artistId={aid} slug={q.data.slug} fallbackName={q.data.name} />
                     <Field label={t.hometown}>
                       <Select value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>
                         <option value="">—</option>
