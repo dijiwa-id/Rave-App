@@ -569,7 +569,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'transcoding',
     label: 'Rilis wajib menunggu persetujuan split',
     description:
-      'Aktif = QC baru bisa menyetujui rilis setelah semua pihak split MASTER/PUBLISHING menyetujui bagiannya (REQ-STU-02). Mati (fase awal) = persetujuan admin RAVE / Super Admin di QC sudah cukup; split yang belum disetujui tetap tercatat & bisa disetujui pihaknya kemudian.',
+      'Aktif = QC baru bisa menyetujui rilis setelah semua pihak split MASTER/PUBLISHING menyetujui bagiannya (REQ-STU-02). Mati (bawaan, fase awal) = persetujuan admin RAVE / Super Admin di QC sudah cukup; split yang belum disetujui tetap tercatat & bisa disetujui pihaknya kemudian.',
     type: 'boolean',
     default: false,
     consumers: ['catalog'],
