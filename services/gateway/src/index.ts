@@ -322,7 +322,11 @@ for (const [prefix, upstream] of ROUTES) {
       // Node sudah menjawab 100 Continue ke klien, jadi header ini tidak perlu diteruskan ke upstream.
       rewriteRequestHeaders: (req, headers) => {
         const { expect: _expect, ...rest } = headers;
-        return { ...rest, 'x-request-id': req.id, 'x-forwarded-for': req.ip };
+        // reply-from mengganti Host menjadi host upstream (mis. iam:4001). Host publik asli diteruskan lewat
+        // X-Forwarded-Host — dipakai iam (canonicalStartUrl, login sosial); tanpanya /oauth/:provider/start
+        // mengalihkan ke dirinya sendiri tanpa henti di produksi (Docker) hingga kena rate limit 429.
+        const fwdHost = (req.headers['x-forwarded-host'] as string | undefined) ?? req.headers.host;
+        return { ...rest, 'x-request-id': req.id, 'x-forwarded-for': req.ip, ...(fwdHost ? { 'x-forwarded-host': fwdHost } : {}) };
       },
       onError: (reply, { error }) => upstreamError(reply, error, upstream),
     },
