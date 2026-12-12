@@ -80,6 +80,7 @@ describe.skipIf(!PG_URL)('playback offline-plays (Postgres asli)', () => {
       device: devices[deviceId] ? { ...devices[deviceId]!, platform: 'android', public_key: 'x', revoked_at: null } : null,
     }),
     contentMeta: async (tracks) => ({ tracks: Object.fromEntries(tracks.map((t) => [t, { artist_id: ART, duration_ms: 240_000 }])), episodes: {} }),
+    sharedCity: async (_userId, city) => city ?? null,
   };
   let app: Awaited<ReturnType<typeof testApp>>;
   const send = async (user: string, body: object) =>

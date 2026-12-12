@@ -1,6 +1,7 @@
 import { createService, config } from '@rave/service-kit';
 import { consumers } from './consumers.js';
-import { routes } from './routes.js';
+import { routes as baseRoutes } from './routes.js';
+import { userExportRoutes } from './user-export.js';
 import { deliveryJob } from './delivery.js';
 import { fanoutJob } from './notify.js';
 
@@ -9,7 +10,10 @@ const svc = createService({
   schema: 'notify',
   port: config.ports.notification,
   migrationsDir: new URL('../migrations/', import.meta.url),
-  routes,
+  routes: async (app, ctx) => {
+    await baseRoutes(app, ctx);
+    userExportRoutes(app, ctx);
+  },
   consumers,
   jobs: [deliveryJob, fanoutJob],
   stats: async ({ db }) => (await db.one(

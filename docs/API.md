@@ -53,6 +53,8 @@ Endpoint internal antar-service memakai prefix `/internal/...` (TIDAK diekspos g
 | `POST /v1/me/onboarding` | ✓ | `{ city, genres: string[], artist_ids: string[] (min 3) }` | `Me` |
 | `DELETE /v1/me` | ✓ | | `{ deleted: true }` (hak subjek data) |
 | `GET /v1/me/consents` / `PUT /v1/me/consents` | ✓ | `{ purpose: "marketing"\|"personalization"\|"ads"\|"aggregate_sharing", granted: bool }` | `{ data: Consent[] }` |
+| `GET /v1/me/consents/history?limit=` | ✓ | — | `{ data: [{ id, purpose, policy_version, granted, channel, created_at }] }` — riwayat append-only (terbaru dulu, maks 500); hanya perubahan nyata yang dicatat |
+| `GET /v1/me/export` | ✓ | — | Berkas JSON data pribadi (UU PDP): `{ exported_at, policy_version, user_id, unavailable_services[], sections }`. IAM menghimpun `profile`, `login_identities`, `organization_memberships`, `devices`, `kyc_submissions`, `verification_requests`, `consents`, `consent_history`, `account_activity` + bagian `library.*`, `playback.*`, `notification.*`, `finance.*`, `ticketing.*` dari `GET /internal/users/:id/export` tiap service (maks 20.000 baris/bagian, `truncated` bila terpotong). Rahasia (kunci QR/TOTP/lisensi offline, hash, NIK terenkripsi) tidak ikut. 429 bila diminta lagi < 5 menit (aksi `user.export` di audit log). Service yang tak merespons dicantumkan di `unavailable_services`. |
 | `POST /v1/me/kyc` | ✓ | `{ level:"INDIVIDUAL"\|"BUSINESS", full_name, id_number, org_id?, business_name?, nib? }` | `KycSubmission` (status PENDING) |
 | `GET /v1/me/kyc` | ✓ | | `KycSubmission \| null` |
 | `POST /v1/orgs` | ✓ | `{ type: "ARTIST"\|"MANAGEMENT"\|"LABEL"\|"PROMOTOR"\|"VENUE"\|"CREATOR", name, city?, genres? }` (daftar = `ORG_TYPES` di `@rave/domain`; CREATOR = Podcaster) → ARTIST juga membuat profil artis (event `iam.org.created` → catalog) | `Org` (+ `artist_id` untuk ARTIST). **Klien wajib refresh token** agar `orgs` di JWT terbarui |
@@ -796,7 +798,7 @@ Dana saweran mengalir **langsung di Saweria**; RAVE hanya menyimpan tautan + kun
 Service `ads` (port **4011**, schema `ads`). Gateway: `/v1/ads` dan `/v1/admin/ads` → ads.
 Domain: `packages/domain/src/ads.ts` — `AD_CATEGORIES` (tier `prohibited|restricted|general`), `AD_FIXED_RULES` (aturan yang tidak bisa diubah), `evaluateAdBreak(policy, state)` (keputusan jeda; murni), `categoryViolation()`, `AD_OUTCOME_LABEL`.
 Pengaturan grup `ads` (registri settings): `ads.enabled`, `ads.break_interval_minutes`, `ads.min_streams_between_breaks`, `ads.max_ads_per_break`, `ads.max_ads_per_hour`, `ads.daily_grace_streams`, `ads.max_audio_seconds`, `ads.max_display_seconds`, `ads.skip_after_seconds`, `ads.audio_skippable`, `ads.frequency_cap_per_day`, `ads.blocked_categories`, `ads.podcast_preroll`, `ads.sensitive_adjacency`, `ads.house_ads_enabled`.
-Hitungan "lagu" berasal dari event `playback.stream.qualified` (server), bukan laporan klien. Penargetan kota hanya bila consent `ads` (IAM `/v1/me/consents`) diberikan; tanpa consent hanya kontekstual (genre).
+Hitungan "lagu" berasal dari event `playback.stream.qualified` (server), bukan laporan klien. Penargetan kota hanya bila consent `ads` (IAM `/v1/me/consents`) diberikan; kota pendengar hanya masuk agregat artis (analitik/EPK) bila consent `aggregate_sharing` diberikan — tanpa itu (atau IAM tak terjangkau) menjadi "Tidak diketahui"; tanpa consent hanya kontekstual (genre).
 
 ```ts
 AdCreative = {

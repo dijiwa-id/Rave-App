@@ -1,5 +1,6 @@
 import { createService, config, type Consumers } from '@rave/service-kit';
 import { routes } from './routes.js';
+import { userExportRoutes } from './user-export.js';
 import { editorialRoutes } from './editorial.js';
 import { seed } from './seed.js';
 
@@ -26,6 +27,7 @@ const svc = createService({
   migrationsDir: new URL('../migrations/', import.meta.url),
   routes: async (app, ctx) => {
     await routes(app, ctx);
+    userExportRoutes(app, ctx);
     await editorialRoutes(app, ctx);
   },
   consumers,

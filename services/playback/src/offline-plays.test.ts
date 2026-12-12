@@ -183,7 +183,7 @@ function store() {
   return { db: db as any, events: f.events, queries: f.queries, licenses, plays, qs, deltas, lockLog, tryFail, holdLock };
 }
 
-function deps(meta: Partial<ContentMeta> = {}, user: Partial<Entitlement['user']> = {}): OfflinePlayDeps {
+function deps(meta: Partial<ContentMeta> = {}, user: Partial<Entitlement['user']> = {}, shareCity = true): OfflinePlayDeps {
   const devices: Record<string, Entitlement['device']> = {
     [D1]: { id: D1, user_id: U1, platform: 'android', public_key: 'x', revoked_at: null },
     [D2]: { id: D2, user_id: U2, platform: 'ios', public_key: 'x', revoked_at: null },
@@ -195,6 +195,7 @@ function deps(meta: Partial<ContentMeta> = {}, user: Partial<Entitlement['user']
       user: { id: userId, member_type: 'INDIVIDUAL', member_until: null, premium_active: true, suspended: false, ...user },
       device: devices[deviceId] && devices[deviceId]!.user_id === userId ? devices[deviceId] : null,
     }),
+    sharedCity: async (_userId, city) => (shareCity ? (city ?? null) : null),
     contentMeta: async (tracks, episodes) => ({
       tracks: Object.fromEntries(tracks.filter((id) => id !== T_GONE).map((id) => [id, meta.tracks?.[id] ?? { artist_id: ART, duration_ms: 200_000 }])),
       episodes: Object.fromEntries(episodes.map((id) => [id, meta.episodes?.[id] ?? { duration_ms: 1_800_000 }])),
@@ -231,6 +232,14 @@ describe('playback: POST /v1/events/offline-plays', () => {
     expect((await send(a, { device_id: D1, plays: [] })).statusCode).toBe(400);
     expect((await send(a, { device_id: D1, plays: Array.from({ length: 201 }, (_, i) => p(i, NOW - DAY + i * 200_000)) })).statusCode).toBe(400);
     expect((await send(a, { device_id: D1, plays: [{ ...p(1, NOW - H), episode_id: EP }] })).statusCode).toBe(400);
+  });
+
+  it('tanpa consent aggregate_sharing → kota tidak dicatat di qualified stream (UU PDP)', async () => {
+    const a = await app(deps({}, {}, false));
+    const r = await send(a, { device_id: D1, plays: [p(1, NOW - 3 * DAY)] });
+    expect(r.statusCode).toBe(200);
+    expect(s.qs).toHaveLength(1);
+    expect(s.qs[0].city).toBeNull();
   });
 
   it('putar sah → accepted + qualified stream sumber offline: at = diterima (royalti), played_at = waktu dengar (agregat WIB)', async () => {

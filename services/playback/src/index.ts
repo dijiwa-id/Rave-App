@@ -12,7 +12,10 @@ import { offlinePlayRoutes, offlinePlaysPurgeJob } from './offline-plays.js';
 import { offlineReportRoutes } from './offline-report.js';
 import { playEventsRetentionJob, sessionsPurgeJob } from './retention.js';
 
+import { userExportRoutes } from './user-export.js';
+
 async function routes(app: FastifyInstance, ctx: ServiceContext) {
+  userExportRoutes(app, ctx);
   await sessionRoutes(app, ctx);
   await eventRoutes(app, ctx);
   await analyticsRoutes(app, ctx);

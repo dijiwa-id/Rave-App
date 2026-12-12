@@ -3,6 +3,7 @@
 // tumpang tindih & batas harian per pengguna) lalu yang lolos masuk ke logika qualified stream yang SAMA dengan jalur
 // online (`recordQualified`, sumber `offline`). Idempoten per (device_id, seq); semua efek satu batch dalam satu
 // transaksi + outbox, diserialkan per pengguna dengan kunci try (gagal cepat → 429, tidak menahan koneksi pool).
+import { sharedCity } from './consent.js';
 import type { FastifyInstance } from 'fastify';
 import {
   capPlayedMs,
@@ -33,6 +34,8 @@ export interface OfflinePlayDeps {
   entitlement(userId: string, deviceId: string): Promise<Entitlement>;
   /** catalog: artis & durasi konten (tanpa filter status — lisensi sah tetap dibayar walau konten kemudian ditarik). */
   contentMeta(tracks: string[], episodes: string[]): Promise<ContentMeta>;
+  /** iam: consent `aggregate_sharing` — kota hanya masuk agregat bila setuju (UU PDP); gagal tertutup. */
+  sharedCity(userId: string, city: string | null | undefined): Promise<string | null>;
 }
 
 export function offlinePlayServiceDeps(name: string): OfflinePlayDeps {
@@ -40,6 +43,7 @@ export function offlinePlayServiceDeps(name: string): OfflinePlayDeps {
     // Galat hulu dipetakan sama dengan /v1/offline/* (detail internal tidak bocor; 4xx tak terpetakan → 502 upstream_error).
     entitlement: (userId, deviceId) => callService<Entitlement>(name, 'iam', `/internal/offline/entitlement?user_id=${userId}&device_id=${deviceId}`).catch(mapIamUpstream),
     contentMeta: (tracks, episodes) => callService<ContentMeta>(name, 'catalog', '/internal/playback/meta', { method: 'POST', body: { tracks, episodes } }).catch(mapUpstream),
+    sharedCity: (userId, city) => sharedCity(name, userId, city),
   };
 }
 
@@ -119,7 +123,7 @@ export async function offlinePlayRoutes(app: FastifyInstance, { db, name }: { db
       const receivedAt = new Date(now);
       const maxAgeMs = settings.num('download.report_max_age_days') * 86400_000;
       const thresholdMs = settings.num('royalty.qualified_stream_seconds') * 1000;
-      const city = (req.user as { city?: string | null }).city ?? null;
+      const city = await deps.sharedCity(userId, (req.user as { city?: string | null }).city);
 
       const out = await db.tx(async (tx) => {
         const lock = await tx.query(OFFLINE_PLAYS_LOCK, [userId]);
