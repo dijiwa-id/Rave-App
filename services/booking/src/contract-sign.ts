@@ -99,7 +99,11 @@ export async function verifySignOtp(db: Db, req: FastifyRequest, contractId: str
        VALUES ($1,$2,$3,$4,$5,$6,'SIGNED',$7,$8,$9,$10) ON CONFLICT DO NOTHING`,
       [contractId, party, name, u.sub, result.providerRef, result.method, req.ip, (req.headers['user-agent'] as string | undefined)?.slice(0, 300) ?? null, result.verifiedAt, cur.draft_sha256],
     );
-    if (ins.rowCount === 0) throw conflict('Pihak ini sudah menandatangani');
+    if (ins.rowCount === 0) {
+      // ON CONFLICT menangkap dua indeks: (contract_id, party) dan (contract_id, signer_user_id) (#76).
+      const mine = (await c.query(`SELECT party FROM signatures WHERE contract_id=$1 AND signer_user_id=$2`, [contractId, u.sub])).rows[0];
+      throw conflict(mine && mine.party !== party ? 'Anda sudah menandatangani kontrak ini (satu akun tidak boleh mewakili dua pihak)' : 'Pihak ini sudah menandatangani');
+    }
     const next = statusAfterSign(cur.status, party, cur.require_artist_ack);
     assertContractTransition(cur.status, next, 'system');
     await c.query(`UPDATE contracts SET status=$2, signed_at = CASE WHEN $2='ACTIVE' THEN now() ELSE signed_at END WHERE id=$1`, [contractId, next]);
