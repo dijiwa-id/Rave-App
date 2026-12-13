@@ -8,8 +8,8 @@ const BTN_BASE = 'rave-label group inline-flex items-center justify-center gap-2
 export const BTN_PRIMARY = `${BTN_BASE} border-rave-primary bg-rave-primary text-rave-on-primary hover:border-rave-paper hover:bg-rave-paper`;
 export const BTN_GHOST = `${BTN_BASE} border-rave-paper/70 text-rave-paper hover:border-rave-paper hover:bg-rave-paper hover:text-rave-ink`;
 /** Versi ringkas untuk dalam kartu/form. */
-export const BTN_PRIMARY_SM = BTN_PRIMARY.replace('px-7 py-4', 'px-5 py-3').replace('!text-[12px]', '!text-[11px]');
-export const BTN_GHOST_SM = BTN_GHOST.replace('px-7 py-4', 'px-5 py-3').replace('!text-[11px]', '!text-[11px]').replace('!text-[12px]', '!text-[11px]');
+export const BTN_PRIMARY_SM = BTN_PRIMARY.replace('px-7 py-4', 'px-5 py-3');
+export const BTN_GHOST_SM = BTN_GHOST.replace('px-7 py-4', 'px-5 py-3');
 /** Judul kartu/sub-bagian bergaya poster. */
 export const CARD_TITLE = 'font-display uppercase leading-[0.95] tracking-[0.01em]';
 

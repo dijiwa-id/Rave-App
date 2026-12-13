@@ -96,7 +96,7 @@ function KaraokeBrand({ label }: { label: string }) {
       <div className="mt-1.5 flex items-center gap-2.5" aria-hidden>
         <span className="h-px w-5 bg-gradient-to-r from-transparent to-rave-mustard sm:w-8" />
         {/* pl = tracking: letter-spacing menambah jarak setelah huruf terakhir → imbangi agar tepat di tengah. */}
-        <span className="pl-[0.55em] font-label text-[10px] font-bold tracking-[0.55em] text-rave-mustard uppercase sm:text-xs">{label}</span>
+        <span className="pl-[0.55em] font-label text-[11px] font-bold tracking-[0.55em] text-rave-mustard uppercase sm:text-xs">{label}</span>
         <span className="h-px w-5 bg-gradient-to-l from-transparent to-rave-mustard sm:w-8" />
       </div>
     </div>
@@ -260,7 +260,7 @@ function KaraokeControls() {
       <button onClick={next} className={btn} aria-label={d.lyrics.next}>
         <SkipForward className="size-5" />
       </button>
-      <span className="w-10 text-right font-label text-[11px] text-white/60 tabular-nums">{fmt.duration(pos)}</span>
+      <span className="w-10 text-right font-label text-xs text-white/60 tabular-nums">{fmt.duration(pos)}</span>
       <button
         type="button"
         aria-label={d.lyrics.seek}
@@ -274,7 +274,7 @@ function KaraokeControls() {
         <span className="absolute top-1/2 left-0 h-1 -translate-y-1/2 bg-rave-mustard transition-[width] duration-500 ease-linear" style={{ width: `${pct}%` }} />
         <span className={cx('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 bg-white opacity-0 transition', seekable && 'group-hover:opacity-100')} style={{ left: `${pct}%` }} />
       </button>
-      <span className="w-10 font-label text-[11px] text-white/60 tabular-nums">{fmt.duration(dur)}</span>
+      <span className="w-10 font-label text-xs text-white/60 tabular-nums">{fmt.duration(dur)}</span>
     </div>
   );
 }
@@ -386,7 +386,7 @@ export default function Lyrics() {
         </div>
         <div className="flex items-center gap-2">
           {q.data && (
-            <span className="hidden items-center gap-1.5 border border-white/20 bg-black/20 px-2.5 py-1.5 font-label text-[10.5px] font-bold tracking-[0.14em] text-white/75 uppercase sm:inline-flex">
+            <span className="hidden items-center gap-1.5 border border-white/20 bg-black/20 px-2.5 py-1.5 font-label text-[11px] font-bold tracking-[0.14em] text-white/75 uppercase sm:inline-flex">
               <span className={cx('size-1.5 rounded-full', synced ? 'bg-rave-mustard' : 'bg-white/50')} />
               {synced ? d.lyrics.synced : d.lyrics.unsynced}
             </span>
@@ -453,7 +453,7 @@ export default function Lyrics() {
         </ol>
       )}
 
-      <p className="mt-16 text-xs text-white/45">{d.lyrics.license}</p>
+      <p className="mt-16 text-xs text-white/60">{d.lyrics.license}</p>
 
       {/* Kembali mengikuti baris aktif setelah menggulir manual */}
       <AnimatePresence>

@@ -235,7 +235,7 @@ export default function Notifications() {
                           </time>
                         </span>
                         {n.body && <span className="mt-0.5 line-clamp-2 block text-sm text-rave-muted">{n.body}</span>}
-                        <span className="mt-1.5 block text-[11px] font-bold tracking-[0.08em] text-rave-subtle uppercase">
+                        <span className="mt-1.5 block text-xs font-bold tracking-[0.08em] text-rave-subtle uppercase">
                           {t.categories[n.category] ?? n.category}
                         </span>
                       </span>

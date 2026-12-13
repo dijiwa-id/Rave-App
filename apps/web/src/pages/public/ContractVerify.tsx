@@ -7,6 +7,7 @@ import { setting, usePlatformConfig } from '@/lib/platform';
 import { Badge, PageLoader } from '@/components/ui';
 import { RaveLogo } from '@/components/ui/RaveLogo';
 import { useDict } from '@/lib/i18n';
+import { label } from '@/lib/label';
 
 /** Respons publik GET /v1/booking/verify/:id — tanpa data sensitif. */
 interface VerifyResult {
@@ -55,7 +56,10 @@ export default function ContractVerify() {
     address: setting<string>(cfg, 'legal.address', '').trim(),
     pse: setting<string>(cfg, 'legal.pse_registration', '').trim(),
     psre: setting<string>(cfg, 'legal.psre_name', '').trim(),
-    logos: [setting<string>(cfg, 'legal.pse_logo', ''), setting<string>(cfg, 'legal.psre_logo', '')].filter((u) => u.startsWith('/v1/platform/branding/')),
+    logos: [
+      { url: setting<string>(cfg, 'legal.pse_logo', ''), alt: `PSE ${setting<string>(cfg, 'legal.pse_registration', '').trim()}`.trim() },
+      { url: setting<string>(cfg, 'legal.psre_logo', ''), alt: setting<string>(cfg, 'legal.psre_name', '').trim() || 'PSrE' },
+    ].filter((l) => l.url.startsWith('/v1/platform/branding/')),
   };
   const hasLegal = !!(legal.entity || legal.nib || legal.npwp || legal.address || legal.pse || legal.psre || legal.logos.length);
 
@@ -113,7 +117,7 @@ export default function ContractVerify() {
                     <li key={s.party} className="flex flex-wrap gap-x-2">
                       <CheckCircle2 className="mt-0.5 size-4 text-green-600" />
                       <b>{(d.party as Record<string, string>)[s.party] ?? s.party}</b>
-                      <span className="text-b2b-muted">{fmt.dateTime(s.signed_at)}{s.method ? ` · ${s.method}` : ''}</span>
+                      <span className="text-b2b-muted">{fmt.dateTime(s.signed_at)}{s.method ? ` · ${label(t.method, s.method)}` : ''}</span>
                     </li>
                   ))}
                 </ul>
@@ -145,8 +149,8 @@ export default function ContractVerify() {
               {legal.pse && <span>PSE {legal.pse}</span>}
               {legal.psre && <span>PSrE {legal.psre}</span>}
               {legal.address && <span>{legal.address}</span>}
-              {legal.logos.map((u) => (
-                <img key={u} src={u} alt="" className="h-7 w-auto" />
+              {legal.logos.map((l) => (
+                <img key={l.url} src={l.url} alt={l.alt} className="h-7 w-auto" />
               ))}
             </div>
           </footer>
@@ -159,7 +163,7 @@ export default function ContractVerify() {
 function Row({ k, v }: { k: string; v: ReactNode }) {
   return (
     <div>
-      <dt className="text-[11px] font-semibold uppercase tracking-wide text-b2b-muted">{k}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-wide text-b2b-muted">{k}</dt>
       <dd className="mt-0.5">{v}</dd>
     </div>
   );
@@ -168,7 +172,7 @@ function Row({ k, v }: { k: string; v: ReactNode }) {
 function Hash({ label, sha }: { label: string; sha: string }) {
   return (
     <div>
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-b2b-muted">{label}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-b2b-muted">{label}</p>
       <code className="font-mono text-xs break-all">{sha}</code>
     </div>
   );

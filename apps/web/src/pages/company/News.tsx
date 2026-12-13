@@ -43,12 +43,12 @@ export default function News() {
                 onClick={() => setCat(c)}
                 aria-pressed={on}
                 className={cx(
-                  'border-2 px-4 py-2 font-label text-[11px] font-bold tracking-[0.1em] uppercase transition',
+                  'border-2 px-4 py-2 font-label text-xs font-bold tracking-[0.1em] uppercase transition',
                   on ? 'border-rave-ink bg-rave-primary text-rave-ink shadow-[3px_3px_0_#0b0a0c]' : 'border-white/20 text-white/75 hover:border-rave-paper hover:text-rave-paper',
                 )}
               >
                 {c ? d.categories[c] : d.all}
-                <span className={cx('ml-2 tabular-nums', on ? 'text-rave-ink/60' : 'text-white/40')}>{c ? (counts[c] ?? 0) : total}</span>
+                <span className={cx('ml-2 tabular-nums', on ? 'text-rave-ink/60' : 'text-white/60')}>{c ? (counts[c] ?? 0) : total}</span>
               </button>
             );
           })}

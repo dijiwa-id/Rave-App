@@ -109,11 +109,11 @@ export default function LiveWatch() {
             <div className="flex flex-wrap items-center gap-2">
               {isOnAir(s.status) && <LivePill viewers={s.viewers} interrupted={s.status === 'INTERRUPTED'} />}
               {s.access === 'TICKET' ? (
-                <span className="inline-flex items-center gap-1 rounded-none bg-rave-pink/20 px-2 py-0.5 text-[11px] font-bold text-rave-pink uppercase">
+                <span className="inline-flex items-center gap-1 rounded-none bg-rave-pink/20 px-2 py-0.5 text-xs font-bold text-rave-pink uppercase">
                   <Ticket className="size-3" /> {d.liveWatch.ticketHolders}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-none bg-white/10 px-2 py-0.5 text-[11px] font-bold text-white/80 uppercase">
+                <span className="inline-flex items-center gap-1 rounded-none bg-white/10 px-2 py-0.5 text-xs font-bold text-white/80 uppercase">
                   <Globe className="size-3" /> {d.liveWatch.free}
                 </span>
               )}

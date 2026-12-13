@@ -51,7 +51,7 @@ export function VerifiedStamp({ className }: { className?: string }) {
   return (
     <span
       className={cx(
-        'inline-flex -rotate-2 items-center gap-1.5 border-2 border-[#181818] bg-[#181818] py-0.5 pr-2 pl-1 font-label text-[10.5px] font-bold tracking-[0.12em] text-[#F4C21F] uppercase shadow-[3px_3px_0_#F4C21F]',
+        'inline-flex -rotate-2 items-center gap-1.5 border-2 border-[#181818] bg-[#181818] py-0.5 pr-2 pl-1 font-label text-[11px] font-bold tracking-[0.12em] text-[#F4C21F] uppercase shadow-[3px_3px_0_#F4C21F]',
         className,
       )}
     >

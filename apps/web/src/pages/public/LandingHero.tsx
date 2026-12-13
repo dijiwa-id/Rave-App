@@ -169,7 +169,7 @@ function HeroVisual() {
                 <span className="absolute -top-1 -right-1 size-2.5 animate-ping rounded-full bg-red-600" />
               </span>
               <span className="min-w-0">
-                <span className="block font-label text-[10px] font-bold tracking-[0.1em] text-red-700 uppercase">{d.liveWatching(fmt.compact(Math.max(onAir.viewers, 1)))}</span>
+                <span className="block font-label text-xs font-bold tracking-[0.1em] text-red-700 uppercase">{d.liveWatching(fmt.compact(Math.max(onAir.viewers, 1)))}</span>
                 <span className="block max-w-[11rem] truncate text-sm font-bold text-rave-ink">{onAir.artist?.name ?? onAir.org.name}</span>
               </span>
             </Link>
@@ -179,7 +179,7 @@ function HeroVisual() {
                 <Radio className="size-4 text-white" />
               </span>
               <span>
-                <span className="block font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.liveStreaming}</span>
+                <span className="block font-label text-xs font-bold tracking-[0.1em] text-rave-purple uppercase">{d.liveStreaming}</span>
                 <span className="block text-sm font-bold text-rave-ink">{d.studioSessions}</span>
               </span>
             </span>
@@ -203,7 +203,7 @@ function HeroVisual() {
               transition={{ duration: 24, repeat: Infinity, ease: 'linear' }}
             />
           </div>
-          <p className="mt-2 flex items-center gap-1.5 font-label text-[10px] font-bold tracking-[0.08em] text-white/60 uppercase">
+          <p className="mt-2 flex items-center gap-1.5 font-label text-xs font-bold tracking-[0.08em] text-white/60 uppercase">
             <Headphones className="size-3.5" /> {d.losslessFree}
           </p>
         </FloatCard>
@@ -244,7 +244,7 @@ export function Hero() {
               to={hero.badge_href}
               className="group inline-flex items-center gap-2 rounded-none border border-white/15 bg-black/30 py-1 pr-3 pl-1 text-sm text-white/80 transition hover:border-rave-primary/60"
             >
-              <span className="rounded-none bg-rave-primary px-2 py-0.5 text-[11px] font-bold text-rave-on-primary uppercase">{t(hero.badge)}</span>
+              <span className="rounded-none bg-rave-primary px-2 py-0.5 text-xs font-bold text-rave-on-primary uppercase">{t(hero.badge)}</span>
               {t(hero.badge_link)}
               <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />
             </SmartLink>

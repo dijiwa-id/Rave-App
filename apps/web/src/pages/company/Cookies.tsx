@@ -32,7 +32,7 @@ export default function Cookies() {
             <thead className="bg-rave-primary text-rave-ink">
               <tr>
                 {[d.columns.name, d.columns.type, d.columns.use].map((h) => (
-                  <th key={h} scope="col" className="px-4 py-2.5 font-label text-[11px] font-bold tracking-[0.1em] uppercase">
+                  <th key={h} scope="col" className="px-4 py-2.5 font-label text-xs font-bold tracking-[0.1em] uppercase">
                     {h}
                   </th>
                 ))}

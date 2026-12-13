@@ -61,7 +61,7 @@ export default function NewsArticlePage() {
             aria-hidden
           />
           <div className="mx-auto max-w-3xl">
-            <nav aria-label="Breadcrumb" className="flex items-center gap-2 font-label text-[11px] font-bold tracking-[0.1em] text-white/55 uppercase">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-2 font-label text-xs font-bold tracking-[0.1em] text-white/55 uppercase">
               <Link to="/berita" className="inline-flex items-center gap-1.5 hover:text-rave-primary-text">
                 <ArrowLeft className="size-3.5" /> {d.back}
               </Link>
@@ -80,7 +80,7 @@ export default function NewsArticlePage() {
                 </p>
                 <Meta a={a} />
               </div>
-              <button type="button" onClick={copy} className="inline-flex items-center gap-2 border-2 border-white/25 px-4 py-2 font-label text-[11px] font-bold tracking-[0.1em] uppercase transition hover:border-rave-paper">
+              <button type="button" onClick={copy} className="inline-flex items-center gap-2 border-2 border-white/25 px-4 py-2 font-label text-xs font-bold tracking-[0.1em] uppercase transition hover:border-rave-paper">
                 {copied ? <Check className="size-4 text-rave-primary-text" /> : <Link2 className="size-4" />} {copied ? d.copied : d.copyLink}
               </button>
             </div>
@@ -100,7 +100,7 @@ export default function NewsArticlePage() {
               ) : 'quote' in b ? (
                 <blockquote key={i} className="my-10 border-l-4 border-rave-primary bg-[#1e1c1f] p-6 shadow-[5px_5px_0_#0b0a0c]">
                   <p className="font-display text-3xl leading-[1.05] uppercase md:text-4xl">“{b.quote}”</p>
-                  <footer className="mt-3 font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">— {b.by}</footer>
+                  <footer className="mt-3 font-label text-xs font-bold tracking-[0.1em] text-rave-primary-text uppercase">— {b.by}</footer>
                 </blockquote>
               ) : (
                 <p key={i} className="mt-6 text-[17px] leading-[1.8] whitespace-pre-line text-white/80 first:mt-0">

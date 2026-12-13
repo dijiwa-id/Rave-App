@@ -654,7 +654,7 @@ export default function Settings() {
                     {s.eqRow[1]} {s.eqDeviceNote}
                     {!premium && (
                       <span className="mt-1 block">
-                        <span className="rave-label mr-1.5 border border-rave-primary/60 px-1.5 py-0.5 !text-[9.5px] text-rave-primary-text">{s.premiumBadge}</span>
+ <span className="rave-label mr-1.5 border border-rave-primary/60 px-1.5 py-0.5 text-rave-primary-text">{s.premiumBadge}</span>
                         {s.eqPremium}{' '}
                         <Link to="/premium" className="font-bold text-rave-primary-text underline-offset-2 hover:underline">
                           {s.eqPremiumCta}
@@ -865,7 +865,7 @@ function SettingsFooter() {
       <div className="grid grid-cols-2 gap-8 @[640px]:grid-cols-4">
         {cols.map(([title, links]) => (
           <div key={title}>
-            <p className="mb-3 font-label text-[11px] font-bold tracking-[0.14em] text-rave-paper uppercase">{title}</p>
+            <p className="mb-3 font-label text-xs font-bold tracking-[0.14em] text-rave-paper uppercase">{title}</p>
             <ul className="space-y-2">
               {links.map(([l, href]) => (
                 <li key={href}>

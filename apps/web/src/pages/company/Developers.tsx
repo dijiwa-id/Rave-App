@@ -28,7 +28,7 @@ ${comment}`;
 function Code({ label, children }: { label: string; children: string }) {
   return (
     <figure className="overflow-hidden rounded-none border border-white/10 bg-[#0b0b0d]">
-      <figcaption className="border-b border-white/10 px-5 py-3 rave-label text-white/45">{label}</figcaption>
+      <figcaption className="border-b border-white/10 px-5 py-3 rave-label text-white/60">{label}</figcaption>
       <pre className="overflow-x-auto p-5 text-[13px] leading-relaxed text-white/85">
         <code>{children}</code>
       </pre>

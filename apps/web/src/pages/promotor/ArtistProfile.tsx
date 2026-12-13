@@ -8,6 +8,7 @@ import { useAuth } from '@/stores/auth';
 import { Button, Card, cx, Field, Input, Select, Textarea, toast } from '@/components/ui';
 import { categoryLabel, categoryLabels, CITIES, formatLabel, formatLabels, QueryState, Table, zoneLabel, useCurrentPromotor } from '@/components/b2b/common';
 import { useDict } from '@/lib/i18n';
+import { label } from '@/lib/label';
 import { EpkView } from '@/components/b2b/EpkView';
 import { CAL_STATUS, CalendarLegend, iso, MonthGrid } from '../studio/Calendar';
 import { KycBanner } from './Dashboard';
@@ -19,6 +20,7 @@ function Availability({ artistId, selected, onPick }: { artistId: string; select
   const q = useQuery({ queryKey: ['availability', artistId, from, to], queryFn: () => api<{ data: { date: string; status: string }[] }>(`/v1/booking/artists/${artistId}/availability`, { query: { from, to } }) });
   const map = new Map((q.data?.data ?? []).map((d) => [d.date, d.status]));
   const t = useDict('b2b').promotor.artist;
+  const calStatus = useDict('b2b').studio.calendar.status;
   return (
     <div>
       <div className="mb-2">
@@ -32,7 +34,7 @@ function Availability({ artistId, selected, onPick }: { artistId: string; select
           const s = map.get(d);
           return (
             <>
-              {s && s !== 'AVAILABLE' && <span className={cx('block truncate rounded-none border px-1 text-xs font-bold', CAL_STATUS[s]?.cls)}>{CAL_STATUS[s]?.label ?? s}</span>}
+              {s && s !== 'AVAILABLE' && <span className={cx('block truncate rounded-none border px-1 text-xs font-bold', CAL_STATUS[s])}>{label(calStatus, s)}</span>}
               {d === selected && <span className="block truncate rounded-none bg-b2b-ink px-1 text-xs font-bold text-b2b-on-ink">{t.selected}</span>}
             </>
           );

@@ -122,12 +122,12 @@ export function PlatformRoles() {
                 <th className="px-4 py-3 font-bold">{t.permission}</th>
                 <th className="px-3 py-3 text-center font-bold">
                   Super Admin
-                  <span className="block text-[11px] font-normal text-b2b-muted">{t.adminCount(holders('SUPER_ADMIN'))}</span>
+                  <span className="block text-xs font-normal text-b2b-muted">{t.adminCount(holders('SUPER_ADMIN'))}</span>
                 </th>
                 {CONFIGURABLE_ADMIN_ROLES.map((r) => (
                   <th key={r} className={cx('px-3 py-3 text-center font-bold', dirty.includes(r) && 'bg-amber-500/10')}>
                     {ADMIN_ROLE_LABEL[r]}
-                    <span className="block text-[11px] font-normal text-b2b-muted">{admins.data ? t.adminCount(holders(r)) : '…'}</span>
+                    <span className="block text-xs font-normal text-b2b-muted">{admins.data ? t.adminCount(holders(r)) : '…'}</span>
                   </th>
                 ))}
               </tr>
@@ -135,7 +135,7 @@ export function PlatformRoles() {
             <tbody>
               {AREAS.map(({ area, perms }) => [
                 <tr key={area} className="bg-b2b-bg">
-                  <td colSpan={2 + CONFIGURABLE_ADMIN_ROLES.length} className="px-4 py-2 text-[11px] font-bold tracking-[0.12em] text-b2b-muted uppercase">
+                  <td colSpan={2 + CONFIGURABLE_ADMIN_ROLES.length} className="px-4 py-2 text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">
                     {area}
                   </td>
                 </tr>,
@@ -143,7 +143,7 @@ export function PlatformRoles() {
                   <tr key={p} className="border-t border-b2b-line">
                     <td className="px-4 py-2.5">
                       <p className="font-semibold text-b2b-ink">{ADMIN_PERMISSIONS[p].label}</p>
-                      <p className="font-mono text-[11px] text-b2b-muted">{p}</p>
+                      <p className="font-mono text-xs text-b2b-muted">{p}</p>
                     </td>
                     <td className="px-3 py-2.5 text-center">
                       <span className="inline-grid size-6 place-items-center rounded-none bg-b2b-ink/10 text-b2b-muted" title={t.superHasAll}>

@@ -61,7 +61,7 @@ function TrustBar() {
               <CountUp to={x.value} duration={2} separator="." />
               {t(x.suffix)}
             </p>
-            <p className="rave-label mt-2 !text-[10px] text-white/55 md:!text-[11px]">{t(x.label)}</p>
+ <p className="rave-label mt-2 text-white/55 ">{t(x.label)}</p>
           </div>
         ))}
       </div>
@@ -129,7 +129,7 @@ function HowItWorks() {
             <ShieldCheck className="size-6 text-rave-primary-text" />
             <h3 className={cx('text-3xl', CARD_TITLE)}>{d.escrowTitle}</h3>
           </div>
-          <p className="text-xs text-white/40">{d.escrowNote}</p>
+          <p className="text-xs text-white/60">{d.escrowNote}</p>
         </div>
         <ol className="mt-8 grid gap-6 sm:grid-cols-2 md:grid-cols-5 md:gap-4">
           {escrow.map((e, i) => (
@@ -183,7 +183,7 @@ function UpcomingEvents() {
               className="rave-card group relative flex flex-col overflow-hidden rounded-none p-6"
             >
               <span className="absolute inset-x-0 top-0 h-2 bg-[repeating-linear-gradient(-45deg,#F4C21F_0_10px,#181818_10px_20px)] opacity-80 transition group-hover:opacity-100" aria-hidden />
-              <span className="rave-sticker absolute top-5 right-4 bg-rave-berry px-2.5 py-0.5 font-label text-[10px] font-bold tracking-[0.18em] text-rave-paper uppercase [--sticker-r:6deg]">Gig</span>
+              <span className="rave-sticker absolute top-5 right-4 bg-rave-berry px-2.5 py-0.5 font-label text-[11px] font-bold tracking-[0.18em] text-rave-paper uppercase [--sticker-r:6deg]">Gig</span>
               <div className="flex items-baseline gap-2">
                 <span className="mt-2 font-display text-7xl leading-none text-rave-primary-text">{d.getDate()}</span>
                 <span className="rave-label text-white/60">
@@ -253,7 +253,7 @@ function PriceSticker({ top, bottom, tone }: { top: string; bottom: string; tone
       )}
     >
       <span className="block font-display text-2xl leading-none uppercase">{top}</span>
-      <span className="mt-0.5 block font-label text-[9px] font-bold tracking-[0.16em] uppercase">{bottom}</span>
+      <span className="mt-0.5 block font-label text-[11px] font-bold tracking-[0.16em] uppercase">{bottom}</span>
     </span>
   );
 }
@@ -287,7 +287,7 @@ function Pricing() {
                 <h3 className="mt-4 font-display text-6xl leading-none uppercase">{p.name}</h3>
                 <p className="mt-3 flex items-baseline gap-2">
                   <span className="font-display text-4xl leading-none">{p.price}</span>
-                  <span className="font-label text-[11px] font-bold tracking-[0.1em] uppercase opacity-60">{p.note}</span>
+                  <span className="font-label text-xs font-bold tracking-[0.1em] uppercase opacity-60">{p.note}</span>
                 </p>
                 <ul className="mt-6 flex-1 space-y-2.5">
                   {p.items.map((i) => (
@@ -403,7 +403,7 @@ function Waitlist() {
     }
   }
   const field = 'w-full rounded-none border-2 border-rave-ink bg-white px-4 py-3 text-rave-ink transition placeholder:text-rave-ink/40 focus:border-rave-purple focus:shadow-[3px_3px_0_#5B2A6E] focus:outline-none';
-  const lbl = 'mb-1.5 block font-label text-[11px] font-bold tracking-[0.1em] uppercase';
+  const lbl = 'mb-1.5 block font-label text-xs font-bold tracking-[0.1em] uppercase';
   const slip = 'relative rotate-[0.8deg] border-2 border-rave-ink bg-rave-paper bg-[radial-gradient(rgba(24,24,24,0.06)_1px,transparent_1.2px)] bg-[length:6px_6px] text-rave-ink shadow-[6px_6px_0_#0b0a0c] rave-taped';
   return (
     <section id="waitlist" className="scroll-mt-20 px-4 pb-20 md:pb-24">
@@ -411,7 +411,7 @@ function Waitlist() {
         <div className="relative grid items-center gap-12 p-8 md:grid-cols-2 md:p-14">
           <span className="absolute -top-5 left-8 z-10 -rotate-[4deg] border-2 border-rave-ink bg-rave-primary px-3.5 pt-1.5 pb-1 text-center text-rave-ink shadow-[3px_3px_0_#0b0a0c]">
             <span className="block font-display text-2xl leading-none uppercase">Early</span>
-            <span className="mt-0.5 block font-label text-[9px] font-bold tracking-[0.16em] uppercase">access</span>
+            <span className="mt-0.5 block font-label text-[11px] font-bold tracking-[0.16em] uppercase">access</span>
           </span>
           <div id="unduh" className="scroll-mt-24">
             <h2 className="text-[2.75rem] leading-[0.95] md:text-[4.25rem]">{d.title}</h2>
@@ -433,20 +433,20 @@ function Waitlist() {
                   {d.openWebPlayer}
                 </Link>
                 {apps.desktop ? (
-                  <a href={apps.desktop.installer.url} download={apps.desktop.installer.file} className="rave-label rounded-none border-2 border-rave-paper px-5 py-3 !text-[11px] text-rave-paper transition hover:bg-rave-paper hover:text-rave-ink">
+                  <a href={apps.desktop.installer.url} download={apps.desktop.installer.file} className="rave-label rounded-none border-2 border-rave-paper px-5 py-3 !text-xs text-rave-paper transition hover:bg-rave-paper hover:text-rave-ink">
                     {dl.download} {dl.windows}
                   </a>
                 ) : (
-                  <span className="rave-label rounded-none border border-white/20 px-5 py-3 !text-[11px] text-white/50">{d.soon(dl.windows)}</span>
+                  <span className="rave-label rounded-none border border-white/20 px-5 py-3 !text-xs text-white/50">{d.soon(dl.windows)}</span>
                 )}
                 {apps.android ? (
-                  <a href={apps.android.apk.url} download={apps.android.apk.file} className="rave-label rounded-none border-2 border-rave-paper px-5 py-3 !text-[11px] text-rave-paper transition hover:bg-rave-paper hover:text-rave-ink">
+                  <a href={apps.android.apk.url} download={apps.android.apk.file} className="rave-label rounded-none border-2 border-rave-paper px-5 py-3 !text-xs text-rave-paper transition hover:bg-rave-paper hover:text-rave-ink">
                     {dl.download} {dl.android}
                   </a>
                 ) : (
-                  <span className="rave-label rounded-none border border-white/20 px-5 py-3 !text-[11px] text-white/50">{d.soon('Google Play')}</span>
+                  <span className="rave-label rounded-none border border-white/20 px-5 py-3 !text-xs text-white/50">{d.soon('Google Play')}</span>
                 )}
-                <span className="rave-label rounded-none border border-white/20 px-5 py-3 !text-[11px] text-white/50">{d.soon('App Store')}</span>
+                <span className="rave-label rounded-none border border-white/20 px-5 py-3 !text-xs text-white/50">{d.soon('App Store')}</span>
                 <Link to="/unduh" className="self-center text-sm font-bold text-white/70 underline underline-offset-4 hover:text-rave-paper">
                   {dl.allOptions}
                 </Link>

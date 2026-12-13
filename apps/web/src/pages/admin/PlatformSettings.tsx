@@ -293,7 +293,7 @@ function ImageSettingField({
           alt={t.previewAlt(def.label)}
           className="absolute inset-3 h-[calc(100%-1.5rem)] w-[calc(100%-1.5rem)] object-contain"
         />
-        <span className="absolute right-1 bottom-1 bg-black/55 px-1 font-label text-[8.5px] font-bold tracking-[0.1em] text-white uppercase">
+        <span className="absolute right-1 bottom-1 bg-black/55 px-1 font-label text-[11px] font-bold tracking-[0.1em] text-white uppercase">
           {darkBg ? "dark" : "light"}
         </span>
       </div>
@@ -764,7 +764,7 @@ export function SettingsEditor({
                       {(n > 0 || err) && (
                         <span
                           className={cx(
-                            "grid min-w-5 place-items-center px-1.5 text-[11px] font-bold",
+                            "grid min-w-5 place-items-center px-1.5 text-xs font-bold",
                             err
                               ? "bg-red-500 text-white"
                               : "bg-rave-primary text-rave-ink",
@@ -790,7 +790,7 @@ export function SettingsEditor({
                   <p className="mt-2 max-w-2xl text-sm text-b2b-muted">
                     {SETTING_GROUPS[group].description}
                   </p>
-                  <p className="mt-2 font-label text-[10.5px] font-bold tracking-[0.12em] text-b2b-muted uppercase">
+                  <p className="mt-2 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">
                     {t.groupStats(defs.length, nonDefaultInGroup.length)}
                   </p>
                 </div>
@@ -850,7 +850,7 @@ export function SettingsEditor({
                               <Badge tone="amber">{t.badge.changed}</Badge>
                             )}
                           </p>
-                          <p className="font-mono text-[11px] text-b2b-muted">
+                          <p className="font-mono text-xs text-b2b-muted">
                             {def.key}
                           </p>
                           {def.description && (
@@ -884,7 +884,7 @@ export function SettingsEditor({
                             {def.consumers.map((c) => (
                               <span
                                 key={c}
-                                className="rounded-none border border-b2b-line bg-b2b-bg px-1.5 py-px font-mono text-[10px] text-b2b-ink"
+                                className="rounded-none border border-b2b-line bg-b2b-bg px-1.5 py-px font-mono text-xs text-b2b-ink"
                               >
                                 {c}
                               </span>
@@ -1201,7 +1201,7 @@ function SettingsHistory({
               </option>
             ))}
           </Select>
-          <label className="flex items-center gap-2 font-label text-[10.5px] font-bold tracking-[0.12em] text-b2b-muted uppercase">
+          <label className="flex items-center gap-2 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">
             {t.historyView}
             <Select
               value={String(limit)}
@@ -1270,7 +1270,7 @@ function SettingsHistory({
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() => setOpen(isOpen ? null : h.id)}
-                      className="inline-flex items-center gap-1 font-label text-[10.5px] font-bold tracking-[0.1em] text-b2b-muted uppercase hover:text-b2b-ink"
+                      className="inline-flex items-center gap-1 font-label text-xs font-bold tracking-[0.1em] text-b2b-muted uppercase hover:text-b2b-ink"
                     >
                       {isOpen ? t.historyHide : t.historyDetail}
                       <ChevronDown
@@ -1293,7 +1293,7 @@ function SettingsHistory({
                           ] as const
                         ).map(([lbl, v]) => (
                           <div key={lbl} className="min-w-0">
-                            <p className="mb-1 font-label text-[10px] font-bold tracking-[0.12em] text-b2b-muted uppercase">
+                            <p className="mb-1 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">
                               {t[lbl]}
                             </p>
                             <pre className="max-h-64 overflow-auto border-2 border-b2b-line bg-b2b-bg p-3 font-mono text-xs whitespace-pre-wrap break-words">
@@ -1318,7 +1318,7 @@ function SettingsHistory({
             <button
               type="button"
               onClick={() => setLimit(0)}
-              className="font-label text-[10.5px] font-bold tracking-[0.1em] uppercase hover:text-b2b-ink"
+              className="font-label text-xs font-bold tracking-[0.1em] uppercase hover:text-b2b-ink"
             >
               {t.historyAll} →
             </button>

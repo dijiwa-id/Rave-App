@@ -328,7 +328,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.12em;
@@ -540,7 +540,7 @@ body {
     padding: 0.3em 0.6em;
     rotate: var(--stamp-r, -2deg);
     font-family: var(--font-label);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.12em;
     text-transform: uppercase;
@@ -581,7 +581,7 @@ body {
   /* Nomor katalog ala label indie (RV-001). */
   .rave-catno {
     font-family: var(--font-label);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.14em;
     text-transform: uppercase;
@@ -859,7 +859,7 @@ h2 {
 :root[data-b2b-theme] main table thead th {
   padding: 11px 16px !important;
   font-family: var(--font-label);
-  font-size: 10.5px !important;
+  font-size: 12px !important;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1214,7 +1214,7 @@ h2 {
   align-items: center;
   gap: 6px;
   font-family: var(--font-label);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -1745,7 +1745,7 @@ h2 {
   align-self: flex-start;
   padding: 2px 8px;
   font-family: var(--font-label);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -1914,7 +1914,7 @@ h2 {
   padding-bottom: 0.5rem;
   border-bottom: 1px solid rgb(255 255 255 / 0.1);
   font-family: var(--font-label);
-  font-size: 10.5px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--color-rave-muted);
@@ -1967,7 +1967,7 @@ h2 {
   background: var(--color-rave-ink);
   color: var(--color-rave-primary);
   font-family: var(--font-label);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   opacity: 0;
   pointer-events: none;

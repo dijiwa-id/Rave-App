@@ -199,7 +199,7 @@ export function Badge({ children, tone = 'neutral', className }: { children: Rea
     red: 'bg-red-500/15 text-red-600 border-red-500/30',
     purple: 'bg-violet-500/15 text-violet-600 border-violet-500/30',
   };
-  return <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-none border px-1.5 py-0.5 font-label text-[11.5px] font-bold tracking-[0.03em] whitespace-nowrap uppercase', tones[tone], className)}>{children}</span>;
+  return <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-none border px-1.5 py-0.5 font-label text-xs font-bold tracking-[0.03em] whitespace-nowrap uppercase', tones[tone], className)}>{children}</span>;
 }
 
 // ---------- Modal ----------
@@ -346,7 +346,7 @@ function ToastCard({ t }: { t: ToastItem }) {
     >
       {t.image && <img src={t.image} alt="" className="w-14 shrink-0 border-r-2 border-rave-ink object-cover" />}
       <div className="min-w-0 flex-1 py-2.5 pr-2 pl-3">
-        <span className={cx('inline-block px-1.5 py-px font-label text-[10px] font-bold tracking-[0.16em] uppercase', tone.kicker)}>
+        <span className={cx('inline-block px-1.5 py-px font-label text-[11px] font-bold tracking-[0.16em] uppercase', tone.kicker)}>
           {t.kind === 'success' ? d.toastOk : t.kind === 'error' ? d.toastErr : d.toastInfo}
         </span>
         {t.title && <p className="mt-1 truncate font-display text-lg leading-none uppercase">{t.title}</p>}
@@ -359,7 +359,7 @@ function ToastCard({ t }: { t: ToastItem }) {
             t.action!.onClick();
             remove(t.id);
           }}
-          className="shrink-0 self-center border-2 border-rave-ink bg-rave-ink px-2.5 py-1 font-label text-[11px] font-bold tracking-wider text-rave-paper uppercase transition hover:bg-transparent hover:text-current"
+          className="shrink-0 self-center border-2 border-rave-ink bg-rave-ink px-2.5 py-1 font-label text-xs font-bold tracking-wider text-rave-paper uppercase transition hover:bg-transparent hover:text-current"
         >
           {t.action.label}
         </button>
@@ -425,7 +425,7 @@ export function Dialog({ open, onClose, title, kicker, tone = 'default', media, 
         <header className="flex items-start gap-4 px-5 pt-5">
           {media && <div className="shrink-0">{media}</div>}
           <div className="min-w-0 flex-1">
-            {kicker && <p className={cx('font-label text-[10px] font-bold tracking-[0.18em] uppercase', danger ? 'text-[#ff8f8f]' : 'text-rave-primary')}>{kicker}</p>}
+            {kicker && <p className={cx('font-label text-[11px] font-bold tracking-[0.18em] uppercase', danger ? 'text-[#ff8f8f]' : 'text-rave-primary')}>{kicker}</p>}
             <h2 id={titleId} className="mt-1 font-display text-[28px] leading-[1] tracking-wide text-rave-paper uppercase">
               {title}
             </h2>
@@ -524,7 +524,7 @@ function ConfirmHost() {
       }
     >
       {req.body && <p>{req.body}</p>}
-      {req.detail && <div className="mt-3 border-l-2 border-rave-primary bg-white/[0.04] px-3 py-2 font-label text-[11px] tracking-[0.06em] text-white/70 uppercase">{req.detail}</div>}
+      {req.detail && <div className="mt-3 border-l-2 border-rave-primary bg-white/[0.04] px-3 py-2 font-label text-xs tracking-[0.06em] text-white/70 uppercase">{req.detail}</div>}
     </Dialog>
   );
 }

@@ -170,7 +170,7 @@ export function Progress({ locked, big }: { locked: boolean; big?: boolean }) {
     // Gratis: progres hanya tampilan (tanpa geser) + penanda Premium.
     const pct = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
     return (
-      <div className="flex w-full items-center gap-2 text-[11px] text-rave-muted tabular-nums" title={d.player.seekPremium}>
+      <div className="flex w-full items-center gap-2 text-xs text-rave-muted tabular-nums" title={d.player.seekPremium}>
         <span className="w-10 text-right">{fmt.duration(positionMs)}</span>
         <div
           role="progressbar"
@@ -192,7 +192,7 @@ export function Progress({ locked, big }: { locked: boolean; big?: boolean }) {
     );
   }
   return (
-    <div className="flex w-full items-center gap-2 text-[11px] text-rave-muted tabular-nums" title={locked ? d.player.adLock : undefined}>
+    <div className="flex w-full items-center gap-2 text-xs text-rave-muted tabular-nums" title={locked ? d.player.adLock : undefined}>
       <span className="w-10 text-right">{fmt.duration(positionMs)}</span>
       <Range label={d.player.position} value={positionMs} max={durationMs} onChange={seek} big={big} valueText={(v) => d.player.positionOf(fmt.duration(v), fmt.duration(durationMs))} className={cx('flex-1', locked && 'pointer-events-none opacity-50')} />
       <span className="w-10">{fmt.duration(durationMs)}</span>
@@ -204,7 +204,7 @@ export function Progress({ locked, big }: { locked: boolean; big?: boolean }) {
 export function AdProgress({ elapsedMs, durationS, gradient }: { elapsedMs: number; durationS: number; gradient: string }) {
   const d = useDict('common');
   return (
-    <div className="flex w-full items-center gap-2 text-[11px] text-rave-muted tabular-nums" title={d.player.adLock}>
+    <div className="flex w-full items-center gap-2 text-xs text-rave-muted tabular-nums" title={d.player.adLock}>
       <span className="w-10 text-right">{fmt.duration(elapsedMs)}</span>
       <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/30" role="progressbar" aria-label={d.ads.progress} aria-valuemin={0} aria-valuemax={durationS} aria-valuenow={Math.round(elapsedMs / 1000)}>
         <div className={cx('h-1 rounded-full', gradient)} style={{ width: `${Math.min(100, (elapsedMs / (durationS * 1000)) * 100)}%` }} />
@@ -220,7 +220,7 @@ export function PlayerError({ className }: { className?: string }) {
   const d = useDict('common');
   if (!p.error) return null;
   return (
-    <p role="status" className={cx('flex items-center gap-2 text-[11px] text-amber-400', className)}>
+    <p role="status" className={cx('flex items-center gap-2 text-xs text-amber-400', className)}>
       <span className="min-w-0 truncate">{p.error}</span>
       {p.error === d.player.errors.streamUnavailable && (
         <button type="button" onClick={p.retry} className="shrink-0 rounded-none border border-amber-400/60 px-2 py-0.5 font-bold hover:bg-amber-400/10">
@@ -287,7 +287,7 @@ export function PlayerLcd({ className }: { className?: string }) {
   const trackId = !ad && p.current?.kind === 'track' ? p.current.id : null;
   return (
     <div className={cx('deck-lcd', className)} role="timer" aria-label={d.player.playTime(fmt.duration(ms))}>
-      <span className="deck-lcd__meta w-11 shrink-0">
+      <span className="deck-lcd__meta w-11 shrink-0" aria-hidden>
         <span>{status}</span>
         <span className={quality ? undefined : 'deck-lcd__dim'}>{quality ?? '----'}</span>
       </span>

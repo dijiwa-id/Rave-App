@@ -45,7 +45,7 @@ export function Equalizer({ values, onChange, disabled }: { values: number[]; on
     <div className={cx('eq-panel select-none', disabled && 'eq-panel--off')} aria-disabled={disabled || undefined}>
       <div className="flex">
         {/* skala dB */}
-        <div className="flex w-12 shrink-0 flex-col justify-between py-1 pr-2 text-right font-label text-[10px] text-rave-muted">
+        <div className="flex w-12 shrink-0 flex-col justify-between py-1 pr-2 text-right font-label text-[11px] text-rave-muted">
           <span>+{EQ_RANGE}dB</span>
           <span>0</span>
           <span>-{EQ_RANGE}dB</span>
@@ -114,7 +114,7 @@ export function Equalizer({ values, onChange, disabled }: { values: number[]; on
       </div>
       <div className="mt-3 flex pl-12">
         {EQ_BANDS.map((hz) => (
-          <span key={hz} className="flex-1 text-center font-label text-[10.5px] font-bold text-rave-muted">
+          <span key={hz} className="flex-1 text-center font-label text-[11px] font-bold text-rave-muted">
             {hzLabel(hz)}
           </span>
         ))}

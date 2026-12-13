@@ -193,7 +193,7 @@ function Hero({ cat, d }: { cat: ProCatalog; d: Dict }) {
           [d.heroArtist, std.artist_commission_pct, pro.artist_commission_pct],
         ].map(([k, a, b]) => (
           <div key={k as string} className="border border-white/25 p-3">
-            <dt className="text-[11px] font-bold tracking-wide uppercase opacity-70">{k}</dt>
+            <dt className="text-xs font-bold tracking-wide uppercase opacity-70">{k}</dt>
             <dd className="mt-1 flex items-baseline gap-2 tabular-nums">
               <span className="text-sm line-through opacity-50">{a}%</span>
               <span className="text-3xl font-extrabold text-rave-mustard">{b}%</span>
@@ -339,7 +339,7 @@ function CycleToggle({ value, onChange, discount, d }: { value: BillingCycle; on
           className={cx('flex items-center gap-2 px-3 py-1.5 text-xs font-bold transition', value === c ? 'bg-b2b-ink text-b2b-on-ink' : 'text-b2b-muted hover:text-b2b-ink')}
         >
           {c === 'MONTHLY' ? d.monthly : d.yearly}
-          {c === 'YEARLY' && discount > 0 && <span className={cx('px-1 text-[10px]', value === c ? 'bg-rave-mustard text-rave-ink' : 'bg-rave-mustard/30 text-b2b-ink')}>{d.save(discount)}</span>}
+          {c === 'YEARLY' && discount > 0 && <span className={cx('px-1 text-xs', value === c ? 'bg-rave-mustard text-rave-ink' : 'bg-rave-mustard/30 text-b2b-ink')}>{d.save(discount)}</span>}
         </button>
       ))}
     </div>
@@ -382,7 +382,7 @@ function PlanCard({ p, cat, cycle, sub, featured, disabled, onSelect, d }: { p: 
         isMine && 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-b2b-bg',
       )}
     >
-      {featured && <span className="absolute -top-3 left-5 bg-rave-mustard px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-rave-ink uppercase">{d.recommended}</span>}
+      {featured && <span className="absolute -top-3 left-5 bg-rave-mustard px-2 py-0.5 text-xs font-extrabold tracking-wider text-rave-ink uppercase">{d.recommended}</span>}
       <h3 className="text-lg font-extrabold text-b2b-ink">{p.label}</h3>
       <p className="mt-1 min-h-10 text-sm text-b2b-muted">{d.planTagline[p.plan]}</p>
       <p className="mt-4 flex items-baseline gap-1">
@@ -504,7 +504,7 @@ function Calculator({ cat, side, d }: { cat: ProCatalog; side: 'promotor' | 'art
 function Cell({ k, v, tone }: { k: string; v: string; tone?: 'good' | 'bad' }) {
   return (
     <div className="border border-b2b-line p-3">
-      <dt className="text-[11px] font-bold tracking-wide text-b2b-muted uppercase">{k}</dt>
+      <dt className="text-xs font-bold tracking-wide text-b2b-muted uppercase">{k}</dt>
       <dd className={cx('mt-1 text-lg font-extrabold tabular-nums', tone === 'good' && 'text-emerald-600', tone === 'bad' && 'text-red-600')}>{v}</dd>
     </div>
   );
@@ -599,7 +599,7 @@ function History({ st, d }: { st: ProOrgState; d: Dict }) {
               <td className="whitespace-nowrap tabular-nums">{o.period_start ? `${fmt.date(o.period_start)} – ${fmt.date(o.period_end)}` : '—'}</td>
               <td className="whitespace-nowrap tabular-nums">
                 {fmt.idr(o.total)}
-                {o.ppn > 0 && <span className="block text-[11px] text-b2b-muted">{d.checkout.vat(o.ppn_pct)}: {fmt.idr(o.ppn)}</span>}
+                {o.ppn > 0 && <span className="block text-xs text-b2b-muted">{d.checkout.vat(o.ppn_pct)}: {fmt.idr(o.ppn)}</span>}
               </td>
               <td>
                 <Badge tone={tone[o.status]}>{h.orderStatus[o.status]}</Badge>

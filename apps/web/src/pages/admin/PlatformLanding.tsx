@@ -69,11 +69,11 @@ function L10nField({ label, hint, value, onChange, max, multiline, rows = 3 }: {
     };
     return (
       <div className="relative">
-        <span className={cx('absolute top-2.5 left-2.5 z-10 px-1.5 py-0.5 font-label text-[10px] font-bold tracking-[0.12em]', lang === 'id' ? 'bg-rave-purple text-white' : 'bg-b2b-ink text-b2b-on-ink')}>
+        <span className={cx('absolute top-2.5 left-2.5 z-10 px-1.5 py-0.5 font-label text-xs font-bold tracking-[0.12em]', lang === 'id' ? 'bg-rave-purple text-white' : 'bg-b2b-ink text-b2b-on-ink')}>
           {lang === 'id' ? d.field.idTag : d.field.enTag}
         </span>
         {multiline ? <Textarea rows={rows} {...common} /> : <Input {...common} />}
-        <span className={cx('mt-1 block text-right font-label text-[10px] tabular-nums', over ? 'text-red-500' : 'text-b2b-muted')}>{d.field.chars(v.length, max)}</span>
+        <span className={cx('mt-1 block text-right font-label text-xs tabular-nums', over ? 'text-red-500' : 'text-b2b-muted')}>{d.field.chars(v.length, max)}</span>
       </div>
     );
   };
@@ -116,7 +116,7 @@ function ListEditor<T>({ items, onChange, limits, make, render }: { items: T[]; 
       {items.map((it, i) => (
         <div key={i} className="border-2 border-b2b-line bg-b2b-card p-4">
           <div className="mb-3 flex items-center justify-between">
-            <span className="font-label text-[11px] font-bold tracking-[0.12em] text-b2b-muted">{d.list.item(i + 1)}</span>
+            <span className="font-label text-xs font-bold tracking-[0.12em] text-b2b-muted">{d.list.item(i + 1)}</span>
             <span className="flex gap-1">
               <IconAct label={d.list.up} disabled={i === 0} onClick={() => move(i, -1)} icon={<ArrowUp className="size-4" />} />
               <IconAct label={d.list.down} disabled={i === items.length - 1} onClick={() => move(i, 1)} icon={<ArrowDown className="size-4" />} />
@@ -218,7 +218,7 @@ function Canvas({ draft, partners, device, lang, selected, onPick }: { draft: La
           />
         </div>
       </div>
-      <p className="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 bg-black/70 px-3 py-1.5 font-label text-[10.5px] font-bold tracking-[0.1em] text-white/75 uppercase">
+      <p className="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 bg-black/70 px-3 py-1.5 font-label text-xs font-bold tracking-[0.1em] text-white/75 uppercase">
         <MousePointerClick className="size-3.5 text-rave-primary" /> {d.builder.canvasHint} · {Math.round(scale * 100)}%
       </p>
     </div>
@@ -244,19 +244,19 @@ function Structure({ draft, onChange, onSelect }: { draft: LandingContent; onCha
   return (
     <div className="space-y-5 p-4">
       <div>
-        <p className="mb-2 font-label text-[10.5px] font-bold tracking-[0.14em] text-b2b-muted uppercase">{d.builder.pinned}</p>
+        <p className="mb-2 font-label text-[11px] font-bold tracking-[0.14em] text-b2b-muted uppercase">{d.builder.pinned}</p>
         <div className="space-y-1.5">
           {(['hero', 'band'] as const).map((id) => (
             <button key={id} type="button" onClick={() => onSelect(id)} className={cx(row, 'border-b2b-line hover:border-b2b-ink')}>
               <Lock className="size-3.5 shrink-0 text-b2b-muted" />
               <span className="flex-1">{d.sectionNames[id]}</span>
-              <span className="font-label text-[10px] tracking-[0.1em] text-rave-accent uppercase opacity-0 transition group-hover:opacity-100">{d.builder.content}</span>
+              <span className="font-label text-xs tracking-[0.1em] text-rave-accent uppercase opacity-0 transition group-hover:opacity-100">{d.builder.content}</span>
             </button>
           ))}
         </div>
       </div>
       <div>
-        <p className="mb-1 font-label text-[10.5px] font-bold tracking-[0.14em] text-b2b-muted uppercase">{d.builder.structure}</p>
+        <p className="mb-1 font-label text-[11px] font-bold tracking-[0.14em] text-b2b-muted uppercase">{d.builder.structure}</p>
         <p className="mb-2 text-xs text-b2b-muted">{d.builder.dragHint}</p>
         <ol className="space-y-1.5">
           {draft.order.map((id, i) => {
@@ -290,7 +290,7 @@ function Structure({ draft, onChange, onSelect }: { draft: LandingContent; onCha
                 <button type="button" onClick={() => onSelect(id)} className={cx('min-w-0 flex-1 truncate text-left', !on && 'text-b2b-muted line-through decoration-2')}>
                   {d.sectionNames[id]}
                 </button>
-                {!EDITABLE.includes(id) && <span className="hidden font-label text-[9.5px] tracking-[0.08em] text-b2b-muted uppercase sm:inline">auto</span>}
+                {!EDITABLE.includes(id) && <span className="hidden font-label text-xs tracking-[0.08em] text-b2b-muted uppercase sm:inline">auto</span>}
                 <span className="flex shrink-0 opacity-60 transition group-hover:opacity-100 focus-within:opacity-100">
                   <IconAct label={d.builder.moveUp} disabled={i === 0} onClick={() => move(i, i - 1)} icon={<ArrowUp className="size-3.5" />} />
                   <IconAct label={d.builder.moveDown} disabled={i === draft.order.length - 1} onClick={() => move(i, i + 1)} icon={<ArrowDown className="size-3.5" />} />
@@ -386,7 +386,7 @@ function PartnersField({ items, onChange }: { items: PartnerEntry[]; onChange: (
         <Button type="button" size="sm" variant="outline-ink" disabled={items.length >= PARTNERS_MAX} onClick={() => onChange([...items, { name: '', logo: '', url: '' }])}>
           <Plus className="size-4" /> {t.add}
         </Button>
-        <span className="font-label text-[10.5px] text-b2b-muted">{t.rules(PARTNER_RULE.minPx, items.length, PARTNERS_MAX)}</span>
+        <span className="font-label text-xs text-b2b-muted">{t.rules(PARTNER_RULE.minPx, items.length, PARTNERS_MAX)}</span>
       </div>
     </div>
   );
@@ -402,7 +402,7 @@ function Properties({ id, draft, set, partners, setPartners }: { id: BlockId; dr
   const setHero = <K extends keyof LandingContent['hero']>(k: K, v: LandingContent['hero'][K]) => put('hero', { ...hero, [k]: v });
   const group = (title: string, children: ReactNode) => (
     <section className="space-y-5 border-b-2 border-b2b-line p-4 last:border-b-0">
-      <p className="font-label text-[10.5px] font-bold tracking-[0.14em] text-b2b-muted uppercase">{title}</p>
+      <p className="font-label text-[11px] font-bold tracking-[0.14em] text-b2b-muted uppercase">{title}</p>
       {children}
     </section>
   );
@@ -417,7 +417,7 @@ function Properties({ id, draft, set, partners, setPartners }: { id: BlockId; dr
               role="switch"
               aria-checked={draft.sections[id]}
               onClick={() => put('sections', { ...draft.sections, [id]: !draft.sections[id] })}
-              className={cx('inline-flex h-8 shrink-0 items-center gap-1.5 border-2 px-3 font-label text-[11px] font-bold tracking-[0.08em] uppercase transition', draft.sections[id] ? 'border-b2b-ink bg-rave-primary text-rave-on-primary' : 'border-b2b-line text-b2b-muted')}
+              className={cx('inline-flex h-8 shrink-0 items-center gap-1.5 border-2 px-3 font-label text-xs font-bold tracking-[0.08em] uppercase transition', draft.sections[id] ? 'border-b2b-ink bg-rave-primary text-rave-on-primary' : 'border-b2b-line text-b2b-muted')}
             >
               {draft.sections[id] ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
               {draft.sections[id] ? d.sections.shown : d.sections.hidden}
@@ -650,7 +650,7 @@ export function PlatformLanding() {
 
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
   const meta = q.data?.meta[KEY];
-  const seg = (on: boolean) => cx('inline-flex h-8 items-center gap-1.5 px-2.5 font-label text-[11px] font-bold tracking-[0.08em] uppercase transition', on ? 'bg-rave-primary text-rave-ink' : 'text-white/60 hover:text-white');
+  const seg = (on: boolean) => cx('inline-flex h-8 items-center gap-1.5 px-2.5 font-label text-xs font-bold tracking-[0.08em] uppercase transition', on ? 'bg-rave-primary text-rave-ink' : 'text-white/60 hover:text-white');
   const iconBtn = 'grid size-8 place-items-center text-white/70 transition hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-30';
 
   return (
@@ -730,7 +730,7 @@ export function PlatformLanding() {
                   </button>
                   <p className="min-w-0 flex-1 truncate font-display text-lg leading-none uppercase">{d.sectionNames[selected]}</p>
                   {selected !== 'hero' && selected !== 'band' && !draft.sections[selected] && (
-                    <span className="bg-b2b-ink/10 px-2 py-0.5 font-label text-[10px] font-bold tracking-[0.1em] uppercase">{d.builder.hiddenBadge}</span>
+                    <span className="bg-b2b-ink/10 px-2 py-0.5 font-label text-xs font-bold tracking-[0.1em] uppercase">{d.builder.hiddenBadge}</span>
                   )}
                 </>
               ) : (

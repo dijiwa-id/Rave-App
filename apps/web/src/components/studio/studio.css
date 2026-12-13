@@ -44,13 +44,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--font-label);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   white-space: nowrap;
 }
-.st-step__opt { display: block; font-size: 9px; opacity: 0.7; letter-spacing: 0.08em; }
+.st-step__opt { display: block; font-size: 11px; opacity: 0.7; letter-spacing: 0.08em; }
 .st-step[data-state='done'] { color: var(--color-b2b-ink); border-color: var(--b2b-card-border, var(--color-b2b-ink)); }
 .st-step[data-state='done'] .st-step__no { background: #5b2a6e; border-color: #5b2a6e; color: #fff; }
 .st-step[data-state='current'] {
@@ -165,7 +165,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -250,7 +250,7 @@
   background: #f4c21f;
   color: #181818;
   font-family: var(--font-label);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -299,7 +299,7 @@
   border: 1.5px solid currentColor;
   border-bottom-width: 3px;
   font-family: var(--font-label);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
 }
@@ -309,7 +309,7 @@
 .st-seg > button {
   padding: 6px 12px;
   font-family: var(--font-label);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -357,7 +357,7 @@
 .st-lrc__row[data-cursor='true'] { border-left-color: #f4c21f; background: color-mix(in srgb, #f4c21f 16%, transparent); }
 .st-lrc__row[data-issue='error'] .st-lrc__time { border-color: #8a2f3f; color: #c0405a; }
 .st-lrc__row[data-issue='warn'] .st-lrc__time { border-color: #b98a00; }
-.st-lrc__n { text-align: right; font-family: var(--font-label); font-size: 10px; color: var(--color-b2b-muted); }
+.st-lrc__n { text-align: right; font-family: var(--font-label); font-size: 11px; color: var(--color-b2b-muted); }
 .st-lrc__time {
   min-width: 78px;
   padding: 3px 6px;
@@ -406,7 +406,7 @@
   top: 8px;
   right: 10px;
   font-family: var(--font-label);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;

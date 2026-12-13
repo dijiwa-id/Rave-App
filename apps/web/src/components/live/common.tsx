@@ -99,7 +99,7 @@ export function LivePill({ viewers, interrupted, className }: { viewers?: number
   const d = useDict('live');
   return (
     <span className={cx('inline-flex items-center gap-1.5', className)}>
-      <span className={cx('inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 text-[11px] font-black tracking-wider text-white uppercase', interrupted ? 'bg-amber-600' : 'bg-red-600')}>
+      <span className={cx('inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 text-xs font-black tracking-wider text-white uppercase', interrupted ? 'bg-amber-600' : 'bg-red-600')}>
         <span className="relative flex size-2">
           {!interrupted && <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75" />}
           <span className="relative inline-flex size-2 rounded-full bg-white" />
@@ -107,7 +107,7 @@ export function LivePill({ viewers, interrupted, className }: { viewers?: number
         {interrupted ? d.common.interrupted : d.common.live}
       </span>
       {viewers != null && (
-        <span className="inline-flex items-center gap-1 rounded-none bg-black/60 px-1.5 py-0.5 text-[11px] font-bold text-white tabular-nums">
+        <span className="inline-flex items-center gap-1 rounded-none bg-black/60 px-1.5 py-0.5 text-xs font-bold text-white tabular-nums">
           <Eye className="size-3" />
           {fmt.compact(viewers)}
         </span>
@@ -155,14 +155,14 @@ export function LiveCard({ s, className }: { s: LiveStream; className?: string }
           {onAir ? (
             <LivePill viewers={s.viewers} interrupted={s.status === 'INTERRUPTED'} />
           ) : s.status === 'SCHEDULED' ? (
-            <span className="inline-flex items-center gap-1 rounded-none bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white">
+            <span className="inline-flex items-center gap-1 rounded-none bg-black/70 px-2 py-0.5 text-xs font-bold text-white">
               <CalendarClock className="size-3" /> {s.scheduled_at ? fmt.dateTime(s.scheduled_at) : d.common.soon}
             </span>
           ) : (
-            <span className="rounded-none bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white/80">{d.common.aired}</span>
+            <span className="rounded-none bg-black/70 px-2 py-0.5 text-xs font-bold text-white/80">{d.common.aired}</span>
           )}
         </div>
-        {s.access === 'TICKET' && <span className="absolute top-2 right-2 rounded-none bg-rave-pink px-1.5 py-0.5 text-[10px] font-black text-white uppercase">{d.common.ticket}</span>}
+        {s.access === 'TICKET' && <span className="absolute top-2 right-2 rounded-none bg-rave-pink px-1.5 py-0.5 text-xs font-black text-white uppercase">{d.common.ticket}</span>}
       </div>
       <p className="truncate font-bold text-white">{s.title}</p>
       <p className="truncate text-sm text-rave-muted">

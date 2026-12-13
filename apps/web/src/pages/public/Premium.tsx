@@ -132,7 +132,7 @@ function MemberCard() {
             </p>
             <div className="mt-4 flex flex-wrap gap-1.5">
               {BENEFITS.map((b) => (
-                <span key={b.t} className="inline-flex items-center gap-1.5 rounded-none border border-white/20 bg-black/25 px-2.5 py-1 text-[11px] font-bold backdrop-blur">
+                <span key={b.t} className="inline-flex items-center gap-1.5 rounded-none border border-white/20 bg-black/25 px-2.5 py-1 text-xs font-bold backdrop-blur">
                   <b.icon className="size-3.5" /> {b.t}
                 </span>
               ))}
@@ -197,7 +197,7 @@ function Hero({ flow, open }: { flow: PremiumFlow; open: boolean }) {
               </a>
             </div>
           )}
-          <p className="mt-5 text-sm text-white/45">{open ? pd.heroNoteOpen(t.trial) : d.heroNote(t.trial)}</p>
+          <p className="mt-5 text-sm text-white/60">{open ? pd.heroNoteOpen(t.trial) : d.heroNote(t.trial)}</p>
         </motion.div>
       </motion.div>
       <MemberCard />
@@ -287,7 +287,7 @@ function PlanCard({ p, trial }: { p: ReturnType<typeof plans>[number]; trial: st
     <div className={cx('rave-card-hover rave-taped relative flex h-full flex-col rounded-none p-7', p.popular ? 'rave-glass-strong' : 'rave-glass')}>
       <div className="flex items-center justify-between">
         <h3 className={cx('text-4xl', CARD_TITLE)}>{p.name}</h3>
-        {p.popular && <span className="rave-sticker rave-label bg-rave-primary px-2.5 py-1 !text-[10px] text-rave-on-primary [--sticker-r:6deg]">{d.mostPopular}</span>}
+ {p.popular && <span className="rave-sticker rave-label bg-rave-primary px-2.5 py-1 text-rave-on-primary [--sticker-r:6deg]">{d.mostPopular}</span>}
       </div>
       <p className="mt-1 text-sm text-white/60">{p.who}</p>
       <p className="mt-6 flex items-baseline gap-1">
@@ -350,7 +350,7 @@ function Plans({ flow, open }: { flow: PremiumFlow; open: boolean }) {
         <PremiumStatusBanner flow={flow} />
         <Heading center kicker={d.plansKicker} title={d.plansTitle} body={pd.plansBodyOpen} />
         <OpenPlans flow={flow} itemsFor={(p) => all[PLAN_INDEX[p]].items} btn={BTNS} trial={t.trial} />
-        <p className="mt-8 text-center text-sm text-white/45">{d.payments([...PAYMENTS, d.creditCard].join(' · '))}</p>
+        <p className="mt-8 text-center text-sm text-white/60">{d.payments([...PAYMENTS, d.creditCard].join(' · '))}</p>
       </Section>
     );
   }
@@ -371,7 +371,7 @@ function Plans({ flow, open }: { flow: PremiumFlow; open: boolean }) {
           ),
         )}
       </div>
-      <p className="mt-8 text-center text-sm text-white/45">{d.payments([...PAYMENTS, d.creditCard].join(' · '))}</p>
+      <p className="mt-8 text-center text-sm text-white/60">{d.payments([...PAYMENTS, d.creditCard].join(' · '))}</p>
     </Section>
   );
 }
@@ -387,7 +387,7 @@ function ShowCard({ s }: { s: Show }) {
       <div className="rave-glass relative aspect-square overflow-hidden rounded-none p-0">
         <img src={s.cover_url} alt={s.title} loading="lazy" className="size-full object-cover transition duration-700 group-hover:scale-105" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" aria-hidden />
-        <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-none bg-black/60 px-2.5 py-1 text-[11px] font-bold backdrop-blur">
+        <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-none bg-black/60 px-2.5 py-1 text-xs font-bold backdrop-blur">
           <Lock className="size-3" /> Premium
         </span>
         <span className="absolute right-3 bottom-3 grid size-10 place-items-center rounded-full bg-rave-primary text-rave-on-primary opacity-0 transition group-hover:opacity-100">

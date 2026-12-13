@@ -212,11 +212,11 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className, tipUrl
     <section className={cx('flex min-h-0 flex-col overflow-hidden rounded-none', t.box, className)} aria-label={d.chat.title}>
       <header className={cx('rave-dots flex items-center justify-between border-b-2 px-4 py-2.5', t.line)}>
         <h2 className="font-display text-[1.35rem] leading-none tracking-wide uppercase">{d.chat.title}</h2>
-        {slowmode > 0 && !chatOff && <span className={cx('rave-label !text-[10px]', t.muted)}>{d.chat.slowmode(slowmode)}</span>}
+ {slowmode > 0 && !chatOff && <span className={cx('rave-label ', t.muted)}>{d.chat.slowmode(slowmode)}</span>}
       </header>
       <div className="relative min-h-0 flex-1">
         <div ref={listRef} onScroll={onScroll} className="rave-scroll absolute inset-0 space-y-1.5 overflow-y-auto px-3 py-3" aria-live="polite">
-          {loaded && !msgs.length && <p className={cx('rave-label px-1 py-6 text-center !text-[11px] !leading-relaxed', t.muted)}>{chatOff ? d.chat.off : d.chat.empty}</p>}
+          {loaded && !msgs.length && <p className={cx('rave-label px-1 py-6 text-center !text-xs !leading-relaxed', t.muted)}>{chatOff ? d.chat.off : d.chat.empty}</p>}
           {msgs.map((m) => (
             <div key={m.id} className={cx('group flex items-start gap-2 rounded-none px-2 py-1 text-[15px] leading-snug', m.mine && t.mine, m.type === 'TIP_ALERT' && 'border-l-4 border-rave-primary bg-rave-primary/15 py-2')}>
               {m.type === 'TIP_ALERT' && m.tip ? (
@@ -228,7 +228,7 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className, tipUrl
                 </p>
               ) : (
               <p className="min-w-0 flex-1 break-words">
-                <span className={cx('rave-label mr-2 !text-[11px]', t.name)}>{m.display_name}</span>
+                <span className={cx('rave-label mr-2 !text-xs', t.name)}>{m.display_name}</span>
                 <span className={dark ? 'text-white/85' : ''}>{m.body}</span>
               </p>
               )}
@@ -242,7 +242,7 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className, tipUrl
         </div>
         {pinned && (
           <div role="status" className="pointer-events-none absolute inset-x-2 top-2 z-10 border-2 border-rave-primary bg-rave-ink px-3 py-2 text-white shadow-[4px_4px_0_#F4C21F]">
-            <p className="font-label text-[10px] font-bold tracking-[0.14em] text-rave-primary-text uppercase">{d.saweria.tipPinned}</p>
+            <p className="font-label text-xs font-bold tracking-[0.14em] text-rave-primary-text uppercase">{d.saweria.tipPinned}</p>
             <p className="text-sm font-bold break-words">
               {d.saweria.tipFrom(pinned.tip.donor_name)} · <span className="tabular-nums">{fmt.idr(pinned.tip.amount_idr)}</span>
             </p>
@@ -250,7 +250,7 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className, tipUrl
           </div>
         )}
         {unseen > 0 && (
-          <button onClick={jumpDown} className="rave-btn rave-label absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-none border-2 border-rave-ink bg-rave-paper px-3 py-1 !text-[10px] text-rave-ink">
+ <button onClick={jumpDown} className="rave-btn rave-label absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-none border-2 border-rave-ink bg-rave-paper px-3 py-1 text-rave-ink">
             {d.chat.newMessages(unseen)} <ArrowDown className="size-3.5" />
           </button>
         )}
@@ -284,7 +284,7 @@ export function LiveChat({ streamId, disabled, theme = 'dark', className, tipUrl
                 disabled={cooldown > 0}
                 className={cx('h-10 w-full rounded-none px-4 pr-12 text-sm focus:outline-none disabled:opacity-60', t.input)}
               />
-              {text.length > MAX_LEN - 50 && <span className={cx('absolute top-1/2 right-3 -translate-y-1/2 text-[10px] tabular-nums', t.muted)}>{MAX_LEN - text.length}</span>}
+              {text.length > MAX_LEN - 50 && <span className={cx('absolute top-1/2 right-3 -translate-y-1/2 text-xs tabular-nums', t.muted)}>{MAX_LEN - text.length}</span>}
             </label>
             <button type="submit" disabled={!text.trim() || sending || cooldown > 0} aria-label={d.chat.send} className={cx('grid size-10 shrink-0 place-items-center rounded-none font-bold disabled:opacity-40', t.btn)}>
               {cooldown > 0 ? <span className="text-xs tabular-nums">{cooldown}</span> : <Send className="size-4" />}

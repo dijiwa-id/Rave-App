@@ -97,7 +97,7 @@ export function Cards({ items, cols = 3 }: { items: readonly CardItem[]; cols?: 
           )}
           <h3 className={cx('text-2xl', CARD_TITLE, Icon && 'mt-5')}>{title}</h3>
           <p className="mt-2 text-[15px] leading-relaxed text-white/60">{body}</p>
-          {meta && <p className="rave-label mt-4 text-white/40">{meta}</p>}
+          {meta && <p className="rave-label mt-4 text-white/60">{meta}</p>}
         </article>
       ))}
     </div>
@@ -130,7 +130,7 @@ export function Stats({ items, note }: { items: readonly { value: string; label:
           </div>
         ))}
       </dl>
-      {note && <p className="mt-8 text-xs text-white/40">{note}</p>}
+      {note && <p className="mt-8 text-xs text-white/60">{note}</p>}
     </div>
   );
 }

@@ -226,7 +226,7 @@ function CycleToggle({ value, onChange, savePct }: { value: BillingCycle; onChan
           className={cx('flex min-h-11 items-center gap-2 px-4 text-sm font-bold transition', value === c ? 'bg-rave-paper text-rave-ink' : 'text-white/70 hover:text-white')}
         >
           {d.cycle[c]}
-          {c === 'YEARLY' && savePct > 0 && <span className={cx('px-1.5 py-0.5 text-[11px] font-black', value === c ? 'bg-rave-primary text-rave-on-primary' : 'bg-rave-primary/30 text-white')}>{d.save(savePct)}</span>}
+          {c === 'YEARLY' && savePct > 0 && <span className={cx('px-1.5 py-0.5 text-xs font-black', value === c ? 'bg-rave-primary text-rave-on-primary' : 'bg-rave-primary/30 text-white')}>{d.save(savePct)}</span>}
         </button>
       ))}
     </div>
@@ -262,7 +262,7 @@ function OpenPlanCard({ card, cycle, flow, items, popular, btn }: { card: Premiu
     <article className={cx('rave-taped relative flex h-full flex-col rounded-none p-6 md:p-7', popular ? 'rave-glass-strong' : 'rave-glass', mine && 'ring-2 ring-rave-primary')}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-display text-4xl uppercase">{label}</h3>
-        {popular && <span className="rave-sticker rave-label bg-rave-primary px-2.5 py-1 !text-[10px] text-rave-on-primary [--sticker-r:6deg]">{pub.mostPopular}</span>}
+ {popular && <span className="rave-sticker rave-label bg-rave-primary px-2.5 py-1 text-rave-on-primary [--sticker-r:6deg]">{pub.mostPopular}</span>}
       </div>
       <p className="mt-1 text-sm text-white/60">{d.page.seats(card.seats)}</p>
       <p className="mt-6 flex items-baseline gap-1">

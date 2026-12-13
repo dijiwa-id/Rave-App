@@ -61,7 +61,7 @@ function BandHeader({ a }: { a: Artist }) {
       <div className="relative w-full px-4 pb-10 md:px-8">
         <div className="mb-4 flex flex-wrap items-center gap-2.5">
           {a.verified && (
-            <span className="rave-sticker rave-label bg-rave-paper px-2.5 py-1 !text-[10px] text-rave-ink [--sticker-r:-3deg]">
+ <span className="rave-sticker rave-label bg-rave-paper px-2.5 py-1 text-rave-ink [--sticker-r:-3deg]">
               <BadgeCheck className="size-3.5" /> {d.artist.verified}
             </span>
           )}
@@ -71,7 +71,7 @@ function BandHeader({ a }: { a: Artist }) {
             </span>
           )}
           {a.genres.slice(0, 3).map((g) => (
-            <span key={g} className="border-2 border-rave-ink bg-rave-primary px-2 py-0.5 font-label text-[10px] font-bold tracking-[0.08em] text-rave-ink uppercase shadow-[2px_2px_0_#0b0a0c]">
+            <span key={g} className="border-2 border-rave-ink bg-rave-primary px-2 py-0.5 font-label text-xs font-bold tracking-[0.08em] text-rave-ink uppercase shadow-[2px_2px_0_#0b0a0c]">
               {g}
             </span>
           ))}
@@ -83,7 +83,7 @@ function BandHeader({ a }: { a: Artist }) {
         >
           {a.name}
         </h1>
-        <p className="mt-3 font-label text-[11px] font-bold tracking-[0.1em] text-rave-paper/80 uppercase">
+        <p className="mt-3 font-label text-xs font-bold tracking-[0.1em] text-rave-paper/80 uppercase">
           {d.artist.stats(fmt.num(a.monthly_listeners), fmt.num(a.followers))}
         </p>
       </div>

@@ -159,7 +159,7 @@ export function ShareButton({ trackId, trackTitle, className, iconClassName = 's
             style={{ position: 'fixed', left: pos.left, width: MENU_W, ...(pos.up ? { bottom: window.innerHeight - pos.top } : { top: pos.top }) }}
             className="z-[120] border-2 border-rave-ink bg-[#1e1c1f] text-sm shadow-[6px_6px_0_#F4C21F]"
           >
-            <p className="border-b-2 border-dashed border-white/15 px-3 py-2.5 font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.title}</p>
+            <p className="border-b-2 border-dashed border-white/15 px-3 py-2.5 font-label text-xs font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.title}</p>
             {q.isLoading ? (
               <p className="flex items-center gap-2 px-3 py-3 text-white/60">
                 <Spinner className="size-4" /> {d.loading}

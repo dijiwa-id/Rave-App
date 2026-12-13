@@ -72,8 +72,8 @@ export function SponsorBanner({ ad: adProp, className }: { ad?: SponsorCreative;
 
       {/* Copy */}
       <div className="flex min-w-0 flex-col justify-center gap-1 px-5 py-4 sm:py-0">
-        <p className="flex items-center gap-2 text-[11px] text-white/55">
-          <span className="rounded-none bg-white/90 px-1.5 py-px font-label text-[10px] font-bold tracking-[0.14em] text-rave-ink uppercase">{d.ads.ad}</span>
+        <p className="flex items-center gap-2 text-xs text-white/55">
+          <span className="rounded-none bg-white/90 px-1.5 py-px font-label text-xs font-bold tracking-[0.14em] text-rave-ink uppercase">{d.ads.ad}</span>
           <span className="truncate font-bold text-white/75">{ad.advertiser}</span>
           <span className="hidden truncate md:inline">{ad.handle}</span>
         </p>
@@ -83,7 +83,7 @@ export function SponsorBanner({ ad: adProp, className }: { ad?: SponsorCreative;
 
       {/* Aksi */}
       <div className="flex items-center justify-between gap-4 border-t border-white/10 px-5 py-3 sm:flex-col sm:items-end sm:justify-center sm:border-t-0 sm:py-0 sm:pl-0">
-        <Link to="/iklan" className="order-2 text-[11px] text-white/45 underline-offset-2 hover:text-white/80 hover:underline sm:order-1">
+        <Link to="/iklan" className="order-2 text-xs text-white/45 underline-offset-2 hover:text-white/80 hover:underline sm:order-1">
           {d.ads.about}
         </Link>
         <a

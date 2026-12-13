@@ -54,7 +54,7 @@ export function PublicNav() {
         <div className="flex items-center gap-2 sm:gap-3">
           <LanguageSwitch variant="text" className="mr-1 hidden border-r border-white/15 pr-4 sm:inline-flex" />
           {token ? (
-            <Link to="/app" className="rave-label rounded-none bg-rave-primary px-5 py-3 !text-[11.5px] text-rave-on-primary transition hover:bg-rave-paper">
+            <Link to="/app" className="rave-label rounded-none bg-rave-primary px-5 py-3 !text-xs text-rave-on-primary transition hover:bg-rave-paper">
               {d.nav.openApp}
             </Link>
           ) : (
@@ -62,7 +62,7 @@ export function PublicNav() {
               <Link to="/login?signup=1" className="hidden px-2 text-sm font-bold text-[#cfcfcf] hover:text-rave-paper sm:inline">
                 {d.nav.signUp}
               </Link>
-              <Link to="/login" className="rave-label rounded-none bg-rave-primary px-5 py-3 !text-[11.5px] text-rave-on-primary transition hover:bg-rave-paper">
+              <Link to="/login" className="rave-label rounded-none bg-rave-primary px-5 py-3 !text-xs text-rave-on-primary transition hover:bg-rave-paper">
                 {d.nav.logIn}
               </Link>
             </>
@@ -126,13 +126,13 @@ export function PublicFooter() {
                 >
                   <Icon className="size-7 shrink-0" />
                   <span className="text-left leading-none">
-                    <span className="block font-label text-[9.5px] font-bold tracking-[0.14em] text-rave-primary-text uppercase">{ready ? f.downloadFor : f.comingTo}</span>
+                    <span className="block font-label text-[11px] font-bold tracking-[0.14em] text-rave-primary-text uppercase">{ready ? f.downloadFor : f.comingTo}</span>
                     <span className="mt-1 block font-display text-[1.6rem] leading-none uppercase">{store}</span>
                   </span>
                 </a>
               ))}
             </div>
-            <p className="font-label text-[10.5px] font-bold tracking-[0.06em] text-rave-ink/70 uppercase">{f.storeNote}</p>
+            <p className="font-label text-xs font-bold tracking-[0.06em] text-rave-ink/70 uppercase">{f.storeNote}</p>
           </div>
         </div>
       </div>
@@ -155,7 +155,7 @@ export function PublicFooter() {
                     const cls = 'group flex items-baseline gap-3 font-label text-[12px] font-bold tracking-[0.06em] text-white/80 uppercase transition hover:text-rave-primary-text';
                     const inner = (
                       <>
-                        <span className="text-[10px] text-white/30 transition group-hover:text-rave-primary-text">{no}</span>
+                        <span aria-hidden className="text-[11px] text-white/30 transition group-hover:text-rave-primary-text">{no}</span>
                         <span className="group-hover:underline group-hover:decoration-2 group-hover:underline-offset-4">{t}</span>
                       </>
                     );
@@ -179,7 +179,7 @@ export function PublicFooter() {
           </div>
         </div>
 
-        <div className="mt-14 flex flex-wrap items-center justify-between gap-4 border-t-2 border-dashed border-white/15 pt-6 font-label text-[10.5px] tracking-[0.08em] text-white/45 uppercase">
+        <div className="mt-14 flex flex-wrap items-center justify-between gap-4 border-t-2 border-dashed border-white/15 pt-6 font-label text-xs tracking-[0.08em] text-white/60 uppercase">
           <div className="flex flex-wrap gap-x-5 gap-y-2">
             <Link to="/ketentuan" className="hover:text-rave-paper">{f.terms}</Link>
             <Link to="/privasi" className="hover:text-rave-paper">{f.privacy}</Link>

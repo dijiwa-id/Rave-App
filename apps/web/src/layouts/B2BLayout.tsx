@@ -98,7 +98,7 @@ function ThemeMenu() {
             >
               <o.icon className="size-4" />
               <span className="flex-1">{d.b2b.theme[o.value]}</span>
-              {o.value === platformDefault && !pref && <span className="text-[11px] font-bold text-b2b-muted uppercase">{d.b2b.theme.default}</span>}
+              {o.value === platformDefault && !pref && <span className="text-xs font-bold text-b2b-muted uppercase">{d.b2b.theme.default}</span>}
             </button>
           ))}
         </div>
@@ -158,7 +158,7 @@ function NotificationMenu() {
       >
         <Bell className="size-[18px]" />
         {count > 0 && (
-          <span className="absolute -top-2 -right-2 grid h-[18px] min-w-[18px] rotate-[6deg] place-items-center border-2 border-rave-ink bg-rave-primary px-1 font-label text-[10px] leading-none font-bold text-rave-ink">{count > 99 ? '99+' : count}</span>
+          <span className="absolute -top-2 -right-2 grid h-[18px] min-w-[18px] rotate-[6deg] place-items-center border-2 border-rave-ink bg-rave-primary px-1 font-label text-[11px] leading-none font-bold text-rave-ink">{count > 99 ? '99+' : count}</span>
         )}
       </button>
       {open && (
@@ -245,7 +245,7 @@ function UserMenu({ roleLabel }: { roleLabel?: string }) {
         </span>
         <span className="hidden min-w-0 md:block">
           <span className="block max-w-[11rem] truncate text-[13px] leading-tight font-bold">{user?.display_name}</span>
-          {roleLabel && <span className="block font-label text-[11px] leading-tight font-bold tracking-[0.06em] text-b2b-muted uppercase">{roleLabel}</span>}
+          {roleLabel && <span className="block font-label text-xs leading-tight font-bold tracking-[0.06em] text-b2b-muted uppercase">{roleLabel}</span>}
         </span>
         <ChevronDown className={cx('size-4 text-b2b-muted transition', open && 'rotate-180')} />
       </button>
@@ -254,7 +254,7 @@ function UserMenu({ roleLabel }: { roleLabel?: string }) {
           <div className="px-3 py-2.5">
             <p className="truncate text-sm font-bold">{user?.display_name}</p>
             <p className="truncate text-xs text-b2b-muted">{user?.email}</p>
-            {roleLabel && <span className="mt-2 inline-block rounded-none bg-b2b-ink/5 px-2 py-0.5 text-[11px] font-bold">{roleLabel}</span>}
+            {roleLabel && <span className="mt-2 inline-block rounded-none bg-b2b-ink/5 px-2 py-0.5 text-xs font-bold">{roleLabel}</span>}
           </div>
           <div className="my-1 h-px bg-b2b-line" />
           <div className="px-3 py-2">
@@ -310,7 +310,7 @@ export function B2BLayout({ product, accent, nav, context, roleLabel }: { produc
               (rail ? (
                 <div className="mx-2 my-3 h-px bg-b2b-line" aria-hidden />
               ) : (
-                <p className={cx('rave-label px-3 pb-1.5 !text-[11px] text-b2b-muted', i ? 'pt-5' : 'pt-1')}>{n.section}</p>
+                <p className={cx('rave-label px-3 pb-1.5 !text-xs text-b2b-muted', i ? 'pt-5' : 'pt-1')}>{n.section}</p>
               ))}
             <NavLink
               to={n.to}
@@ -339,7 +339,7 @@ export function B2BLayout({ product, accent, nav, context, roleLabel }: { produc
                   <n.icon className="size-[18px] shrink-0" />
                   {!rail && <span className="truncate">{n.label}</span>}
                   {!rail && n.badge && (
-                    <span className={cx('ml-auto shrink-0 px-1.5 py-px text-[11px] font-black tracking-wide uppercase', isActive ? 'bg-rave-mustard text-rave-ink' : 'bg-amber-100 text-amber-800')}>{n.badge}</span>
+                    <span className={cx('ml-auto shrink-0 px-1.5 py-px text-xs font-black tracking-wide uppercase', isActive ? 'bg-rave-mustard text-rave-ink' : 'bg-amber-100 text-amber-800')}>{n.badge}</span>
                   )}
                 </>
               )}

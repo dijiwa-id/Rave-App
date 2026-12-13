@@ -642,7 +642,7 @@ export function LivePlayer({ streamId, countViewer = true, className, endCard, p
             </button>
           ) : (
             <span className="ml-1 inline-flex items-center gap-1.5 text-xs font-bold">
-              <span className="size-2 rounded-full bg-red-500" /> LIVE
+              <span className="size-2 rounded-full bg-red-500" /> {d.player.liveBadge}
             </span>
           )}
           <span className="flex-1" />
@@ -651,7 +651,7 @@ export function LivePlayer({ streamId, countViewer = true, className, endCard, p
               value={level}
               onChange={(e) => chooseLevel(Number(e.target.value))}
               aria-label={d.player.quality}
-              className="rounded-none bg-black/60 px-1.5 py-1 text-xs font-bold text-white focus:outline-none"
+              className="rounded-none bg-black/60 px-1.5 py-1 text-xs font-bold text-white"
             >
               <option value={-1}>{d.player.auto}</option>
               {levels.map((l) => (

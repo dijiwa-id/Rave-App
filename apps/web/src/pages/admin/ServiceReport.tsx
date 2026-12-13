@@ -55,7 +55,7 @@ function Kpi({ k }: { k: ReportKpi }) {
   const tone = { good: 'border-t-emerald-500', warn: 'border-t-amber-500', bad: 'border-t-red-500', neutral: 'border-t-b2b-line' }[k.tone ?? 'neutral'];
   return (
     <div className={cx('b2b-surface min-w-0 border border-t-4 border-b2b-line p-4', tone)}>
-      <p className="rave-label line-clamp-2 min-h-[2.4em] !text-[10.5px] leading-[1.2] text-b2b-muted" title={tx(k.label)}>
+      <p className="rave-label line-clamp-2 min-h-[2.4em] !text-xs leading-[1.2] text-b2b-muted" title={tx(k.label)}>
         {tx(k.label)}
       </p>
       <p className="mt-2 truncate text-[clamp(1.3rem,2.4vw,1.75rem)] leading-none font-extrabold tracking-tight tabular-nums" title={k.format === 'idr' ? fmt.idr(k.value) : undefined}>
@@ -84,7 +84,7 @@ function Trend({ s }: { s: NonNullable<Report['series']> }) {
           </div>
         ))}
       </div>
-      <div className="mt-1.5 flex justify-between text-[10px] text-b2b-muted">
+      <div className="mt-1.5 flex justify-between text-xs text-b2b-muted">
         <span>{s.points[0] && fmt.date(asWib(s.points[0].date), { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' })}</span>
         <span>{s.points.length > 0 && fmt.date(asWib(s.points[s.points.length - 1]!.date), { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' })}</span>
       </div>
