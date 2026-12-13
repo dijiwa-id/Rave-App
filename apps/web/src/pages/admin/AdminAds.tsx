@@ -10,7 +10,7 @@ import { IMAGE_ACCEPT, uploadFile } from '@/lib/upload';
 import { dict, useDict } from '@/lib/i18n';
 import type { AdsOverview, AdSimulateInput, AdSimulateResult, Campaign, CampaignInput, CampaignStatus, Me, SettingsResponse } from '@/lib/types';
 import { isSuperAdmin, useAuth } from '@/stores/auth';
-import { Badge, Button, Card, cx, Field, Input, Label, Modal, PageHeader, Select, Stat, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, cx, Field, Input, Label, Modal, PageHeader, Select, Stat, Textarea, toast, useDialogFocus } from '@/components/ui';
 import { CITIES, Empty, genreName, GENRES, QueryState, Table } from '@/components/b2b/common';
 import { BarList, LineChart, SERIES } from '@/components/b2b/charts';
 import { AdCard, type AdCardCreative } from '@/components/ads/AdCard';
@@ -663,11 +663,8 @@ function CampaignEditor({ campaign, onClose }: { campaign: Campaign | null; onCl
     setD((x) => ({ ...x, [k]: v }));
     setErrors((x) => (x[k as string] ? { ...x, [k]: '' } : x));
   };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, panel, onClose);
 
   const blocked = s.get<string[]>('ads.blocked_categories') ?? [];
   const def = catDef(d.category);
@@ -737,8 +734,8 @@ function CampaignEditor({ campaign, onClose }: { campaign: Campaign | null; onCl
   const title = campaign ? t.editTitle : ad.ads.newCampaign;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[2px]" onClick={onClose} role="dialog" aria-modal aria-label={title}>
-      <div onClick={(e) => e.stopPropagation()} className="flex h-full w-full max-w-6xl flex-col bg-b2b-bg text-b2b-ink shadow-2xl">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[2px]" onClick={onClose}>
+      <div ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onClick={(e) => e.stopPropagation()} className="flex h-full w-full max-w-6xl flex-col bg-b2b-bg text-b2b-ink shadow-2xl">
         <header className="flex items-start justify-between gap-3 border-b border-b2b-line bg-b2b-card px-4 py-3 sm:px-6 sm:py-4">
           <div className="min-w-0">
             <h2 className="flex flex-wrap items-center gap-2 text-base font-extrabold sm:text-lg">

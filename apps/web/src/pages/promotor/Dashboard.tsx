@@ -6,7 +6,7 @@ import { api, fmt } from '@/lib/api';
 import type { BookingSummary, EventSummary, Invoice } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
 import { Button, Card, PageHeader } from '@/components/ui';
-import { BookingStatusBadge, greeting, useCurrentPromotor } from '@/components/b2b/common';
+import { BookingStatusBadge, greeting, QueryState, useCurrentPromotor } from '@/components/b2b/common';
 import { useDict } from '@/lib/i18n';
 
 export function KycBanner() {
@@ -50,6 +50,9 @@ export default function PromotorDashboard() {
   const open = bookings.data?.data.filter((b) => ['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT'].includes(b.status)).length;
   const confirmed = bookings.data?.data.filter((b) => ['BOOKED', 'BOOKED_AND_SECURED', 'SHOW_DAY'].includes(b.status)).length;
   const due = invoices.data?.data.filter((i) => i.status === 'PENDING') ?? [];
+  // Yang perlu tindakan tampil dulu (negosiasi/kontrak), lalu yang terkonfirmasi, baru riwayat (kedaluwarsa/ditolak/selesai).
+  const rank = (s: string) => (['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT'].includes(s) ? 0 : ['BOOKED', 'BOOKED_AND_SECURED', 'SHOW_DAY'].includes(s) ? 1 : 2);
+  const latest = [...(bookings.data?.data ?? [])].map((b, i) => ({ b, i })).sort((x, y) => rank(x.b.status) - rank(y.b.status) || x.i - y.i).map((x) => x.b);
   const t = useDict('b2b').promotor.dashboard;
   return (
     <div>
@@ -71,11 +74,10 @@ export default function PromotorDashboard() {
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card title={t.latestBookings} action={<Link to="/promotor/bookings" className="text-sm font-bold text-b2b-muted hover:text-b2b-ink">{t.all}</Link>}>
-          {!bookings.data?.data.length ? (
-            <p className="text-sm text-b2b-muted">{t.noInquiries}</p>
-          ) : (
+          {/* QueryState: saat memuat/gagal tidak menampilkan "belum ada inquiry" yang menyesatkan. */}
+          <QueryState q={bookings} empty={!latest.length ? <p className="text-sm text-b2b-muted">{t.noInquiries}</p> : undefined}>
             <ul className="divide-y divide-b2b-line">
-              {bookings.data.data.slice(0, 6).map((b) => (
+              {latest.slice(0, 6).map((b) => (
                 <li key={b.id}>
                   <Link to={`/promotor/bookings/${b.id}`} className="flex items-center justify-between gap-3 py-2.5 hover:opacity-80">
                     <div className="min-w-0">
@@ -89,12 +91,10 @@ export default function PromotorDashboard() {
                 </li>
               ))}
             </ul>
-          )}
+          </QueryState>
         </Card>
         <Card title={t.dueInvoices} action={<Link to="/promotor/invoices" className="text-sm font-bold text-b2b-muted hover:text-b2b-ink">{t.pay}</Link>}>
-          {!due.length ? (
-            <p className="text-sm text-b2b-muted">{t.allPaid}</p>
-          ) : (
+          <QueryState q={invoices} empty={!due.length ? <p className="text-sm text-b2b-muted">{t.allPaid}</p> : undefined}>
             <ul className="divide-y divide-b2b-line">
               {due.slice(0, 6).map((i) => (
                 <li key={i.id} className="flex items-center justify-between py-2.5 text-sm">
@@ -106,7 +106,7 @@ export default function PromotorDashboard() {
                 </li>
               ))}
             </ul>
-          )}
+          </QueryState>
         </Card>
       </div>
     </div>

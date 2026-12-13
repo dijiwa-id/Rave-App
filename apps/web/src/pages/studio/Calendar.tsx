@@ -104,6 +104,7 @@ export default function CalendarPage() {
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<CalendarSlot | null>(null);
   const t = useDict('b2b').studio.calendar;
+  const common = useDict('common');
 
   const slotsOn = (d: string) => (q.data?.data ?? []).filter((s) => s.start_date <= d && s.end_date >= d);
 
@@ -146,6 +147,12 @@ export default function CalendarPage() {
         <CalendarLegend keys={['HOLD_1', 'HOLD_2', 'PENDING_CONTRACT', 'BOOKED', 'BOOKED_AND_SECURED', 'BLOCKED', 'TRAVEL']} />
       </div>
       {q.error ? <Card><p className="text-sm text-red-600">{t.loadFailed((q.error as Error).message)}</p></Card> : null}
+      {/* Grid kosong saat memuat tidak boleh terbaca sebagai "kalender kosong". */}
+      {q.isLoading && (
+        <p role="status" className="mb-2 animate-pulse text-sm font-semibold text-b2b-muted">
+          {common.ui.loadingEllipsis}
+        </p>
+      )}
       <MonthGrid
         month={month}
         onMonth={setMonth}
