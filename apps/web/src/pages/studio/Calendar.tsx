@@ -7,19 +7,20 @@ import type { CalendarSlot } from '@/lib/types';
 import { Button, Card, cx, Field, Input, Modal, PageHeader, Select, toast } from '@/components/ui';
 import { useCurrentArtist } from '@/components/b2b/common';
 import { localeTag, useDict } from '@/lib/i18n';
+import { label } from '@/lib/label';
 
-// Warna status kalender (status = identitas kategorikal → label teks selalu menyertai).
-export const CAL_STATUS: Record<string, { label: string; cls: string }> = {
-  AVAILABLE: { label: 'Available', cls: 'bg-b2b-card text-b2b-muted border-b2b-line' },
-  HOLD_1: { label: 'Hold 1st', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
-  HOLD_2: { label: 'Hold 2nd', cls: 'bg-amber-50 text-amber-800 border-amber-200 border-dashed' },
-  HOLD: { label: 'Hold', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
-  PENDING_CONTRACT: { label: 'Pending Contract', cls: 'bg-violet-100 text-violet-900 border-violet-300' },
-  BOOKED: { label: 'Booked', cls: 'bg-sky-100 text-sky-900 border-sky-300' },
-  BOOKED_AND_SECURED: { label: 'Booked & Secured', cls: 'bg-emerald-100 text-emerald-900 border-emerald-400' },
-  BLOCKED: { label: 'Blocked', cls: 'bg-stone-200 text-stone-700 border-stone-300' },
-  TRAVEL: { label: 'Travel', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
-  BUSY: { label: 'Busy', cls: 'bg-stone-200 text-stone-700 border-stone-300' },
+// Warna status kalender (status = identitas kategorikal → label teks dari kamus b2b studio.calendar.status selalu menyertai).
+export const CAL_STATUS: Record<string, string> = {
+  AVAILABLE: 'bg-b2b-card text-b2b-muted border-b2b-line',
+  HOLD_1: 'bg-amber-100 text-amber-900 border-amber-300',
+  HOLD_2: 'bg-amber-50 text-amber-800 border-amber-200 border-dashed',
+  HOLD: 'bg-amber-100 text-amber-900 border-amber-300',
+  PENDING_CONTRACT: 'bg-violet-100 text-violet-900 border-violet-300',
+  BOOKED: 'bg-sky-100 text-sky-900 border-sky-300',
+  BOOKED_AND_SECURED: 'bg-emerald-100 text-emerald-900 border-emerald-400',
+  BLOCKED: 'bg-stone-200 text-stone-700 border-stone-300',
+  TRAVEL: 'bg-rose-50 text-rose-800 border-rose-200',
+  BUSY: 'bg-stone-200 text-stone-700 border-stone-300',
 };
 
 export const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -86,11 +87,12 @@ export function MonthGrid({ month, onMonth, cell, onDayClick }: { month: Date; o
 }
 
 export function CalendarLegend({ keys }: { keys: string[] }) {
+  const st = useDict('b2b').studio.calendar.status;
   return (
     <div className="flex flex-wrap gap-2">
       {keys.map((k) => (
-        <span key={k} className={cx('rounded-none border px-2 py-0.5 text-xs font-bold', CAL_STATUS[k].cls)}>
-          {CAL_STATUS[k].label}
+        <span key={k} className={cx('rounded-none border px-2 py-0.5 text-xs font-bold', CAL_STATUS[k])}>
+          {label(st, k)}
         </span>
       ))}
     </div>
@@ -172,10 +174,10 @@ export default function CalendarPage() {
                 if (s.booking_id) nav(`/studio/bookings/${s.booking_id}`);
                 else setSelected(s);
               }}
-              className={cx('block w-full truncate rounded-none border px-1.5 py-0.5 text-left text-xs font-bold max-sm:px-0.5', (CAL_STATUS[s.status] ?? CAL_STATUS.BLOCKED).cls)}
-              title={`${CAL_STATUS[s.status]?.label ?? s.status}${s.note ? ' — ' + s.note : ''}`}
+              className={cx('block w-full truncate rounded-none border px-1.5 py-0.5 text-left text-xs font-bold max-sm:px-0.5', (CAL_STATUS[s.status] ?? CAL_STATUS.BLOCKED))}
+              title={`${label(t.status, s.status)}${s.note ? ' — ' + s.note : ''}`}
             >
-              {CAL_STATUS[s.status]?.label ?? s.status}
+              {label(t.status, s.status)}
               {s.note ? ` · ${s.note}` : ''}
             </button>
           ))
@@ -209,7 +211,7 @@ export default function CalendarPage() {
           </div>
         )}
       </Modal>
-      <Modal open={!!selected} onClose={() => setSelected(null)} title={CAL_STATUS[selected?.status ?? '']?.label ?? t.slot}>
+      <Modal open={!!selected} onClose={() => setSelected(null)} title={selected ? label(t.status, selected.status) : t.slot}>
         {selected && (
           <div className="space-y-3 text-sm">
             <p>

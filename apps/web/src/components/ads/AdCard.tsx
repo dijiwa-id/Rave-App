@@ -69,8 +69,8 @@ export function AdCard({
           </div>
         )}
         <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 bg-gradient-to-b from-black/60 to-transparent p-3">
-          <span className={cx('rounded-none px-2.5 py-0.5 text-[11px] font-extrabold tracking-wide uppercase', house ? `${BRAND_GRADIENT} text-white` : 'bg-white text-black')}>{label}</span>
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-white/85">
+          <span className={cx('rounded-none px-2.5 py-0.5 text-xs font-extrabold tracking-wide uppercase', house ? `${BRAND_GRADIENT} text-white` : 'bg-white text-black')}>{label}</span>
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-white/85">
             {ad.type === 'audio' && (
               <span className="flex items-center gap-1 rounded-none bg-black/40 px-2 py-0.5">
                 <Volume2 className="size-3" /> {d.ads.audio}
@@ -117,7 +117,7 @@ export function AdCard({
         </div>
 
         {/* Progres iklan */}
-        <div className="mt-4 flex items-center gap-3 text-[11px] text-rave-muted tabular-nums">
+        <div className="mt-4 flex items-center gap-3 text-xs text-rave-muted tabular-nums">
           <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label={d.ads.progress} aria-valuemin={0} aria-valuemax={dur} aria-valuenow={Math.round(elapsed)}>
             <div className="h-1 rounded-full bg-white motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-linear" style={{ width: `${(elapsed / dur) * 100}%` }} />
           </div>

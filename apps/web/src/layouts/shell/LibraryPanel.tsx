@@ -292,7 +292,7 @@ export function LibraryPanel({ rail }: { rail: boolean }) {
                 onClick={() => setSort(sort === 'recent' ? 'alpha' : 'recent')}
                 title={`${s.sortBy}: ${sort === 'recent' ? s.recents : s.alpha}`}
                 aria-label={`${s.sortBy}: ${sort === 'recent' ? s.recents : s.alpha}`}
-                className="flex h-8 shrink-0 items-center gap-1.5 border border-white/[0.08] px-2 font-label text-[10.5px] font-bold tracking-wider text-rave-muted uppercase transition hover:border-white/20 hover:text-white"
+                className="flex h-8 shrink-0 items-center gap-1.5 border border-white/[0.08] px-2 font-label text-xs font-bold tracking-wider text-rave-muted uppercase transition hover:border-white/20 hover:text-white"
               >
                 {sort === 'recent' ? <Clock3 className="size-3.5" /> : <ArrowDownAZ className="size-3.5" />}
                 <span className="hidden @[320px]:inline">{sort === 'recent' ? s.recents : s.alpha}</span>
@@ -312,7 +312,7 @@ export function LibraryPanel({ rail }: { rail: boolean }) {
                 {d.layout.logIn}
               </Link>
             </div>
-            <div className="mt-8 flex flex-wrap gap-x-4 gap-y-2 px-1 text-[11px] text-rave-muted">
+            <div className="mt-8 flex flex-wrap gap-x-4 gap-y-2 px-1 text-xs text-rave-muted">
               <Link to="/ketentuan" className="hover:text-white">{d.layout.legal}</Link>
               <Link to="/bantuan" className="hover:text-white">{d.layout.help}</Link>
               <Link to="/privasi" className="hover:text-white">{d.layout.privacy}</Link>

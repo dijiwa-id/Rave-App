@@ -70,7 +70,7 @@ function DownloadMenu() {
       </button>
       {open && (
         <div role="menu" className="absolute right-0 z-40 mt-3 w-72 border-2 border-rave-ink bg-[#1e1c1f] text-sm shadow-[6px_6px_0_#F4C21F]" onClick={() => setOpen(false)}>
-          <p className="border-b-2 border-dashed border-white/15 px-3 py-3 font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{a.title}</p>
+          <p className="border-b-2 border-dashed border-white/15 px-3 py-3 font-label text-xs font-bold tracking-[0.1em] text-rave-primary-text uppercase">{a.title}</p>
           <div className="p-1">
             {items.map(({ key, icon: Icon, name, hint, asset, version }) =>
               asset ? (
@@ -143,10 +143,10 @@ function UserMenu() {
   const promotor = hasRole(user, 'promotor');
   return (
     <div className="flex items-center gap-3">
-      <Link to="/app/notifications" aria-label={d.layout.notifications} title={d.layout.notifications} className={HDR_BTN}>
+      <Link to="/app/notifications" aria-label={unread?.unread ? d.layout.notificationsUnread(unread.unread) : d.layout.notifications} title={d.layout.notifications} className={HDR_BTN}>
         <Bell className="size-4" />
         {!!unread?.unread && (
-          <span className="absolute -top-2 -right-2 grid h-[18px] min-w-[18px] rotate-[6deg] place-items-center border-2 border-rave-ink bg-rave-primary px-1 font-label text-[10px] leading-none font-bold text-rave-on-primary">
+          <span className="absolute -top-2 -right-2 grid h-[18px] min-w-[18px] rotate-[6deg] place-items-center border-2 border-rave-ink bg-rave-primary px-1 font-label text-[11px] leading-none font-bold text-rave-on-primary">
             {unread.unread > 99 ? '99+' : unread.unread}
           </span>
         )}
@@ -164,7 +164,7 @@ function UserMenu() {
           <span className="grid size-8 shrink-0 place-items-center overflow-hidden border-r-2 border-rave-ink bg-rave-purple">
             {user?.avatar_url ? <img src={user.avatar_url} alt="" className="size-full object-cover" /> : <span className="font-display text-base leading-none text-rave-primary-text">{(user?.display_name ?? '?').slice(0, 1).toUpperCase()}</span>}
           </span>
-          <span className="hidden max-w-32 truncate font-label text-[11px] font-bold tracking-[0.08em] uppercase sm:inline">{user?.display_name}</span>
+          <span className="hidden max-w-32 truncate font-label text-xs font-bold tracking-[0.08em] uppercase sm:inline">{user?.display_name}</span>
           {user?.verified && <VerifiedBadge size={14} className="hidden sm:inline-block" />}
           <ChevronDown className={cx('size-4 text-white/60 transition', open && 'rotate-180')} />
         </button>
@@ -329,7 +329,7 @@ function GlobalHeader() {
       </div>
       <div className="flex shrink-0 items-center justify-end gap-3 lg:min-w-[260px]">
         {token && !premium && (
-          <Link to="/premium" className="rave-btn hidden -rotate-2 items-center gap-1.5 border-2 border-rave-ink bg-rave-paper px-3 py-1.5 font-label text-[11px] font-bold tracking-[0.1em] text-rave-ink uppercase hover:rotate-0 lg:flex">
+          <Link to="/premium" className="rave-btn hidden -rotate-2 items-center gap-1.5 border-2 border-rave-ink bg-rave-paper px-3 py-1.5 font-label text-xs font-bold tracking-[0.1em] text-rave-ink uppercase hover:rotate-0 lg:flex">
             <Sparkles className="size-3.5" /> {d.shell.premium}
           </Link>
         )}
@@ -342,7 +342,7 @@ function GlobalHeader() {
             <Link to="/login?signup=1" className="px-3 text-sm font-bold text-white/70 transition hover:text-rave-paper">
               {d.layout.signUp}
             </Link>
-            <Link to="/login" className="rave-label border-2 border-rave-ink bg-rave-primary px-5 py-2.5 !text-[11.5px] text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] transition hover:-translate-y-px hover:bg-rave-paper">
+            <Link to="/login" className="rave-label border-2 border-rave-ink bg-rave-primary px-5 py-2.5 !text-xs text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] transition hover:-translate-y-px hover:bg-rave-paper">
               {d.layout.logIn}
             </Link>
           </div>
@@ -396,7 +396,7 @@ function PanelBar({ scrolled }: { scrolled: boolean }) {
             <Link to="/login?signup=1" className="px-3 text-sm font-bold text-white/70 transition hover:text-rave-paper">
               {d.layout.signUp}
             </Link>
-            <Link to="/login" className="rave-label border-2 border-rave-ink bg-rave-primary px-5 py-2.5 !text-[11.5px] text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] transition hover:-translate-y-px hover:bg-rave-paper">
+            <Link to="/login" className="rave-label border-2 border-rave-ink bg-rave-primary px-5 py-2.5 !text-xs text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] transition hover:-translate-y-px hover:bg-rave-paper">
               {d.layout.logIn}
             </Link>
           </div>
@@ -422,7 +422,7 @@ function PreviewBanner() {
 }
 
 function MobileNav() {
-  const item = 'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-2 text-[10px] active:bg-white/5';
+  const item = 'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-2 text-xs leading-tight active:bg-white/5';
   const live = useLiveNav();
   const ticketing = useModule('ticketing');
   const d = useDict('common');

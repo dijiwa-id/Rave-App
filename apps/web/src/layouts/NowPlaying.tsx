@@ -116,7 +116,7 @@ export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () 
             <ListMusic className="size-4" /> {d.player.queue}
           </Link>
           {quality && !ad && (
-            <span title={d.player.quality} className="rounded-none border border-rave-primary/50 px-1.5 py-0.5 text-[10px] font-bold text-rave-primary-text">
+            <span title={d.player.quality} className="rounded-none border border-rave-primary/50 px-1.5 py-0.5 text-xs font-bold text-rave-primary-text">
               {quality}
             </span>
           )}

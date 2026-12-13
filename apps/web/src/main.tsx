@@ -50,7 +50,7 @@ function NotFound() {
       <div className="relative max-w-xl rotate-[-1deg] border-2 border-rave-ink bg-[#1e1c1f] p-8 text-center shadow-[10px_10px_0_#F4C21F] md:p-12">
         <span className="absolute -top-5 right-6 rotate-[6deg] border-2 border-rave-ink bg-rave-paper px-3 pt-1 pb-0.5 text-rave-ink shadow-[3px_3px_0_#0b0a0c]">
           <span className="block font-display text-xl leading-none uppercase">Side B</span>
-          <span className="block font-label text-[9px] font-bold tracking-[0.16em] uppercase">{d.notFound.lostTrack}</span>
+          <span className="block font-label text-[11px] font-bold tracking-[0.16em] uppercase">{d.notFound.lostTrack}</span>
         </span>
         <p className="font-display text-[clamp(96px,22vw,180px)] leading-[0.8] text-rave-primary-text" aria-hidden>404</p>
         <h1 className="mt-4 text-3xl leading-none">{d.notFound.title}</h1>

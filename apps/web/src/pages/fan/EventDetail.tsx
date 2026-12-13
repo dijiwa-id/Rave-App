@@ -287,7 +287,7 @@ export default function EventDetail() {
                       <div>
                         <p className="font-bold">
                           {t.name}
-                          {t.presale && <span className="ml-2 rounded-none bg-rave-primary/20 px-1.5 py-0.5 text-[10px] font-bold text-rave-primary-text uppercase">{d.event.presale}</span>}
+                          {t.presale && <span className="ml-2 rounded-none bg-rave-primary/20 px-1.5 py-0.5 text-xs font-bold text-rave-primary-text uppercase">{d.event.presale}</span>}
                         </p>
                         <p className={cx('text-sm', t.price === 0 && 'font-bold text-rave-primary-text')}>{fmt.price(t.price)}</p>
                         <p className="text-xs text-rave-muted">

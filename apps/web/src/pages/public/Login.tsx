@@ -165,7 +165,7 @@ function Showcase({ intent }: { intent: Intent }) {
               <span className="absolute inset-0 animate-ping rounded-full bg-red-600/50 motion-reduce:animate-none" />
             </span>
             <span className="min-w-0">
-              <span className="block text-[11px] font-bold tracking-wider text-red-300 uppercase">{d.liveWatching(fmt.compact(Math.max(onAir.viewers, 1)))}</span>
+              <span className="block text-xs font-bold tracking-wider text-red-300 uppercase">{d.liveWatching(fmt.compact(Math.max(onAir.viewers, 1)))}</span>
               <span className="block truncate text-sm font-bold">{onAir.title}</span>
             </span>
           </Link>
@@ -175,11 +175,11 @@ function Showcase({ intent }: { intent: Intent }) {
             <span className="grid size-11 shrink-0 place-items-center rounded-none bg-white text-center leading-none text-black">
               <span>
                 <span className="block text-base font-black">{new Date(next.starts_at).getDate()}</span>
-                <span className="block text-[9px] font-bold uppercase">{new Date(next.starts_at).toLocaleDateString(localeTag(), { month: 'short' })}</span>
+                <span className="block text-[11px] font-bold uppercase">{new Date(next.starts_at).toLocaleDateString(localeTag(), { month: 'short' })}</span>
               </span>
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[11px] font-bold tracking-wider text-white/70 uppercase">{d.nextEvent}</span>
+              <span className="block text-xs font-bold tracking-wider text-white/70 uppercase">{d.nextEvent}</span>
               <span className="block truncate text-sm font-bold">{next.title}</span>
               <span className="flex items-center gap-1 truncate text-xs text-white/70">
                 <MapPin className="size-3" /> {next.city}
@@ -424,7 +424,7 @@ export default function Login() {
                         setParams(p, { replace: true });
                       }}
                       className={cx(
-                        'h-10 font-label text-[11.5px] font-bold tracking-[0.14em] uppercase transition',
+                        'h-10 font-label text-xs font-bold tracking-[0.14em] uppercase transition',
                         on ? 'bg-b2b-ink text-b2b-on-ink' : 'text-b2b-muted hover:bg-b2b-ink/5 hover:text-b2b-ink',
                       )}
                     >
@@ -437,7 +437,7 @@ export default function Login() {
 
             {/* Langkah 01 Email → 02 Kode */}
             <div className="mb-5 flex items-center justify-between gap-3">
-            <ol className="flex items-center gap-3 font-label text-[10.5px] font-bold tracking-[0.14em] uppercase" aria-label={d.stepLabel}>
+            <ol className="flex items-center gap-3 font-label text-[11px] font-bold tracking-[0.14em] uppercase" aria-label={d.stepLabel}>
               {[d.stepEmail, d.stepCode].map((label, i) => {
                 const active = (i === 0 && step === 'email') || (i === 1 && step !== 'email');
                 const done = i === 0 && step !== 'email';
@@ -445,7 +445,7 @@ export default function Login() {
                   <li key={label} className="flex items-center gap-3" aria-current={active ? 'step' : undefined}>
                     {i > 0 && <span className={cx('h-0.5 w-8', done || active ? 'bg-rave-primary' : 'bg-b2b-line')} aria-hidden />}
                     <span className={cx('flex items-center gap-1.5', active ? 'text-b2b-ink' : done ? 'text-b2b-muted' : 'text-b2b-muted/60')}>
-                      <span className={cx('grid size-5 place-items-center border-2 text-[9.5px]', active ? 'border-b2b-ink bg-rave-primary text-rave-ink' : done ? 'border-b2b-ink bg-b2b-ink text-b2b-on-ink' : 'border-b2b-line')}>
+                      <span className={cx('grid size-5 place-items-center border-2 text-[11px]', active ? 'border-b2b-ink bg-rave-primary text-rave-ink' : done ? 'border-b2b-ink bg-b2b-ink text-b2b-on-ink' : 'border-b2b-line')}>
                         {String(i + 1).padStart(2, '0')}
                       </span>
                       {label}
@@ -478,7 +478,7 @@ export default function Login() {
                           aria-checked={intent === i.id}
                           onClick={() => setIntent(i.id)}
                           className={cx(
-                            'relative flex min-h-12 flex-col items-center justify-center gap-1 rounded-none border-2 px-1.5 py-2 text-center text-[11px] leading-tight font-bold break-words transition sm:flex-row sm:gap-2 sm:text-[12px]',
+                            'relative flex min-h-12 flex-col items-center justify-center gap-1 rounded-none border-2 px-1.5 py-2 text-center text-xs leading-tight font-bold break-words transition sm:flex-row sm:gap-2 sm:text-[12px]',
                             intent === i.id
                               ? 'border-b2b-ink bg-b2b-ink text-b2b-on-ink shadow-[inset_0_-3px_0_var(--color-rave-primary)]'
                               : 'border-b2b-line text-b2b-muted hover:border-b2b-ink/40 hover:text-b2b-ink',

@@ -41,6 +41,7 @@ const common: Shape<typeof id> = {
     webPlayer: 'Or listen right away in the web player',
   },
   verified: { label: 'Verified account', stamp: 'Verified' },
+  badges: { explicit: 'Explicit', premium: 'Premium' },
   embed: {
     via: (p: string) => `Played via ${p} — not counted as a RAVE stream`,
     badge: 'Embed',
@@ -208,6 +209,7 @@ const common: Shape<typeof id> = {
     aboutAds: 'About Ads',
     installApp: 'Install App',
     notifications: 'Notifications',
+    notificationsUnread: (n: number) => `Notifications, ${n} unread`,
     myTickets: 'My Tickets',
     profileSettings: 'Profile & Settings',
     devicesDownloads: 'Devices & downloads',

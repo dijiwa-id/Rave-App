@@ -9,6 +9,7 @@ import { cx } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
 
 export function EpisodeCard({ e }: { e: Episode }) {
+  const c = useDict('common');
   // Tautan asli (bukan div onClick): bisa difokus & dibuka dengan keyboard, dan dibuka di tab baru.
   return (
     <Link to={`/app/episode/${e.id}`} className="media-card block cursor-pointer">
@@ -16,8 +17,8 @@ export function EpisodeCard({ e }: { e: Episode }) {
       <p className="truncate font-bold">{e.title}</p>
       <p className="mt-2 flex items-center gap-2 text-sm text-rave-muted">
         {e.is_premium && (
-          <span className="inline-flex items-center gap-0.5 rounded-none bg-rave-muted px-1 text-[10px] font-bold text-black">
-            <Lock className="size-2.5" /> P
+          <span title={c.badges.premium} aria-label={c.badges.premium} className="inline-flex items-center gap-0.5 rounded-none bg-rave-muted px-1 text-xs font-bold text-black">
+            <Lock className="size-2.5" aria-hidden /> P
           </span>
         )}
         {fmt.date(e.published_at, { month: 'short', year: 'numeric' })} · {fmt.minutes(e.duration_ms)}

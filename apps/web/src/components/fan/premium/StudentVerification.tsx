@@ -110,7 +110,7 @@ export function StudentVerification() {
         <h3 className="flex items-center gap-2 font-bold text-white">
           <GraduationCap className="size-4 text-rave-primary-text" aria-hidden /> {d.title}
         </h3>
-        {st && <span className={cx('rave-label border px-1.5 py-0.5 !text-[10px]', TONE[st.status])}>{d.status[st.status]}</span>}
+ {st && <span className={cx('rave-label border px-1.5 py-0.5 ', TONE[st.status])}>{d.status[st.status]}</span>}
       </div>
       {q.isLoading ? (
         <Skeleton className="h-16 w-full" />

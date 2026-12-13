@@ -22,7 +22,7 @@ export function EventCard({ e }: { e: EventSummary }) {
           <div className="aspect-square w-full rounded-none" style={{ background: `linear-gradient(135deg, ${colorFor(e.id)}, ${colorFor(e.slug)})` }} />
         )}
         <div className="absolute top-2 left-2 rounded-none bg-black/80 px-2 py-1 text-center">
-          <p className="text-[10px] font-bold text-rave-primary-text uppercase">{new Date(e.starts_at).toLocaleDateString(localeTag(), { month: 'short' })}</p>
+          <p className="text-xs font-bold text-rave-primary-text uppercase">{new Date(e.starts_at).toLocaleDateString(localeTag(), { month: 'short' })}</p>
           <p className="text-lg leading-none font-black">{new Date(e.starts_at).getDate()}</p>
         </div>
       </div>
@@ -61,7 +61,7 @@ export default function Events() {
           ))}
           <label className="relative ml-auto w-full max-w-xs">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-rave-muted" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={d.events.searchPlaceholder} aria-label={d.events.searchLabel} className="h-9 w-full rounded-none bg-white/10 pr-3 pl-9 text-sm focus:outline-none" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={d.events.searchPlaceholder} aria-label={d.events.searchLabel} className="h-9 w-full rounded-none bg-white/10 pr-3 pl-9 text-sm" />
           </label>
         </div>
         <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">

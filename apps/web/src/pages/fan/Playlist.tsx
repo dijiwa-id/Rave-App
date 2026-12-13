@@ -35,7 +35,7 @@ function AddTracks({ playlistId, onAdded }: { playlistId: string; onAdded: () =>
       <h2 className="text-2xl font-bold">{d.playlist.findSomething}</h2>
       <label className="relative mt-4 block max-w-md">
         <Search className="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-rave-muted" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={d.playlist.searchSongs} aria-label={d.playlist.searchSongsLabel} className="h-10 w-full rounded-none bg-white/10 pr-3 pl-10 text-sm focus:outline-none" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={d.playlist.searchSongs} aria-label={d.playlist.searchSongsLabel} className="h-10 w-full rounded-none bg-white/10 pr-3 pl-10 text-sm" />
       </label>
       <ul className="mt-4 max-w-3xl">
         {(res.data?.tracks ?? []).slice(0, 8).map((t) => (

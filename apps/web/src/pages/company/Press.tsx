@@ -64,7 +64,7 @@ export default function Press() {
             <dl className="mt-8 divide-y divide-white/10 border-y border-white/10">
               {d.facts.map(({ k, v }) => (
                 <div key={k} className="grid grid-cols-[8.5rem_1fr] gap-4 py-4 text-[15px]">
-                  <dt className="text-white/45">{k}</dt>
+                  <dt className="text-white/60">{k}</dt>
                   <dd className="text-white/85">{v}</dd>
                 </div>
               ))}

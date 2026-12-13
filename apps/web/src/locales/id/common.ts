@@ -41,6 +41,8 @@ const common = {
     webPlayer: 'Atau langsung dengarkan di web player',
   },
   verified: { label: 'Akun terverifikasi', stamp: 'Verified' },
+  /** Lencana satu huruf pada baris lagu/episode — teks bacaan layar. */
+  badges: { explicit: 'Eksplisit', premium: 'Premium' },
   embed: {
     via: (p: string) => `Diputar lewat ${p} — tidak dihitung sebagai stream RAVE`,
     badge: 'Embed',
@@ -209,6 +211,7 @@ const common = {
     aboutAds: 'Tentang Iklan',
     installApp: 'Instal Aplikasi',
     notifications: 'Notifikasi',
+    notificationsUnread: (n: number) => `Notifikasi, ${n} belum dibaca`,
     myTickets: 'Tiket Saya',
     profileSettings: 'Profil & Pengaturan',
     devicesDownloads: 'Perangkat & unduhan',

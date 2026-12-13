@@ -124,14 +124,14 @@ export function MediaCard({
             </Link>
           </div>
           {active && (
-            <span className="absolute top-2.5 left-3 flex items-center gap-1.5 font-label text-[10px] font-bold tracking-[0.14em] text-rave-primary uppercase">
+            <span className="absolute top-2.5 left-3 flex items-center gap-1.5 font-label text-[11px] font-bold tracking-[0.14em] text-rave-primary uppercase">
               <EqMini on={playing} /> {playing ? d.fan.nowOnAir : d.fan.paused}
             </span>
           )}
           {fab}
         </div>
         </div>
-        {subtitle && <p className="mt-2.5 truncate pl-3 font-label text-[11px] tracking-[0.08em] text-rave-muted uppercase">{subtitle}</p>}
+        {subtitle && <p className="mt-2.5 truncate pl-3 font-label text-xs tracking-[0.08em] text-rave-muted uppercase">{subtitle}</p>}
       </div>
     );
 
@@ -382,7 +382,7 @@ const TrackRow = memo(function TrackRow({ t, i, active, playing, showAlbum, show
             {t.title}
           </Link>
           <p className="truncate">
-            {t.explicit && <span className="mr-1.5 rounded-none bg-rave-muted px-1 text-[10px] font-bold text-black">E</span>}
+            {t.explicit && <span title={d.badges.explicit} aria-label={d.badges.explicit} className="mr-1.5 rounded-none bg-rave-muted px-1 text-xs font-bold text-black">E</span>}
             <Link to={`/app/artist/${t.artist.slug}`} className="hover:text-white hover:underline">
               {t.artist.name}
             </Link>

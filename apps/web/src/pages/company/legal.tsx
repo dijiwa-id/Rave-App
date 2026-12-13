@@ -79,7 +79,7 @@ export function LegalPage({
                     <a
                       href={`#${s.id}`}
                       className={cx(
-                        'flex gap-3 py-1 font-label text-[11.5px] font-bold tracking-[0.04em] uppercase transition',
+                        'flex gap-3 py-1 font-label text-xs font-bold tracking-[0.04em] uppercase transition',
                         active === s.id ? 'text-rave-primary-text' : 'text-white/60 hover:text-rave-paper',
                       )}
                     >
@@ -97,7 +97,7 @@ export function LegalPage({
             <div className="mb-10 flex gap-4 border-2 border-rave-ink bg-rave-primary p-4 text-rave-ink shadow-[4px_4px_0_#0b0a0c]">
               <span className="font-display text-3xl leading-none">!</span>
               <p className="text-sm leading-relaxed">
-                <strong className="font-label text-[11px] tracking-[0.1em] uppercase">{d.betaTitle}</strong> {d.betaBody}
+                <strong className="font-label text-xs tracking-[0.1em] uppercase">{d.betaTitle}</strong> {d.betaBody}
               </p>
             </div>
             <div className="space-y-14">

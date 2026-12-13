@@ -201,6 +201,7 @@ export function VerificationPanel() {
                   className="settings-input"
                   type="url"
                   inputMode="url"
+                  aria-label={s.socialAria(i + 1)}
                   value={url}
                   placeholder={s.socialPh}
                   onChange={(e) => setForm({ ...form, socials: form.socials.map((x, j) => (j === i ? e.target.value : x)) })}
@@ -380,6 +381,7 @@ function ContactRow({ channel, value, ok, onDone }: { channel: 'email' | 'whatsa
                 inputMode={channel === 'email' ? 'email' : 'tel'}
                 autoComplete={channel === 'email' ? 'email' : 'tel'}
                 placeholder={channel === 'email' ? s.emailPh : s.waPh}
+                aria-label={channel === 'email' ? s.emailAria : s.waAria}
                 value={dest}
                 onChange={(e) => setDest(e.target.value)}
               />
@@ -395,6 +397,7 @@ function ContactRow({ channel, value, ok, onDone }: { channel: 'email' | 'whatsa
                 autoComplete="one-time-code"
                 maxLength={6}
                 placeholder={s.codePh}
+                aria-label={s.codeAria}
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
               />

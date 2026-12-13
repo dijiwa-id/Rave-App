@@ -16,7 +16,7 @@ export function SawerButton({ href, className }: { href: string; className?: str
       </span>
       <span className="min-w-0 flex-1 leading-none">
         <span className="block font-display text-[1.45rem] tracking-wide uppercase">{t.tipLabel}</span>
-        <span className="mt-0.5 block truncate font-label text-[10px] font-bold tracking-[0.14em] uppercase">{t.tipSub}</span>
+        <span className="mt-0.5 block truncate font-label text-[11px] font-bold tracking-[0.14em] uppercase">{t.tipSub}</span>
       </span>
       <ArrowUpRight className="size-5 flex-none" strokeWidth={2.5} aria-hidden />
     </a>

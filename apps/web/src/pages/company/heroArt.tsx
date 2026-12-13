@@ -23,6 +23,7 @@ function Float({ className, delay = 0, drift = 7, paper, children }: { className
   const reduce = useReducedMotion();
   return (
     <motion.div
+      aria-hidden
       className={cx('absolute z-20 border-2 border-rave-ink p-3 shadow-[5px_5px_0_#0b0a0c]', paper ? 'bg-rave-paper text-rave-ink' : 'bg-[#1e1c1f] text-rave-paper', className)}
       initial={{ opacity: 0, y: 20 }}
       animate={reduce ? { opacity: 1, y: 0 } : { opacity: 1, y: [0, -drift, 0] }}
@@ -65,7 +66,7 @@ export function ArtistHeroArt() {
   return (
     <Collage src={roleArtist} alt={d.alt} stamp="RV-Studio">
       <Float paper className="top-[8%] -left-[4%] w-[58%]" delay={0.4} drift={6}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.epk}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.epk}</p>
         <ul className="mt-2 space-y-1.5">
           {cities.map(([c, v]) => (
             <li key={c} className="flex items-center gap-2 text-[11px] font-bold">
@@ -79,7 +80,7 @@ export function ArtistHeroArt() {
       </Float>
       <span className="absolute top-[44%] -right-[3%] z-30 rotate-[7deg] border-2 border-rave-ink bg-rave-primary px-3 pt-1.5 pb-1 text-center text-rave-ink shadow-[3px_3px_0_#0b0a0c]">
         <span className="block font-display text-2xl leading-none uppercase">{d.feeTitle}</span>
-        <span className="mt-0.5 block font-label text-[9px] font-bold tracking-[0.16em] uppercase">{d.feeSub}</span>
+        <span className="mt-0.5 block font-label text-[11px] font-bold tracking-[0.16em] uppercase">{d.feeSub}</span>
       </span>
       <Float className="bottom-[9%] left-[2%] w-[60%]" delay={0.7} drift={9}>
         <div className="flex items-center gap-3">
@@ -88,7 +89,7 @@ export function ArtistHeroArt() {
           </span>
           <span className="min-w-0">
             <span className="block truncate text-sm font-bold">{d.contract}</span>
-            <span className="block font-label text-[10px] font-bold tracking-[0.08em] text-white/60 uppercase">{d.signed}</span>
+            <span className="block font-label text-[11px] font-bold tracking-[0.08em] text-white/60 uppercase">{d.signed}</span>
           </span>
           <BadgeCheck className="ml-auto size-5 shrink-0 text-rave-primary-text" />
         </div>
@@ -103,7 +104,7 @@ export function PromoterHeroArt() {
   return (
     <Collage src={rolePromotor} alt={d.alt} stamp="RV-Hub">
       <Float paper className="top-[8%] -left-[4%] w-[60%]" delay={0.4} drift={6}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">Audience Match</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">Audience Match</p>
         <div className="mt-1.5 flex items-end justify-between gap-2">
           <span className="min-w-0">
             <span className="block truncate text-sm font-bold">Senja Kolektif</span>
@@ -119,7 +120,7 @@ export function PromoterHeroArt() {
         <span className="flex items-center justify-center gap-1.5 font-display text-2xl leading-none uppercase">
           <ShieldCheck className="size-5" /> {d.dpTitle}
         </span>
-        <span className="mt-0.5 block font-label text-[9px] font-bold tracking-[0.16em] uppercase">{d.dpSub}</span>
+        <span className="mt-0.5 block font-label text-[11px] font-bold tracking-[0.16em] uppercase">{d.dpSub}</span>
       </span>
       <Float className="bottom-[9%] left-[2%] w-[62%] [clip-path:polygon(0_0,100%_0,100%_38%,96%_50%,100%_62%,100%_100%,0_100%,0_62%,4%_50%,0_38%)]" delay={0.7} drift={9}>
         <div className="flex items-center gap-3">
@@ -127,7 +128,7 @@ export function PromoterHeroArt() {
             <QrCode className="size-7" />
           </span>
           <span className="min-w-0 border-l-2 border-dashed border-white/20 pl-3">
-            <span className="block font-label text-[10px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.ticket}</span>
+            <span className="block font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.ticket}</span>
             <span className="block truncate text-sm font-bold">{d.event}</span>
             <span className="block text-[11px] text-white/55">{d.qr}</span>
           </span>
@@ -145,8 +146,8 @@ export function AdvertiseHeroArt() {
     <Collage src={roleFan} alt={d.alt} stamp="RV-Ads">
       <Float className="top-[8%] -left-[4%] w-[62%]" delay={0.4} drift={6}>
         <div className="flex items-center gap-2">
-          <span className="border-2 border-rave-ink bg-rave-paper px-1.5 py-px font-label text-[9px] font-bold tracking-[0.1em] text-rave-ink uppercase">{d.adLabel}</span>
-          <span className="font-label text-[10px] font-bold tracking-[0.08em] text-white/60 uppercase">{d.duration}</span>
+          <span className="border-2 border-rave-ink bg-rave-paper px-1.5 py-px font-label text-[11px] font-bold tracking-[0.1em] text-rave-ink uppercase">{d.adLabel}</span>
+          <span className="font-label text-[11px] font-bold tracking-[0.08em] text-white/60 uppercase">{d.duration}</span>
         </div>
         <p className="mt-2 truncate text-sm font-bold">{d.spot}</p>
         <span className="mt-2 block h-1.5 overflow-hidden border border-rave-ink bg-white/10">
@@ -162,13 +163,13 @@ export function AdvertiseHeroArt() {
         <span className="flex items-center justify-center gap-1.5 font-display text-2xl leading-none uppercase">
           <ShieldCheck className="size-5" /> {d.safeTitle}
         </span>
-        <span className="mt-0.5 block font-label text-[9px] font-bold tracking-[0.16em] uppercase">{d.safeSub}</span>
+        <span className="mt-0.5 block font-label text-[11px] font-bold tracking-[0.16em] uppercase">{d.safeSub}</span>
       </span>
       <Float paper className="bottom-[9%] left-[2%] w-[60%]" delay={0.7} drift={9}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.target}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.target}</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {['Bandung', '18–24', 'Indie'].map((t) => (
-            <span key={t} className="border-2 border-rave-ink bg-white px-2 py-0.5 font-label text-[10px] font-bold uppercase">
+            <span key={t} className="border-2 border-rave-ink bg-white px-2 py-0.5 font-label text-[11px] font-bold uppercase">
               {t}
             </span>
           ))}
@@ -191,9 +192,9 @@ export function DeveloperHeroArt() {
           {['#8a2f3f', '#f4c21f', '#1f5c52'].map((c) => (
             <span key={c} className="size-2 rounded-full" style={{ background: c }} />
           ))}
-          <span className="ml-2 font-label text-[9px] font-bold tracking-[0.12em] text-white/45 uppercase">terminal</span>
+          <span className="ml-2 font-label text-[11px] font-bold tracking-[0.12em] text-white/45 uppercase">terminal</span>
         </div>
-        <pre className="overflow-hidden px-3 py-2.5 font-label text-[10.5px] leading-[1.55] whitespace-pre text-white/80">
+        <pre className="overflow-hidden px-3 py-2.5 font-label text-[11px] leading-[1.55] whitespace-pre text-white/80">
           <span className="text-white/40">$ </span>curl $RAVE_API<span className="text-rave-primary-text">/v1/events</span>
           {'\n'}
           <span className="text-[#7fd1a7]">200 OK</span>
@@ -212,7 +213,7 @@ export function DeveloperHeroArt() {
       </Float>
       <span className="absolute top-[47%] -right-[3%] z-30 rotate-[6deg] border-2 border-rave-ink bg-rave-primary px-3 pt-1.5 pb-1 text-center text-rave-ink shadow-[3px_3px_0_#0b0a0c]">
         <span className="block font-display text-2xl leading-none uppercase">API-first</span>
-        <span className="mt-0.5 block font-label text-[9px] font-bold tracking-[0.16em] uppercase">REST · JSON · /v1</span>
+        <span className="mt-0.5 block font-label text-[11px] font-bold tracking-[0.16em] uppercase">REST · JSON · /v1</span>
       </span>
       <Float paper className="bottom-[9%] left-[2%] w-[62%]" delay={0.7} drift={9}>
         <div className="flex items-center gap-3">
@@ -220,7 +221,7 @@ export function DeveloperHeroArt() {
             <Webhook className="size-4 text-rave-primary-text" />
           </span>
           <span className="min-w-0">
-            <span className="block font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">Webhook · payment</span>
+            <span className="block font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">Webhook · payment</span>
             <span className="block truncate text-sm font-bold">{d.verified}</span>
             <span className="block text-[11px] text-rave-ink/60">{d.dedup}</span>
           </span>
@@ -235,6 +236,7 @@ export function DeveloperHeroArt() {
 function Sticker({ top, bottom, paper, r = 6, icon }: { top: string; bottom: string; paper?: boolean; r?: number; icon?: ReactNode }) {
   return (
     <span
+      aria-hidden
       className={cx('absolute top-[46%] -right-[3%] z-30 border-2 border-rave-ink px-3 pt-1.5 pb-1 text-center text-rave-ink shadow-[3px_3px_0_#0b0a0c]', paper ? 'bg-rave-paper' : 'bg-rave-primary')}
       style={{ rotate: `${r}deg` }}
     >
@@ -242,7 +244,7 @@ function Sticker({ top, bottom, paper, r = 6, icon }: { top: string; bottom: str
         {icon}
         {top}
       </span>
-      <span className="mt-0.5 block font-label text-[9px] font-bold tracking-[0.16em] uppercase">{bottom}</span>
+      <span className="mt-0.5 block font-label text-[11px] font-bold tracking-[0.16em] uppercase">{bottom}</span>
     </span>
   );
 }
@@ -254,7 +256,7 @@ export function InvestorHeroArt() {
   return (
     <Collage src={gigCrowd} alt={d.alt} stamp="RV-IR">
       <Float paper className="top-[7%] -left-[5%] w-[68%]" delay={0.4} drift={6}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.loopTitle}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.loopTitle}</p>
         <ol className="mt-2 flex items-center justify-between gap-1">
           {loop.map(([Icon, l], i) => (
             <li key={l} className="flex items-center gap-1">
@@ -262,7 +264,7 @@ export function InvestorHeroArt() {
                 <span className="grid size-8 place-items-center border-2 border-rave-ink bg-rave-purple">
                   <Icon className="size-4 text-rave-primary-text" />
                 </span>
-                <span className="text-[10px] font-bold">{l}</span>
+                <span className="text-[11px] font-bold">{l}</span>
               </span>
               {i < loop.length - 1 && <ArrowRight className="mb-4 size-3 shrink-0 text-rave-ink/50" />}
             </li>
@@ -271,11 +273,11 @@ export function InvestorHeroArt() {
       </Float>
       <Sticker top={d.stickerTop} bottom={d.stickerBottom} />
       <Float className="bottom-[9%] left-[2%] w-[64%]" delay={0.7} drift={9}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.roadmap}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.roadmap}</p>
         <ol className="mt-2.5 flex items-center">
           {[0, 1, 2, 3, 4].map((n) => (
             <li key={n} className="flex flex-1 items-center last:flex-none">
-              <span className="grid size-6 shrink-0 place-items-center border-2 border-rave-ink bg-rave-paper font-label text-[10px] font-bold text-rave-ink">{n}</span>
+              <span className="grid size-6 shrink-0 place-items-center border-2 border-rave-ink bg-rave-paper font-label text-[11px] font-bold text-rave-ink">{n}</span>
               {n < 4 && <span className="h-0.5 flex-1 bg-white/25" />}
             </li>
           ))}
@@ -293,7 +295,7 @@ export function AboutHeroArt() {
   return (
     <Collage src={stage} alt={d.alt} stamp="RV-001">
       <Float className="top-[7%] -left-[5%] w-[64%]" delay={0.4} drift={6}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-white/55 uppercase">{d.nowPlaying}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-white/55 uppercase">{d.nowPlaying}</p>
         <p className="mt-1 truncate text-sm font-bold">Hujan di Dago</p>
         <p className="truncate text-[11px] text-white/60">Senja Kolektif</p>
         <span className="mt-2 flex h-4 items-end gap-[3px]" aria-hidden>
@@ -313,10 +315,10 @@ export function AboutHeroArt() {
         <div className="flex items-center gap-3">
           <span className="grid w-11 shrink-0 place-items-center border-2 border-rave-ink bg-white py-1 leading-none">
             <span className="font-display text-xl">14</span>
-            <span className="font-label text-[8px] font-bold uppercase">{d.month}</span>
+            <span className="font-label text-[11px] font-bold uppercase">{d.month}</span>
           </span>
           <span className="min-w-0">
-            <span className="block font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.gigInCity}</span>
+            <span className="block font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.gigInCity}</span>
             <span className="block truncate text-sm font-bold">Senja Kolektif · Bandung</span>
           </span>
         </div>
@@ -334,14 +336,14 @@ export function CareersHeroArt({ teams }: { teams: string[] }) {
         <span className="mx-auto mt-2 block h-2 w-8 rounded-full border-2 border-rave-ink bg-rave-ink/10" aria-hidden />
         <div className="mt-2 bg-rave-purple px-3 py-1.5 font-display text-2xl leading-none text-rave-paper uppercase">{d.pass}</div>
         <div className="px-3 py-2.5">
-          <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.access}</p>
+          <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.access}</p>
           <p className="mt-1 text-sm font-bold">{d.yourName}</p>
           <span className="mt-2 block h-5 bg-[repeating-linear-gradient(90deg,#181818_0_2px,transparent_2px_4px,#181818_4px_5px,transparent_5px_8px)]" aria-hidden />
         </div>
       </Float>
       <Sticker top={d.stickerTop} bottom={d.stickerBottom} />
       <Float className="bottom-[8%] left-[2%] w-[64%]" delay={0.7} drift={9}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.teams}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.teams}</p>
         <ul className="mt-2 flex flex-wrap gap-1.5">
           {teams.map((t) => (
             <li key={t} className="border border-white/25 px-2 py-0.5 text-[11px] font-bold">
@@ -360,7 +362,7 @@ export function HelpHeroArt({ topics }: { topics: string[] }) {
   return (
     <Collage src={roleFan} alt={d.alt} stamp="RV-Help">
       <Float className="top-[7%] -left-[5%] w-[66%]" delay={0.4} drift={6}>
-        <p className="flex items-center gap-1.5 font-label text-[10px] font-bold tracking-[0.1em] text-white/55 uppercase">
+        <p className="flex items-center gap-1.5 font-label text-[11px] font-bold tracking-[0.1em] text-white/55 uppercase">
           <MessageCircle className="size-3.5" /> {d.label}
         </p>
         <p className="mt-2 ml-auto w-fit max-w-[85%] bg-white/10 px-2.5 py-1.5 text-[12px]">{d.question}</p>
@@ -368,7 +370,7 @@ export function HelpHeroArt({ topics }: { topics: string[] }) {
       </Float>
       <Sticker top={d.stickerTop} bottom={d.stickerBottom} paper icon={<LifeBuoy className="size-5" />} />
       <Float paper className="bottom-[9%] left-[2%] w-[58%]" delay={0.7} drift={9}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.popular}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.popular}</p>
         <ul className="mt-1.5 space-y-1">
           {topics.map((t) => (
             <li key={t} className="flex items-center justify-between gap-2 border-b border-rave-ink/15 pb-1 text-[12px] font-bold last:border-0">
@@ -387,7 +389,7 @@ export function PressHeroArt() {
   return (
     <Collage src={roleArtist} alt={d.alt} stamp="RV-Press">
       <Float paper className="top-[7%] -left-[5%] w-[56%]" delay={0.4} drift={6}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.kit}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-purple uppercase">{d.kit}</p>
         <div className="mt-2 grid grid-cols-2 gap-1.5">
           <span className="flex h-12 min-w-0 items-center justify-center overflow-hidden border-2 border-rave-ink bg-white p-2">
             <img src={DEFAULT_BRAND.logo} alt="" className="h-7 w-auto max-w-full object-contain" />
@@ -396,11 +398,11 @@ export function PressHeroArt() {
             <img src={DEFAULT_BRAND.logoDark} alt="" className="h-7 w-auto max-w-full object-contain" />
           </span>
         </div>
-        <p className="mt-1.5 font-label text-[9px] font-bold tracking-[0.08em] text-rave-ink/60 uppercase">{d.kitSub}</p>
+        <p className="mt-1.5 font-label text-[11px] font-bold tracking-[0.08em] text-rave-ink/60 uppercase">{d.kitSub}</p>
       </Float>
       <Sticker top={d.stickerTop} bottom={d.stickerBottom} r={-5} paper icon={<Newspaper className="size-5" />} />
       <Float className="bottom-[9%] left-[2%] w-[64%]" delay={0.7} drift={9}>
-        <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.clipping}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">{d.clipping}</p>
         <p className="mt-1 font-display text-2xl leading-[0.95] uppercase">{d.tagline}</p>
       </Float>
     </Collage>
@@ -415,14 +417,14 @@ export function LegalHeroArt({ updated, kicker }: { updated: string; kicker: str
       <div className="absolute inset-[6%_10%_10%_14%] rotate-[-5deg] border-2 border-rave-ink bg-[#cfc9c1] shadow-[6px_6px_0_#0b0a0c]" />
       <div className="absolute inset-[3%_6%_12%_10%] rotate-[3deg] border-2 border-rave-ink bg-[#e2ddd5]" />
       <div className="rave-grain absolute inset-[0_8%_14%_6%] overflow-hidden border-2 border-rave-ink bg-rave-paper p-6 text-rave-ink shadow-[8px_8px_0_#F4C21F]">
-        <p className="font-label text-[10px] font-bold tracking-[0.14em] text-rave-purple uppercase">{kicker}</p>
+        <p className="font-label text-[11px] font-bold tracking-[0.14em] text-rave-purple uppercase">{kicker}</p>
         <div className="mt-3 h-3 w-3/4 bg-rave-ink" />
         <div className="mt-5 space-y-2.5">
           {[100, 92, 97, 60, 0, 88, 95, 70, 0, 94, 82].map((w, i) =>
             w ? <div key={i} className="h-1.5 bg-rave-ink/20" style={{ width: `${w}%` }} /> : <div key={i} className="h-2" />,
           )}
         </div>
-        <p className="absolute bottom-5 left-6 font-label text-[9px] font-bold tracking-[0.12em] text-rave-ink/55 uppercase">{d.updated(updated)}</p>
+        <p className="absolute bottom-5 left-6 font-label text-[11px] font-bold tracking-[0.12em] text-rave-ink/55 uppercase">{d.updated(updated)}</p>
       </div>
       <span className={cx('pointer-events-none absolute -top-2 left-[34%] z-20 h-7 w-28 -rotate-[6deg] bg-rave-paper/75 shadow-[0_1px_2px_rgba(0,0,0,0.4)]', TAPE)} />
       <span className="absolute right-[2%] bottom-[18%] z-30 grid size-28 rotate-[-12deg] place-items-center rounded-full border-[3px] border-double border-rave-berry text-center text-rave-berry">
@@ -432,7 +434,7 @@ export function LegalHeroArt({ updated, kicker }: { updated: string; kicker: str
           {d.stampBottom}
         </span>
       </span>
-      <span className="absolute bottom-[2%] left-[4%] z-30 flex items-center gap-1.5 border-2 border-rave-ink bg-rave-primary px-2.5 py-1 font-label text-[10px] font-bold tracking-[0.12em] text-rave-ink uppercase shadow-[3px_3px_0_#0b0a0c]">
+      <span className="absolute bottom-[2%] left-[4%] z-30 flex items-center gap-1.5 border-2 border-rave-ink bg-rave-primary px-2.5 py-1 font-label text-[11px] font-bold tracking-[0.12em] text-rave-ink uppercase shadow-[3px_3px_0_#0b0a0c]">
         <ShieldCheck className="size-3.5" /> {d.plain}
       </span>
     </div>

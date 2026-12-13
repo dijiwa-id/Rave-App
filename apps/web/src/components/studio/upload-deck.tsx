@@ -450,7 +450,7 @@ export function PickButton({ accept, label, onFile, disabled }: { accept: string
   return (
     <label
       className={cx(
-        'rave-btn inline-flex h-8 cursor-pointer items-center gap-1.5 border-2 border-rave-ink bg-rave-paper px-3 font-label text-[11px] font-bold tracking-[0.08em] whitespace-nowrap text-rave-ink uppercase [--btn-shadow:#0b0a0c] focus-within:outline-2 focus-within:outline-rave-mustard',
+        'rave-btn inline-flex h-8 cursor-pointer items-center gap-1.5 border-2 border-rave-ink bg-rave-paper px-3 font-label text-xs font-bold tracking-[0.08em] whitespace-nowrap text-rave-ink uppercase [--btn-shadow:#0b0a0c] focus-within:outline-2 focus-within:outline-rave-mustard',
         disabled && 'pointer-events-none opacity-50',
       )}
     >

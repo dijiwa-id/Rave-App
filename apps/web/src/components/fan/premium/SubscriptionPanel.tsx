@@ -169,19 +169,19 @@ function StatusBlock({ me, onPay }: { me: PremiumMe; onPay: () => void }) {
         <dl className="grid grid-cols-2 gap-3 @[560px]:grid-cols-3">
           {planType && (
             <div className="border border-white/10 px-3 py-2">
-              <dt className="text-[11px] font-bold tracking-wide text-rave-muted uppercase">{m.plan}</dt>
+              <dt className="text-xs font-bold tracking-wide text-rave-muted uppercase">{m.plan}</dt>
               <dd className="font-bold text-white">{d.plan[planType]}</dd>
             </div>
           )}
           {sub?.entitled && (
             <div className="border border-white/10 px-3 py-2">
-              <dt className="text-[11px] font-bold tracking-wide text-rave-muted uppercase">{m.cycle}</dt>
+              <dt className="text-xs font-bold tracking-wide text-rave-muted uppercase">{m.cycle}</dt>
               <dd className="font-bold text-white">{d.cycle[sub.cycle]}</dd>
             </div>
           )}
           {until && (
             <div className="border border-white/10 px-3 py-2">
-              <dt className="text-[11px] font-bold tracking-wide text-rave-muted uppercase">{m.activeUntil}</dt>
+              <dt className="text-xs font-bold tracking-wide text-rave-muted uppercase">{m.activeUntil}</dt>
               <dd className="font-bold text-white tabular-nums">{fmt.date(until)}</dd>
             </div>
           )}
@@ -305,10 +305,10 @@ function History({ onPay }: { onPay: (o: PremiumOrder) => void }) {
                 </div>
                 <div className="text-right">
                   <p className="font-bold text-white tabular-nums">{fmt.idr(o.total)}</p>
-                  <p className="text-[11px] text-rave-subtle tabular-nums">{h.vat(fmt.idr(o.ppn))}</p>
+                  <p className="text-xs text-rave-subtle tabular-nums">{h.vat(fmt.idr(o.ppn))}</p>
                 </div>
                 <div className="col-span-2 flex flex-wrap items-center gap-3">
-                  <span className={cx('rave-label border px-1.5 py-0.5 !text-[10px]', ORDER_TONE[o.status])}>{h.orderStatus[o.status]}</span>
+ <span className={cx('rave-label border px-1.5 py-0.5 ', ORDER_TONE[o.status])}>{h.orderStatus[o.status]}</span>
                   {o.status === 'PENDING' && o.invoice?.status === 'PENDING' && (
                     <button type="button" className={LINK} onClick={() => onPay(o)}>
                       {h.pay}

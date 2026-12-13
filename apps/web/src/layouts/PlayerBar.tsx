@@ -45,7 +45,7 @@ export function PlayerBar() {
           {ad ? <Cover src={ad.image_url} color={ad.theme_color} brand={!ad.theme_color} className="size-11" /> : <Cover src={p.current?.image_url} className="size-11" />}
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 text-sm font-medium text-white">
-              {ad && <span className={cx('shrink-0 rounded-none px-1.5 py-px text-[10px] font-extrabold uppercase', ad.is_house ? `${BRAND_GRADIENT} text-white` : 'bg-white text-black')}>{ad.label}</span>}
+              {ad && <span className={cx('shrink-0 rounded-none px-1.5 py-px text-xs font-extrabold uppercase', ad.is_house ? `${BRAND_GRADIENT} text-white` : 'bg-white text-black')}>{ad.label}</span>}
               <span className="truncate">{title ?? d.player.pickSong}</span>
             </span>
             <span className="block truncate text-xs text-rave-muted">{p.error ?? (ad ? ad.advertiser : p.current?.subtitle)}</span>
@@ -68,7 +68,7 @@ export function PlayerBar() {
               <Cover src={ad.image_url} color={ad.theme_color} brand={!ad.theme_color} className="size-14" />
               <div className="min-w-0">
                 <p className="flex items-center gap-2 text-sm font-medium text-white">
-                  <span className={cx('shrink-0 rounded-none px-1.5 py-px text-[10px] font-extrabold uppercase', ad.is_house ? `${BRAND_GRADIENT} text-white` : 'bg-white text-black')}>{ad.label}</span>
+                  <span className={cx('shrink-0 rounded-none px-1.5 py-px text-xs font-extrabold uppercase', ad.is_house ? `${BRAND_GRADIENT} text-white` : 'bg-white text-black')}>{ad.label}</span>
                   <span className="truncate">{ad.title}</span>
                 </p>
                 <p className="truncate text-xs text-rave-muted">
@@ -128,7 +128,7 @@ export function PlayerBar() {
         {/* Kanan: kualitas, lirik, antrean, volume */}
         <div className="flex w-[30%] items-center justify-end gap-1">
           {quality && (
-            <span title={d.player.quality} className="mr-2 rounded-none border border-rave-primary/50 px-1.5 py-0.5 text-[10px] font-bold text-rave-primary-text lg:hidden">
+            <span title={d.player.quality} className="mr-2 rounded-none border border-rave-primary/50 px-1.5 py-0.5 text-xs font-bold text-rave-primary-text lg:hidden">
               {quality}
             </span>
           )}

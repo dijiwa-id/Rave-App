@@ -152,7 +152,7 @@ export function AddToPlaylist({ trackId, trackTitle, excludePlaylistId, classNam
               <label className="relative block border-b border-white/10">
                 <span className="sr-only">{d.findPlaylist}</span>
                 <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-rave-subtle" />
-                <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={d.findPlaylist} className="h-10 w-full bg-transparent pr-3 pl-9 text-sm placeholder:text-rave-subtle focus:outline-none" />
+                <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={d.findPlaylist} className="h-10 w-full bg-transparent pr-3 pl-9 text-sm placeholder:text-rave-subtle" />
               </label>
             )}
             <button role="menuitem" onClick={createWith} disabled={!!busy} className={cx(row, 'font-bold')}>

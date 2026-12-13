@@ -141,13 +141,13 @@ function MiniOrbit() {
             animate={reduce ? undefined : { scale: active ? 1.12 : 0.82, opacity: active ? 1 : 0.5, y: active ? -3 : 0 }}
             transition={{ type: 'spring', stiffness: 520, damping: 22 }}
           >
-            <span className={cx('relative block -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 font-label text-[9px] font-bold whitespace-nowrap uppercase', INK_BOX, t)} style={{ rotate: `${i % 2 ? 6 : -6}deg` }}>
+            <span className={cx('relative block -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 font-label text-[11px] font-bold whitespace-nowrap uppercase', INK_BOX, t)} style={{ rotate: `${i % 2 ? 6 : -6}deg` }}>
               {c}
               {/* Popup jumlah pendengar di atas stiker yang menyala. */}
               {!reduce && on === i && (
                 <motion.span
                   // Kota teratas: popup di bawah label (agar tidak menabrak judul kartu); lainnya di atas.
-                  className={cx('absolute left-1/2 -translate-x-1/2 border-2 border-rave-ink bg-rave-ink px-1 font-label text-[8px] leading-[14px] text-rave-mustard', y < 20 ? 'top-full mt-1' : '-top-5')}
+                  className={cx('absolute left-1/2 -translate-x-1/2 border-2 border-rave-ink bg-rave-ink px-1 font-label text-[11px] leading-[14px] text-rave-mustard', y < 20 ? 'top-full mt-1' : '-top-5')}
                   initial={{ opacity: 0, y: y < 20 ? -4 : 4, scale: 0.6 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   transition={{ type: 'spring', stiffness: 600, damping: 24 }}
@@ -171,8 +171,8 @@ function MiniEscrow() {
     <div className="flex items-center justify-center gap-1.5" aria-hidden>
       {steps.map((s, i) => (
         <span key={s} className="flex items-center gap-1.5">
-          <span className={cx('bg-rave-paper px-2 py-1 font-label text-[9px] font-bold text-rave-ink uppercase [clip-path:polygon(0_0,100%_0,100%_35%,92%_50%,100%_65%,100%_100%,0_100%,0_65%,8%_50%,0_35%)]', i % 2 ? 'rotate-[2deg]' : '-rotate-[2deg]')}>{s}</span>
-          <span className="font-label text-[10px] text-rave-primary-text">→</span>
+          <span className={cx('bg-rave-paper px-2 py-1 font-label text-[11px] font-bold text-rave-ink uppercase [clip-path:polygon(0_0,100%_0,100%_35%,92%_50%,100%_65%,100%_100%,0_100%,0_65%,8%_50%,0_35%)]', i % 2 ? 'rotate-[2deg]' : '-rotate-[2deg]')}>{s}</span>
+          <span className="font-label text-[11px] text-rave-primary-text">→</span>
         </span>
       ))}
       <span className="rave-stamp -rotate-6 !border-2 !border-solid border-rave-primary bg-rave-primary/10 !px-2 !py-1 text-rave-primary-text !opacity-100">{d.escrowPaid}</span>
@@ -490,7 +490,7 @@ function RoleSlide({ r, i, n, p, fx }: { r: RoleCard; i: number; n: number; p: M
         <PunkPhoto src={r.image} alt={r.alt} />
         <div className="flex h-full flex-col p-6 md:p-10 lg:min-h-[560px]">
           <div className="flex items-center justify-between gap-4">
-            <span className="rave-sticker rave-label bg-rave-primary px-3.5 py-1.5 !text-[10px] text-rave-on-primary">{r.label}</span>
+            <span className="rave-sticker rave-label bg-rave-primary px-3.5 py-1.5 !text-[11px] text-rave-on-primary">{r.label}</span>
             <span className="rave-catno text-rave-paper">RAVE · RV-1{i}0 · {String.fromCharCode(65 + i)}-side</span>
           </div>
           <h3 className={cx('mt-6 max-w-2xl text-5xl md:text-7xl', CARD_TITLE)}>{r.title}</h3>

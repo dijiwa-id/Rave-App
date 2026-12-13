@@ -163,7 +163,7 @@ export function OfflineDevices() {
                         <span className="truncate font-bold text-white" title={d.name}>
                           {d.name}
                         </span>
-                        <span className="rave-label shrink-0 border border-rave-primary/60 px-1.5 py-0.5 !text-[9.5px] text-rave-primary-text">{s.active}</span>
+ <span className="rave-label shrink-0 border border-rave-primary/60 px-1.5 py-0.5 text-rave-primary-text">{s.active}</span>
                       </p>
                       <p className="text-sm text-rave-muted">
                         {s.platforms[d.platform] ?? d.platform}

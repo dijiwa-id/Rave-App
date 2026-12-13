@@ -66,7 +66,7 @@ export function DuoPanel({ duo, memberUntil, isDuoPlan, highlight }: { duo: Prem
             {duo.invitations.map((i) => (
               <li key={i.id} className={cx('flex flex-wrap items-center justify-between gap-3 border px-4 py-3', i.id === highlight ? 'border-rave-primary bg-rave-primary/10' : 'border-white/10')}>
                 <p className="min-w-0 text-sm text-white">
-                  {i.id === highlight && <span className="rave-label mr-2 border border-rave-primary/60 px-1.5 py-0.5 !text-[9.5px] text-rave-primary-text">{d.highlighted}</span>}
+ {i.id === highlight && <span className="rave-label mr-2 border border-rave-primary/60 px-1.5 py-0.5 text-rave-primary-text">{d.highlighted}</span>}
                   {d.invitationBody(i.owner_name, fmt.date(i.expires_at))}
                 </p>
                 <div className="flex gap-2">

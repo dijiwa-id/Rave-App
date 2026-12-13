@@ -28,7 +28,7 @@ export function LanguageSwitch({ className, tone = 'dark', showIcon = true, vari
   if (variant === 'text')
     // Varian teks (header landing): "ID / EN", bahasa aktif bergaris bawah mustard; hover menggambar garis dari kiri.
     return (
-      <div role="group" aria-label={d.language.label} className={cx('inline-flex items-center gap-2 font-label text-[11.5px] font-bold tracking-[0.12em]', className)}>
+      <div role="group" aria-label={d.language.label} className={cx('inline-flex items-center gap-2 font-label text-xs font-bold tracking-[0.12em]', className)}>
         {LOCALES.map((l, i) => {
           const on = l.code === locale;
           return (
@@ -69,7 +69,7 @@ export function LanguageSwitch({ className, tone = 'dark', showIcon = true, vari
               title={l.label}
               onClick={() => !on && void switchLanguage(l.code)}
               className={cx(
-                'min-w-10 px-2.5 py-1.5 font-label text-[11px] font-bold tracking-[0.12em] transition',
+                'min-w-10 px-2.5 py-1.5 font-label text-xs font-bold tracking-[0.12em] transition',
                 on ? 'bg-rave-primary text-rave-on-primary' : tone === 'dark' ? 'text-white/70 hover:bg-white/10 hover:text-white' : 'opacity-70 hover:opacity-100',
               )}
             >

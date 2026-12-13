@@ -246,7 +246,7 @@ export function LyricsWorkbench({
             </option>
           ))}
         </Select>
-        <label className="rave-btn inline-flex h-8 cursor-pointer items-center gap-1.5 border-2 border-b2b-ink bg-b2b-card px-3 font-label text-[11px] font-bold tracking-[0.08em] text-b2b-ink uppercase focus-within:outline-2 focus-within:outline-rave-mustard">
+        <label className="rave-btn inline-flex h-8 cursor-pointer items-center gap-1.5 border-2 border-b2b-ink bg-b2b-card px-3 font-label text-xs font-bold tracking-[0.08em] text-b2b-ink uppercase focus-within:outline-2 focus-within:outline-rave-mustard">
           <FileUp className="size-3.5" /> {t.import}
           <input
             type="file"
@@ -260,7 +260,7 @@ export function LyricsWorkbench({
           />
         </label>
         <Button type="button" size="sm" variant="outline-ink" icon={<Undo2 />} onClick={undo} disabled={!history.current.length} title={t.undo} aria-label={t.undo} />
-        <span className="ml-auto font-label text-[11px] font-bold tracking-wider text-b2b-muted uppercase tabular-nums">
+        <span className="ml-auto font-label text-xs font-bold tracking-wider text-b2b-muted uppercase tabular-nums">
           {mode === 'synced' ? t.timed(timedCount, timing.length) : t.lines(content.length)}
         </span>
       </div>
@@ -304,7 +304,7 @@ export function LyricsWorkbench({
                       aria-label={t.speed}
                       value={rate}
                       onChange={(e) => setRate(Number(e.target.value))}
-                      className="h-[30px] border-0 bg-[#0a090c] px-1.5 font-label text-[11px] font-bold text-[#f4c21f]"
+                      className="h-[30px] border-0 bg-[#0a090c] px-1.5 font-label text-xs font-bold text-[#f4c21f]"
                     >
                       {[0.5, 0.75, 1].map((r) => (
                         <option key={r} value={r}>
@@ -429,7 +429,7 @@ export function LyricsWorkbench({
           )}
 
           {mode === 'synced' && tab === 'tap' && (
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-b2b-muted">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-b2b-muted">
               <span>
                 <span className="st-kbd">↵</span> / <span className="st-kbd">Spasi</span> {t.keys.stamp}
               </span>

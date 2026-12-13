@@ -34,7 +34,7 @@ export function PlatformStorage() {
                   <Mini label={t.used} value={fmtBytes(s.disk.used_bytes)} />
                   <Mini label={t.free} value={fmtBytes(s.disk.free_bytes)} />
                 </dl>
-                <p className="mt-3 truncate font-mono text-[11px] text-b2b-muted">{s.disk.path}</p>
+                <p className="mt-3 truncate font-mono text-xs text-b2b-muted">{s.disk.path}</p>
               </Card>
               <Stat label={t.database} value={fmtBytes(s.database.total_bytes)} hint={t.schemaTables(s.database.schemas.length, s.database.schemas.reduce((a, x) => a + x.tables, 0))} />
               <Card title={<span className="flex items-center gap-2"><Workflow className="size-4" /> {t.busLog}</span>}>
@@ -67,7 +67,7 @@ export function PlatformStorage() {
                   <div className="mt-4">
                     <BarList data={b.by_type.map((x) => ({ label: `${t.typeGroups[x.type] ?? x.type} · ${t.files(fmt.num(x.files))}`, value: x.bytes }))} format={(n) => fmtBytes(n)} color={b.name === 'backups' ? SERIES[1] : b.name === 'branding' ? SERIES[2] : SERIES[0]} />
                   </div>
-                  <p className="mt-3 truncate font-mono text-[11px] text-b2b-muted">{b.path}</p>
+                  <p className="mt-3 truncate font-mono text-xs text-b2b-muted">{b.path}</p>
                 </Card>
               ))}
             </div>
@@ -123,7 +123,7 @@ export function PlatformStorage() {
 function Mini({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-[11px] font-semibold tracking-wide text-b2b-muted uppercase">{label}</dt>
+      <dt className="text-xs font-semibold tracking-wide text-b2b-muted uppercase">{label}</dt>
       <dd className="mt-0.5 font-extrabold text-b2b-ink">{value}</dd>
     </div>
   );
@@ -482,7 +482,7 @@ function Maintenance({ schemas, prunable, retention }: { schemas: string[]; prun
           <p className="mb-2 text-xs font-bold text-b2b-muted">
             {t.result} <span className="font-mono text-b2b-ink">{last.action}</span> · {fmt.num(last.duration_ms)} ms
           </p>
-          <pre className="max-h-64 overflow-auto font-mono text-[11px] whitespace-pre-wrap">{JSON.stringify(last.result, null, 2)}</pre>
+          <pre className="max-h-64 overflow-auto font-mono text-xs whitespace-pre-wrap">{JSON.stringify(last.result, null, 2)}</pre>
         </div>
       )}
     </Card>
@@ -588,7 +588,7 @@ export function PlatformBackups() {
               <tr key={b.id} className="align-top">
                 <td className="px-4 py-2.5 whitespace-nowrap">
                   {fmt.dateTime(b.started_at)}
-                  <span className="block font-mono text-[11px] text-b2b-muted">{b.filename}</span>
+                  <span className="block font-mono text-xs text-b2b-muted">{b.filename}</span>
                 </td>
                 <td className="px-4 py-2.5">
                   <Badge tone={BACKUP_TONE[b.status]}>{BACKUP_LABEL[b.status] ?? b.status}</Badge>

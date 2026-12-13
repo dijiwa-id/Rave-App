@@ -23,7 +23,7 @@ export default function Investors() {
         </ContactCta>
       </CtaBand>
 
-      <p className="mx-auto max-w-[82.5rem] px-4 pb-16 text-xs leading-relaxed text-white/35">
+      <p className="mx-auto max-w-[82.5rem] px-4 pb-16 text-xs leading-relaxed text-white/60">
         {d.disclaimer}
       </p>
     </CompanyPage>

@@ -101,6 +101,7 @@ const live: Shape<typeof id> = {
     mute: 'Mute (m)',
     volume: 'Volume',
     goLive: 'Jump to live',
+    liveBadge: 'LIVE',
     quality: 'Video quality',
     auto: 'Auto',
     exitFullscreen: 'Exit full screen (f)',

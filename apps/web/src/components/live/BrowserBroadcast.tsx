@@ -319,7 +319,7 @@ export function BrowserBroadcast({ streamId, ended, onChange }: { streamId: stri
               </div>
             )}
             {state === 'live' && (
-              <span className="absolute top-2 left-2 inline-flex items-center gap-1.5 rounded-none bg-red-600 px-2 py-0.5 text-[11px] font-black text-white uppercase">
+              <span className="absolute top-2 left-2 inline-flex items-center gap-1.5 rounded-none bg-red-600 px-2 py-0.5 text-xs font-black text-white uppercase">
                 <span className="size-2 animate-pulse rounded-full bg-white" /> {d.broadcast.onAir}
               </span>
             )}

@@ -289,7 +289,7 @@ export default function Onboarding() {
                             className="inline-flex h-8 items-center gap-1.5 rounded-none border border-b2b-ink bg-b2b-ink pr-2 pl-1 text-xs font-bold text-b2b-on-ink transition hover:opacity-85"
                             aria-label={d.remove(a.name)}
                           >
-                            {a.image_url ? <img src={a.image_url} alt="" className="size-6 rounded-full object-cover" /> : <span className="grid size-6 place-items-center rounded-full bg-rave-primary text-[10px] text-rave-ink">{initials(a.name)}</span>}
+                            {a.image_url ? <img src={a.image_url} alt="" className="size-6 rounded-full object-cover" /> : <span className="grid size-6 place-items-center rounded-full bg-rave-primary text-[11px] text-rave-ink">{initials(a.name)}</span>}
                             <span className="max-w-[9rem] truncate">{a.name}</span>
                             <X className="size-3.5" />
                           </button>
@@ -342,7 +342,7 @@ export default function Onboarding() {
                                   <span className="truncate">{a.name}</span>
                                   {a.verified && <BadgeCheck className="size-3.5 shrink-0 text-rave-accent" aria-label={d.verified} />}
                                 </span>
-                                <span className="block truncate text-[11px] text-b2b-muted">
+                                <span className="block truncate text-xs text-b2b-muted">
                                   {a.genres[0] ? genreName(a.genres[0]) : a.city ?? ''}
                                   {a.monthly_listeners > 0 && <span className="hidden sm:inline"> · {d.listeners(fmt.compact(a.monthly_listeners))}</span>}
                                 </span>

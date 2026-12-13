@@ -99,6 +99,7 @@ const live = {
     mute: 'Bisukan (m)',
     volume: 'Volume',
     goLive: 'Ke siaran langsung',
+    liveBadge: 'LIVE',
     quality: 'Kualitas video',
     auto: 'Otomatis',
     exitFullscreen: 'Keluar layar penuh (f)',

@@ -85,7 +85,7 @@ function ArtistCard({ id }: { id: string }) {
         {a.genres.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
             {a.genres.slice(0, 4).map((g) => (
-              <span key={g} className="border border-white/15 px-2 py-0.5 font-label text-[10px] tracking-wider text-rave-muted uppercase">
+              <span key={g} className="border border-white/15 px-2 py-0.5 font-label text-xs tracking-wider text-rave-muted uppercase">
                 {g}
               </span>
             ))}
@@ -106,7 +106,7 @@ function QueueRow({ p, n, active, onPlay }: { p: Playable; n: number; active?: b
         <span className={cx('block truncate text-sm font-semibold', active ? 'text-rave-primary-text' : 'text-white')}>{p.title}</span>
         <span className="block truncate text-xs text-rave-muted">{p.subtitle}</span>
       </span>
-      <span className="shrink-0 font-label text-[11px] text-rave-subtle tabular-nums">{fmt.duration(p.duration_ms)}</span>
+      <span className="shrink-0 font-label text-xs text-rave-subtle tabular-nums">{fmt.duration(p.duration_ms)}</span>
     </button>
   );
 }

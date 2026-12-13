@@ -54,7 +54,7 @@ export function PlatformIntegrations() {
                       <span className="text-xs whitespace-nowrap text-b2b-muted">{fmt.dateTime(h.at)}</span>
                       <Badge tone="neutral">{t.kind[h.kind as IntegrationKind] ?? h.kind}</Badge>
                       <span className="font-semibold">{h.provider}</span>
-                      {h.changed.length > 0 && <span className="font-mono text-[11px] text-b2b-muted">{h.changed.join(', ')}</span>}
+                      {h.changed.length > 0 && <span className="font-mono text-xs text-b2b-muted">{h.changed.join(', ')}</span>}
                       <span className="min-w-0 flex-1 text-b2b-muted italic">“{h.reason}”</span>
                       <span className="text-xs text-b2b-muted">{h.actor_name}</span>
                     </li>
@@ -194,7 +194,7 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
               >
                 <span className="flex w-full items-center gap-2 text-sm font-bold">
                   {d.label}
-                  {view.source === 'dashboard' && view.provider === id && <span className={cx('ml-auto text-[10px] font-bold tracking-wider uppercase', on ? 'text-rave-primary' : 'text-emerald-700')}>{t.active}</span>}
+                  {view.source === 'dashboard' && view.provider === id && <span className={cx('ml-auto text-xs font-bold tracking-wider uppercase', on ? 'text-rave-primary' : 'text-emerald-700')}>{t.active}</span>}
                 </span>
                 <span className={cx('text-xs leading-snug', on ? 'text-b2b-on-ink/75' : 'text-b2b-muted')}>{d.description}</span>
               </button>

@@ -80,7 +80,7 @@ function AppCard(p: {
       </div>
       {p.primary ? (
         <>
-          <p className="mt-5 font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">
+          <p className="mt-5 font-label text-xs font-bold tracking-[0.1em] text-rave-primary-text uppercase">
             {[p.version && d.version(p.version), fmtSize(p.primary.size)].filter(Boolean).join(' · ')}
           </p>
           <a href={p.primary.url} download={p.primary.file || undefined} className={cx(BTN_PRIMARY, 'mt-3 justify-center')}>
@@ -91,14 +91,14 @@ function AppCard(p: {
               {p.secondaryLabel} · {fmtSize(p.secondary.size)}
             </a>
           )}
-          <p className="mt-6 rave-label !text-[11px] text-white/50">{d.howTo}</p>
+          <p className="mt-6 rave-label !text-xs text-white/50">{d.howTo}</p>
           <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-white/75">
             {p.steps.map((s) => (
               <li key={s}>{s}</li>
             ))}
           </ol>
           {p.primary.sha256 && (
-            <p className="mt-auto pt-6 font-mono text-[10px] break-all text-white/35" title={d.checksum}>
+            <p className="mt-auto pt-6 font-mono text-xs break-all text-white/60" title={d.checksum}>
               {d.checksum}: {p.primary.sha256}
             </p>
           )}

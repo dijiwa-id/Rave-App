@@ -59,7 +59,7 @@ function DownloadsRollout({ t }: { t: ServicesDict }) {
             <Power className="size-5" />
           </span>
           <div>
-            <p className="font-label text-[10.5px] font-bold tracking-[0.12em] text-b2b-muted uppercase">{r.title}</p>
+            <p className="font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{r.title}</p>
             <Badge tone={on ? 'green' : 'neutral'} className="mt-1">
               {on ? r.on : r.off}
             </Badge>
@@ -121,7 +121,7 @@ export function PlatformService() {
                   <ol className="mt-2 space-y-1.5 text-sm">
                     {info.steps.map((s, i) => (
                       <li key={s} className="flex gap-3">
-                        <span className="grid size-5 shrink-0 place-items-center bg-b2b-ink text-[11px] font-bold text-white">{i + 1}</span>
+                        <span className="grid size-5 shrink-0 place-items-center bg-b2b-ink text-xs font-bold text-white">{i + 1}</span>
                         <span>{s}</span>
                       </li>
                     ))}

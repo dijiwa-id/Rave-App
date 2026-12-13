@@ -23,7 +23,7 @@ function QrCountdown({ expiresIn, updatedAt }: { expiresIn: number; updatedAt: n
   }, []);
   const left = Math.max(0, expiresIn - Math.floor((Date.now() - updatedAt) / 1000));
   return (
-    <p className="text-[10px] font-semibold text-neutral-500 tabular-nums" aria-live="off">
+    <p className="text-xs font-semibold text-neutral-500 tabular-nums" aria-live="off">
       {d.tickets.rotatesIn(left)}
     </p>
   );
