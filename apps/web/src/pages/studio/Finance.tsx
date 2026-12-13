@@ -60,7 +60,7 @@ export function WalletPanel({ parties, title: titleProp }: { parties: { id: stri
         actions={
           <>
             {parties.length > 1 && (
-              <Select value={partyId} onChange={(e) => setPartyId(e.target.value)} className="w-56">
+              <Select value={partyId} onChange={(e) => setPartyId(e.target.value)} aria-label={t.partyAria} className="w-full sm:w-56">
                 {parties.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}

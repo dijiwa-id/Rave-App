@@ -32,8 +32,8 @@ function Availability({ artistId, selected, onPick }: { artistId: string; select
           const s = map.get(d);
           return (
             <>
-              {s && s !== 'AVAILABLE' && <span className={cx('block rounded-none border px-1 text-[10px] font-bold', CAL_STATUS[s]?.cls)}>{CAL_STATUS[s]?.label ?? s}</span>}
-              {d === selected && <span className="block rounded-none bg-b2b-ink px-1 text-[10px] font-bold text-b2b-on-ink">{t.selected}</span>}
+              {s && s !== 'AVAILABLE' && <span className={cx('block truncate rounded-none border px-1 text-xs font-bold', CAL_STATUS[s]?.cls)}>{CAL_STATUS[s]?.label ?? s}</span>}
+              {d === selected && <span className="block truncate rounded-none bg-b2b-ink px-1 text-xs font-bold text-b2b-on-ink">{t.selected}</span>}
             </>
           );
         }}

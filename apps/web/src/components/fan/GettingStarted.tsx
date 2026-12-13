@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, ChevronRight, Heart, ListMusic, Mic2, Radio, Search, Ticket } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Heart, ListMusic, Mic2, Radio, Search, Ticket, X } from 'lucide-react';
+import { GS_HIDDEN_KEY, safeGet, safeSet } from '@/lib/storage';
 import { useDict } from '@/lib/i18n';
 import { cx } from '@/components/ui';
 import { PlayFab } from '@/components/fan';
@@ -56,7 +57,8 @@ function NavArrows({ index, count, go, label }: { index: number; count: number; 
  * Banner "Mulai di RAVE" (referensi: Getting started). Kiri: slider langkah bernomor (satu kartu per tampilan,
  * warna RAVE berbeda tiap langkah, kolase sampul miring, CTA + "Tips berikutnya", titik & panah).
  * Kanan (`aside`): rak pendamping, mis. "Pilihan untuk {nama}". Berdampingan di panel lebar, bertumpuk di sempit
- * (container query). Permanen di beranda (tab Semua); langkah terakhir kembali ke langkah 1.
+ * (container query). Bisa disembunyikan (diingat per perangkat): pengguna lama tidak lagi disambut panduan yang memenuhi
+ * layar pertama — rak pendamping (`aside`) tetap tampil. Langkah terakhir kembali ke langkah 1.
  */
 export function GettingStarted({ covers, liveOn, eventsOn, aside }: { covers: string[]; liveOn: boolean; eventsOn: boolean; aside?: ReactNode }) {
   const d = useDict('fan').home.gs;
@@ -70,6 +72,8 @@ export function GettingStarted({ covers, liveOn, eventsOn, aside }: { covers: st
     ro.observe(el);
     return () => ro.disconnect();
   }, [go, index, ref]);
+  const [hidden, setHidden] = useState(() => safeGet(GS_HIDDEN_KEY) === '1');
+  if (hidden) return aside ? <div className="@container mb-12 min-w-0">{aside}</div> : null;
 
   return (
     <div className="gs-wrap @container mb-12">
@@ -77,13 +81,25 @@ export function GettingStarted({ covers, liveOn, eventsOn, aside }: { covers: st
         <section aria-roledescription="carousel" aria-label={d.region} className="min-w-0">
           <div className="gs-head">
             <h2 className="min-w-0 truncate text-[1.75rem] leading-none text-white md:text-3xl">{d.title}</h2>
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-3 max-sm:gap-1.5">
               <div className="hidden gap-1.5 sm:flex">
                 {ids.map((id, i) => (
                   <button key={id} type="button" onClick={() => go(i)} aria-label={d.goTo(i + 1)} aria-current={i === index ? 'step' : undefined} className={cx('gs-dot', i === index && 'gs-dot--on')} />
                 ))}
               </div>
               <NavArrows index={index} count={ids.length} go={go} label={{ prev: c.back, next: c.forward }} />
+              <button
+                type="button"
+                className="shelf-nav"
+                onClick={() => {
+                  safeSet(GS_HIDDEN_KEY, '1');
+                  setHidden(true);
+                }}
+                aria-label={d.hide}
+                title={d.hide}
+              >
+                <X className="size-4" />
+              </button>
             </div>
           </div>
           <div

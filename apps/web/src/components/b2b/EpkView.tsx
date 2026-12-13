@@ -25,7 +25,7 @@ export function EpkView({ epk }: { epk: Epk }) {
         <div className="flex flex-wrap items-center gap-5 bg-gradient-to-r from-[#1c1917] to-[#44403c] p-6 text-white">
           {epk.artist.image_url ? <img src={epk.artist.image_url} alt="" className="size-28 rounded-none object-cover ring-4 ring-white/20" /> : <div className="size-28 rounded-none bg-b2b-card/10" />}
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold tracking-[0.2em] text-white/60 uppercase">Electronic Press Kit</p>
+            <p className="text-xs font-bold tracking-[0.2em] text-white/60 uppercase">{d.kicker}</p>
             <h2 className="flex items-center gap-2 text-3xl font-extrabold tracking-tight">
               {epk.artist.name}
               {epk.artist.verified && <BadgeCheck className="size-6 text-sky-300" aria-label={d.verified} />}
@@ -168,7 +168,7 @@ export function EpkView({ epk }: { epk: Epk }) {
           </div>
           {rider.backline.length > 0 && (
             <div className="mt-4">
-              <p className="mb-1 text-xs font-bold text-b2b-muted uppercase">Backline</p>
+              <p className="mb-1 text-xs font-bold text-b2b-muted uppercase">{d.backline}</p>
               <ul className="text-sm">
                 {rider.backline.map((b, i) => (
                   <li key={i}>
@@ -181,7 +181,7 @@ export function EpkView({ epk }: { epk: Epk }) {
           )}
           {rider.input_list.length > 0 && (
             <div className="mt-4">
-              <p className="mb-1 text-xs font-bold text-b2b-muted uppercase">Input list</p>
+              <p className="mb-1 text-xs font-bold text-b2b-muted uppercase">{d.inputList}</p>
               <div className="grid grid-cols-[40px_1fr_1fr] gap-x-3 text-sm">
                 {rider.input_list.map((r, i) => (
                   <div key={i} className="contents">

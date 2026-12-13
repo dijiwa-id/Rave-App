@@ -59,7 +59,7 @@ export function JoinShell({
             <span className="grid size-11 shrink-0 place-items-center rounded-none bg-b2b-ink text-b2b-on-ink">
               <Icon className="size-5" />
             </span>
-            <span className="font-label text-[11px] font-bold tracking-[0.16em] text-b2b-muted uppercase">{product}</span>
+            <span className="font-label text-xs font-bold tracking-[0.16em] text-b2b-muted uppercase">{product}</span>
           </div>
           <h1 className="mt-5 max-w-xl text-3xl font-black tracking-tight text-balance md:text-[2.6rem] md:leading-[1.08]">{title}</h1>
           {lead && <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-b2b-muted">{lead}</p>}
@@ -77,7 +77,7 @@ export function JoinShell({
                   >
                     <span
                       className={cx(
-                        'grid size-6 shrink-0 place-items-center border-2 text-[11px] font-black',
+                        'grid size-6 shrink-0 place-items-center border-2 text-xs font-black',
                         active ? 'border-b2b-ink bg-rave-primary text-rave-ink' : done ? 'border-b2b-ink bg-b2b-ink text-b2b-on-ink' : 'border-b2b-line text-b2b-muted',
                       )}
                     >

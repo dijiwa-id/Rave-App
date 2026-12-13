@@ -38,7 +38,9 @@ export const useLayout = create<LayoutState>()(
     (set, get) => ({
       leftCollapsed: false,
       leftWidth: LEFT.def,
-      rightOpen: true,
+      // Panel Sedang Diputar tertutup secara bawaan (kosong memakan ±30% lebar); terbuka otomatis saat lagu pertama diputar
+      // (preferensi autoOpenNowPlaying, bawaan aktif). Pilihan yang sudah tersimpan tidak berubah.
+      rightOpen: false,
       drawerOpen: false,
       rightWidth: RIGHT.def,
       rightView: 'now',

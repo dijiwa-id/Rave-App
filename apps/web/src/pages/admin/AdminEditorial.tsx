@@ -306,7 +306,7 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
                   </button>
                 )}
               </div>
-              {!p.has_custom_cover && <p className="mt-1 text-[11px] text-b2b-muted">{p.cover_url ? t.autoCoverHint : t.noCoverHint}</p>}
+              {!p.has_custom_cover && <p className="mt-1 text-xs text-b2b-muted">{p.cover_url ? t.autoCoverHint : t.noCoverHint}</p>}
             </div>
             <div className="min-w-0 flex-1 space-y-3">
               <div className="flex flex-wrap items-center gap-2">

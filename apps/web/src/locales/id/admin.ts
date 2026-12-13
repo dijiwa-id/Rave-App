@@ -6,6 +6,15 @@ const admin = {
     cancel: 'Batal',
     decide: 'Putuskan',
     auditHint: 'Tercatat di audit log',
+    filterStatus: 'Saring menurut status',
+    /** Label kode status/enum yang tampil ke admin (jangan tampilkan kode mentah seperti IN_REVIEW). */
+    status: {
+      PENDING: 'Menunggu', APPROVED: 'Disetujui', REJECTED: 'Ditolak', VERIFIED: 'Terverifikasi', REVOKED: 'Dicabut', CANCELLED: 'Dibatalkan',
+      OPEN: 'Terbuka', RESOLVED: 'Selesai', CLOSED: 'Ditutup', ESCALATED: 'Dieskalasi',
+      DRAFT: 'Draf', IN_REVIEW: 'Dalam review', SCHEDULED: 'Terjadwal', LIVE: 'Tayang', TAKEN_DOWN: 'Diturunkan',
+      RELEASE_TO_ARTIST: 'Dana diteruskan ke artis', REFUND_PROMOTOR: 'Dana dikembalikan ke promotor', FORCE_MAJEURE: 'Force majeure',
+      SINGLE: 'Single', EP: 'EP', ALBUM: 'Album',
+    } as Record<string, string>,
   },
   nav: {
     royalty: 'Royalti',
@@ -912,6 +921,7 @@ const admin = {
     footnote: 'Peran admin memberi akses Back Office; hanya Super Admin yang dapat mengubah pengaturan platform.',
   },
   storage: {
+    typeGroups: { audio: 'Audio', image: 'Gambar', backup: 'Cadangan', lainnya: 'Lainnya' } as Record<string, string>,
     title: 'Storage Server',
     subtitle: 'Disk, bucket file, database per service, log event bus, dan perawatan berkala.',
     disk: 'Disk',

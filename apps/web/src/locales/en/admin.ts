@@ -8,6 +8,15 @@ const admin: Shape<typeof id> = {
     cancel: 'Cancel',
     decide: 'Decide',
     auditHint: 'Recorded in the audit log',
+    filterStatus: 'Filter by status',
+    /** Labels for status/enum codes shown to admins (never show raw codes like IN_REVIEW). */
+    status: {
+      PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected', VERIFIED: 'Verified', REVOKED: 'Revoked', CANCELLED: 'Cancelled',
+      OPEN: 'Open', RESOLVED: 'Resolved', CLOSED: 'Closed', ESCALATED: 'Escalated',
+      DRAFT: 'Draft', IN_REVIEW: 'In review', SCHEDULED: 'Scheduled', LIVE: 'Live', TAKEN_DOWN: 'Taken down',
+      RELEASE_TO_ARTIST: 'Released to artist', REFUND_PROMOTOR: 'Refunded to promoter', FORCE_MAJEURE: 'Force majeure',
+      SINGLE: 'Single', EP: 'EP', ALBUM: 'Album',
+    } as Record<string, string>,
   },
   nav: {
     royalty: 'Royalties',
@@ -910,6 +919,7 @@ const admin: Shape<typeof id> = {
     footnote: 'Admin roles grant Back Office access; only Super Admins can change platform settings.',
   },
   storage: {
+    typeGroups: { audio: 'Audio', image: 'Images', backup: 'Backups', lainnya: 'Other' } as Record<string, string>,
     title: 'Storage Server',
     subtitle: 'Disk, file buckets, database per service, event bus log, and periodic maintenance.',
     disk: 'Disk',

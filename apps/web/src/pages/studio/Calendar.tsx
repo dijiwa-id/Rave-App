@@ -49,14 +49,14 @@ export function MonthGrid({ month, onMonth, cell, onDayClick }: { month: Date; o
           <ChevronRight className="size-5" />
         </button>
       </div>
-      <div className="grid grid-cols-7 border-b border-b2b-line text-center text-xs font-bold text-b2b-muted">
+      <div className="grid grid-cols-[repeat(7,minmax(0,1fr))] border-b border-b2b-line text-center text-xs font-bold text-b2b-muted">
         {t.weekdays.map((d) => (
           <div key={d} className="py-2">
             {d}
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7">
+      <div className="grid grid-cols-[repeat(7,minmax(0,1fr))]">
         {days.map((d) => {
           const k = iso(d);
           const inMonth = d.getMonth() === month.getMonth();
@@ -65,9 +65,15 @@ export function MonthGrid({ month, onMonth, cell, onDayClick }: { month: Date; o
               key={k}
               role={onDayClick ? 'button' : undefined}
               tabIndex={onDayClick ? 0 : undefined}
+              aria-label={onDayClick ? d.toLocaleDateString(localeTag(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : undefined}
               onClick={() => onDayClick?.(k)}
-              onKeyDown={(e) => e.key === 'Enter' && onDayClick?.(k)}
-              className={cx('min-h-24 border-r border-b border-b2b-line p-1.5 text-left last:border-r-0 [&:nth-child(7n)]:border-r-0', !inMonth && 'bg-b2b-bg/50 opacity-50', onDayClick && 'cursor-pointer hover:bg-b2b-bg/70')}
+              onKeyDown={(e) => {
+                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  onDayClick?.(k);
+                }
+              }}
+              className={cx('min-h-24 min-w-0 border-r border-b border-b2b-line p-1.5 text-left max-sm:min-h-20 max-sm:p-0.5 last:border-r-0 [&:nth-child(7n)]:border-r-0', !inMonth && 'bg-b2b-bg/50 opacity-50', onDayClick && 'cursor-pointer hover:bg-b2b-bg/70')}
             >
               <span className={cx('inline-grid size-6 place-items-center rounded-full text-xs font-bold', k === today && 'bg-b2b-ink text-b2b-on-ink')}>{d.getDate()}</span>
               <div className="mt-1 space-y-1">{cell(k)}</div>
@@ -83,7 +89,7 @@ export function CalendarLegend({ keys }: { keys: string[] }) {
   return (
     <div className="flex flex-wrap gap-2">
       {keys.map((k) => (
-        <span key={k} className={cx('rounded-none border px-2 py-0.5 text-[11px] font-bold', CAL_STATUS[k].cls)}>
+        <span key={k} className={cx('rounded-none border px-2 py-0.5 text-xs font-bold', CAL_STATUS[k].cls)}>
           {CAL_STATUS[k].label}
         </span>
       ))}
@@ -166,7 +172,7 @@ export default function CalendarPage() {
                 if (s.booking_id) nav(`/studio/bookings/${s.booking_id}`);
                 else setSelected(s);
               }}
-              className={cx('block w-full truncate rounded-none border px-1.5 py-0.5 text-left text-[10px] font-bold', (CAL_STATUS[s.status] ?? CAL_STATUS.BLOCKED).cls)}
+              className={cx('block w-full truncate rounded-none border px-1.5 py-0.5 text-left text-xs font-bold max-sm:px-0.5', (CAL_STATUS[s.status] ?? CAL_STATUS.BLOCKED).cls)}
               title={`${CAL_STATUS[s.status]?.label ?? s.status}${s.note ? ' — ' + s.note : ''}`}
             >
               {CAL_STATUS[s.status]?.label ?? s.status}

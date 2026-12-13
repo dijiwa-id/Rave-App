@@ -48,6 +48,7 @@ const b2b: Shape<typeof id> = {
     CAFE_CLUB: 'Café/Club',
     SHOWCASE: 'Showcase',
   },
+  releaseType: { SINGLE: 'Single', EP: 'EP', ALBUM: 'Album' } as Record<string, string>,
   format: { FULL_BAND: 'Full Band', AKUSTIK: 'Acoustic', DJ_SOLO: 'DJ/Solo' },
   zone: { DALAM_KOTA: 'In town', JAWA: 'Java', LUAR_JAWA: 'Outside Java', LUAR_NEGERI: 'International' },
   charts: {
@@ -81,6 +82,8 @@ const b2b: Shape<typeof id> = {
     sandbox: 'Sandbox mode: payment is simulated via a signed payment-gateway webhook.',
     payNow: 'Pay now',
     preparing: 'Preparing payment…',
+    prepareFailed: 'Payment can’t be prepared right now.',
+    retry: 'Try again',
     gatewayNote: "You'll be taken to Midtrans' secure payment page (VA, QRIS, e-wallet, card). Funds go into escrow once confirmed.",
     gatewaySandbox: 'Midtrans sandbox mode — use Midtrans test data, no real money.',
     unavailable: 'Online payment is not available yet. Please contact RAVE support.',
@@ -277,6 +280,9 @@ const b2b: Shape<typeof id> = {
     budgetLower: 'budget',
   },
   epk: {
+    kicker: 'Electronic Press Kit',
+    backline: 'Backline',
+    inputList: 'Input list',
     metrics: {
       monthly_listeners: 'Monthly listeners',
       growth_90d_pct: '90-day growth',
@@ -591,6 +597,7 @@ const b2b: Shape<typeof id> = {
       inviteByEmail: 'Invite by email',
       emailPlaceholder: 'name@email.com',
       role: 'Role',
+      roles: { OWNER: 'Owner', ADMIN: 'Admin', FINANCE: 'Finance', MEMBER: 'Member', VIEWER: 'Viewer' } as Record<string, string>,
       invite: 'Invite',
       auditNote: 'Sensitive actions (changing the rate card, accepting offers, signing, changing bank accounts) are recorded in the audit log. Owners/Finance must use MFA.',
       defaultArtist: 'Artist/Band',
@@ -1158,6 +1165,7 @@ const b2b: Shape<typeof id> = {
       removeBlock: 'Remove block',
     },
     finance: {
+      partyAria: 'Choose the payee',
       sources: { royalty: 'Royalties', offair: 'Off-air', ticket: 'Tickets', merch: 'Merch', tip: 'Tips' },
       title: 'Finance',
       payoutRequested: 'Withdrawal requested',

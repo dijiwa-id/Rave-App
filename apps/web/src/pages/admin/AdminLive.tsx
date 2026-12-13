@@ -13,6 +13,7 @@ type AdminStream = LiveStream & { health: StreamHealth };
 /** Back Office → Live: pantau semua siaran, hentikan (moderasi) dengan alasan. */
 export function AdminLive() {
   const t = useDict('admin').live;
+  const orgTypes = useDict('admin').users.orgTypes;
   const [status, setStatus] = useState<'' | LiveStatus>('');
   const qc = useQueryClient();
   const q = useQuery({
@@ -78,7 +79,7 @@ export function AdminLive() {
                 </td>
                 <td className="px-4 py-3">
                   <p>{s.org.name}</p>
-                  <p className="text-xs text-b2b-muted">{s.org.type}</p>
+                  <p className="text-xs text-b2b-muted">{orgTypes[s.org.type] ?? s.org.type}</p>
                 </td>
                 <td className="px-4 py-3">
                   <LiveStatusBadge status={s.status} />

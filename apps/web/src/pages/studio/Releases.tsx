@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, fmt } from '@/lib/api';
 import type { Release } from '@/lib/types';
 import { Badge, Button, PageHeader } from '@/components/ui';
-import { Empty, QueryState, Table, useCurrentArtist } from '@/components/b2b/common';
+import { Empty, QueryState, Table, useCurrentArtist, useReleaseTypeLabel } from '@/components/b2b/common';
 import { useDict } from '@/lib/i18n';
 import { readReleaseDraft } from './NewRelease';
 
@@ -23,6 +23,7 @@ export function ReleaseStatusBadge({ status }: { status: Release['status'] }) {
 export default function Releases() {
   const artist = useCurrentArtist()!;
   const t = useDict('b2b').studio.releases;
+  const typeLabel = useReleaseTypeLabel();
   const q = useQuery({ queryKey: ['studio-releases', artist.artist_id], queryFn: () => api<{ data: Release[] }>(`/v1/studio/artists/${artist.artist_id}/releases`) });
   const draft = readReleaseDraft(artist.artist_id ?? artist.id);
   return (
@@ -61,7 +62,7 @@ export default function Releases() {
                   </div>
                 </div>
               </td>
-              <td className="px-4 py-3">{r.type}</td>
+              <td className="px-4 py-3">{typeLabel(r.type)}</td>
               <td className="px-4 py-3">{fmt.date(r.release_date)}</td>
               <td className="px-4 py-3">{r.tracks?.length ?? '—'}</td>
               <td className="px-4 py-3">

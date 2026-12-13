@@ -101,7 +101,7 @@ export default function RateCardPage() {
                   {rc.items.map((it, i) => (
                     <tr key={i}>
                       <td className="px-2 py-2">
-                        <Select value={it.category} onChange={(e) => upd(i, { category: e.target.value })}>
+                        <Select aria-label={`${t.head.category} ${i + 1}`} value={it.category} onChange={(e) => upd(i, { category: e.target.value })}>
                           {Object.entries(categoryLabels()).map(([k, v]) => (
                             <option key={k} value={k}>
                               {v}
@@ -110,7 +110,7 @@ export default function RateCardPage() {
                         </Select>
                       </td>
                       <td className="px-2 py-2">
-                        <Select value={it.format} onChange={(e) => upd(i, { format: e.target.value })}>
+                        <Select aria-label={`${t.head.format} ${i + 1}`} value={it.format} onChange={(e) => upd(i, { format: e.target.value })}>
                           {Object.entries(formatLabels()).map(([k, v]) => (
                             <option key={k} value={k}>
                               {v}
@@ -119,7 +119,7 @@ export default function RateCardPage() {
                         </Select>
                       </td>
                       <td className="px-2 py-2">
-                        <Select value={it.zone} onChange={(e) => upd(i, { zone: e.target.value })}>
+                        <Select aria-label={`${t.head.zone} ${i + 1}`} value={it.zone} onChange={(e) => upd(i, { zone: e.target.value })}>
                           {Object.entries(zoneLabels()).map(([k, v]) => (
                             <option key={k} value={k}>
                               {v}
@@ -128,13 +128,13 @@ export default function RateCardPage() {
                         </Select>
                       </td>
                       <td className="w-24 px-2 py-2">
-                        <Input type="number" min={15} step={15} value={it.duration_min} onChange={(e) => upd(i, { duration_min: Number(e.target.value) })} />
+                        <Input aria-label={`${t.head.duration} ${i + 1}`} type="number" min={15} step={15} value={it.duration_min} onChange={(e) => upd(i, { duration_min: Number(e.target.value) })} />
                       </td>
                       <td className="w-40 px-2 py-2">
-                        <Input type="number" min={0} step={500000} value={it.fee} onChange={(e) => upd(i, { fee: Number(e.target.value) })} />
+                        <Input aria-label={`${t.head.fee} ${i + 1}`} type="number" min={0} step={500000} value={it.fee} onChange={(e) => upd(i, { fee: Number(e.target.value) })} />
                       </td>
                       <td className="w-36 px-2 py-2">
-                        <Input type="number" min={0} step={500000} value={it.rider_estimate} onChange={(e) => upd(i, { rider_estimate: Number(e.target.value) })} />
+                        <Input aria-label={`${t.head.rider} ${i + 1}`} type="number" min={0} step={500000} value={it.rider_estimate} onChange={(e) => upd(i, { rider_estimate: Number(e.target.value) })} />
                       </td>
                       <td className="px-3 py-2 text-center">
                         <input type="checkbox" aria-label={t.accommodationAria} checked={it.accommodation_by_promotor} onChange={(e) => upd(i, { accommodation_by_promotor: e.target.checked })} />

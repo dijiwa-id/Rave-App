@@ -5,7 +5,7 @@ import CountUp from '@/components/reactbits/CountUp';
 import { api, fmt } from '@/lib/api';
 import type { ArtistAnalytics, BookingSummary, Release, RoyaltyOverview, Wallet } from '@/lib/types';
 import { Badge, Button, Card, PageHeader } from '@/components/ui';
-import { BookingStatusBadge, greeting, QueryState, useCurrentArtist } from '@/components/b2b/common';
+import { BookingStatusBadge, greeting, QueryState, useCurrentArtist, useReleaseTypeLabel } from '@/components/b2b/common';
 import { Sparkline } from '@/components/b2b/charts';
 import { PendingSplits } from '@/components/b2b/PendingSplits';
 import { ReleaseStatusBadge } from './Releases';
@@ -16,7 +16,7 @@ const ACTIVE = ['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT', 'SIGNED', '
 function Tile({ label, value, prefix, hint, spark }: { label: string; value: number | undefined; prefix?: string; hint?: string; spark?: number[] }) {
   return (
     <div className="b2b-surface b2b-accent-top min-w-0 rounded-none border border-b2b-line p-4 pt-5">
-      <p className="rave-label truncate !text-[10.5px] text-b2b-muted">{label}</p>
+      <p className="min-h-[2.75em] text-[12px] leading-snug font-bold text-b2b-muted line-clamp-2">{label}</p>
       <p className="mt-2 truncate text-[clamp(1.4rem,2.6vw,1.85rem)] leading-none font-extrabold tracking-tight text-b2b-ink tabular-nums">
         {prefix}
         {value == null ? '—' : <CountUp to={value} separator="." duration={1.2} />}
@@ -65,6 +65,7 @@ export default function StudioDashboard() {
   // Booking aktif (perlu respons/berjalan) tampil sebelum riwayat.
   const latest = [...(bookings.data?.data ?? [])].map((b, i) => ({ b, i })).sort((x, y) => Number(!ACTIVE.includes(x.b.status)) - Number(!ACTIVE.includes(y.b.status)) || x.i - y.i).map((x) => x.b);
   const t = useDict('b2b').studio.dashboard;
+  const typeLabel = useReleaseTypeLabel();
 
   return (
     <div>
@@ -117,7 +118,7 @@ export default function StudioDashboard() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold">{r.title}</p>
                     <p className="text-xs text-b2b-muted">
-                      {r.type} · {fmt.date(r.release_date)}
+                      {typeLabel(r.type)} · {fmt.date(r.release_date)}
                     </p>
                   </div>
                   <ReleaseStatusBadge status={r.status} />

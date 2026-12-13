@@ -25,7 +25,7 @@ const variants: Record<Variant, string> = {
   'outline-ink': 'rave-btn border-b2b-ink bg-b2b-card text-b2b-ink hover:border-rave-accent hover:text-rave-accent',
 };
 const sizes = {
-  sm: 'h-8 text-[11px] [&>svg]:size-3.5',
+  sm: 'h-8 text-[12px] [&>svg]:size-3.5',
   md: 'h-10 text-[12px] [&>svg]:size-4',
   lg: 'h-12 text-[13px] [&>svg]:size-4',
 };
@@ -199,7 +199,7 @@ export function Badge({ children, tone = 'neutral', className }: { children: Rea
     red: 'bg-red-500/15 text-red-600 border-red-500/30',
     purple: 'bg-violet-500/15 text-violet-600 border-violet-500/30',
   };
-  return <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-none border px-1.5 py-0.5 font-label text-[10.5px] font-bold tracking-[0.04em] whitespace-nowrap uppercase', tones[tone], className)}>{children}</span>;
+  return <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-none border px-1.5 py-0.5 font-label text-[11.5px] font-bold tracking-[0.03em] whitespace-nowrap uppercase', tones[tone], className)}>{children}</span>;
 }
 
 // ---------- Modal ----------
@@ -560,7 +560,7 @@ export function Card({ children, className, title, action }: { children: ReactNo
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
   return (
     <div className="b2b-surface b2b-accent-top group min-w-0 rounded-none border border-b2b-line p-4 pt-5">
-      <p className="rave-label truncate !text-[10.5px] text-b2b-muted">{label}</p>
+      <p className="min-h-[2.75em] text-[12px] leading-snug font-bold text-b2b-muted line-clamp-2">{label}</p>
       <p className="mt-2 truncate text-[clamp(1.4rem,2.6vw,1.85rem)] leading-none font-extrabold tracking-tight text-b2b-ink tabular-nums">{value}</p>
       {hint && <p className="mt-1 truncate text-xs text-b2b-muted">{hint}</p>}
     </div>

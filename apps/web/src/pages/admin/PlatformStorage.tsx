@@ -65,7 +65,7 @@ export function PlatformStorage() {
                     </p>
                   )}
                   <div className="mt-4">
-                    <BarList data={b.by_type.map((x) => ({ label: `${x.type} · ${t.files(fmt.num(x.files))}`, value: x.bytes }))} format={(n) => fmtBytes(n)} color={b.name === 'backups' ? SERIES[1] : b.name === 'branding' ? SERIES[2] : SERIES[0]} />
+                    <BarList data={b.by_type.map((x) => ({ label: `${t.typeGroups[x.type] ?? x.type} · ${t.files(fmt.num(x.files))}`, value: x.bytes }))} format={(n) => fmtBytes(n)} color={b.name === 'backups' ? SERIES[1] : b.name === 'branding' ? SERIES[2] : SERIES[0]} />
                   </div>
                   <p className="mt-3 truncate font-mono text-[11px] text-b2b-muted">{b.path}</p>
                 </Card>

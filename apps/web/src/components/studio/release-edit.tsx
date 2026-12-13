@@ -8,7 +8,7 @@ import { LyricsWorkbench, lyricsErrors, type LyricsValue } from './lyrics-workbe
 import { genreName, GENRES } from '@/components/b2b/common';
 import { useDict } from '@/lib/i18n';
 
-const todayWib = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+import { todayWib } from '@/lib/date';
 
 /**
  * Pengajuan perubahan rilis yang sudah lolos QC (PUT /v1/studio/releases/:id/changes). Hanya bidang yang berubah

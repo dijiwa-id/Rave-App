@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fmt } from '@/lib/api';
 import { cx } from '@/components/ui';
+import { todayWib } from '@/lib/date';
 import { useDict } from '@/lib/i18n';
 
 /*
@@ -40,10 +41,15 @@ export function niceStep(raw: number) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
 
-/** Skala sumbu Y: 0 → maks bulat, 3–5 garis bantu. */
-export function yScale(maxValue: number, targetTicks = 4) {
+/** Titik terakhir berupa "hari ini" (WIB) yang masih berjalan? Harian saja (x berformat YYYY-MM-DD…). */
+export function isPartialToday(x: string, now?: number) {
+  return x.slice(0, 10) === todayWib(now);
+}
+
+/** Skala sumbu Y: 0 → maks bulat, 3–5 garis bantu. `integer`: data hitungan (stream, pendengar) — tanpa garis 0,5/1,5. */
+export function yScale(maxValue: number, targetTicks = 4, integer = false) {
   const raw = Math.max(maxValue, 1);
-  const step = niceStep(raw / targetTicks);
+  const step = integer ? Math.max(1, Math.round(niceStep(raw / targetTicks))) : niceStep(raw / targetTicks);
   const max = Math.ceil(raw / step) * step;
   const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => +(i * step).toFixed(6));
   return { max, ticks };
@@ -104,7 +110,7 @@ export function LineChart({
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const gid = useId().replace(/:/g, '');
-  const { max, ticks } = useMemo(() => yScale(Math.max(0, ...data.map((p) => p.y))), [data]);
+  const { max, ticks } = useMemo(() => yScale(Math.max(0, ...data.map((p) => p.y)), 4, data.every((p) => Number.isInteger(p.y))), [data]);
   // Margin kiri mengikuti label sumbu terpanjang (tidak terpotong, tidak terlalu lebar).
   const padL = Math.max(36, Math.max(...ticks.map((t) => fmt.compact(t).length)) * 7 + 14);
   const pad = { l: padL, r: 16, t: 16, b: 30 };
@@ -121,7 +127,9 @@ export function LineChart({
   const area = `${line}L${pts[pts.length - 1]!.x.toFixed(1)},${base}L${pts[0]!.x.toFixed(1)},${base}Z`;
   const last = data.length - 1;
   const first = data[0]!.y;
-  const change = first > 0 ? (data[last]!.y - first) / first : null;
+  // Titik terakhir = hari ini yang baru berjalan → jangan dibandingkan (selalu tampak "turun" di pagi hari).
+  const partialToday = isPartialToday(data[last]!.x);
+  const change = first > 0 && !partialToday ? (data[last]!.y - first) / first : null;
   const h = hover != null ? pts[hover]! : null;
   const xLabel = (x: string) => (/^\d{4}-\d{2}-\d{2}/.test(x) ? fmt.date(x, { day: 'numeric', month: 'short' }) : x);
   // Label tanggal tanpa tabrakan: lebar label diperkirakan dari teks terpanjang, dijarangkan sesuai lebar plot.
@@ -142,15 +150,15 @@ export function LineChart({
       {/* Ringkasan: nilai terkini + perubahan (label langsung selektif) + toggle tabel */}
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <p className="flex items-baseline gap-2">
-          <span className="font-label text-[10px] font-bold tracking-[0.12em] text-b2b-muted uppercase">{d.charts.latest}</span>
+          <span className="font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{d.charts.latest}</span>
           <span className="text-lg leading-none font-extrabold text-b2b-ink tabular-nums">{format(data[last]!.y)}</span>
           {change != null && (
-            <span className={cx('text-xs font-bold tabular-nums', change >= 0 ? 'text-emerald-600' : 'text-red-500')}>
+            <span className={cx('text-xs font-bold tabular-nums', change >= 0 ? 'text-emerald-600' : 'text-red-600')}>
               {change >= 0 ? '▲' : '▼'} {d.charts.change(`${Math.abs(change * 100).toFixed(change !== 0 && Math.abs(change) < 0.1 ? 1 : 0)}%`)}
             </span>
           )}
         </p>
-        <button type="button" onClick={() => setTable((v) => !v)} className="font-label text-[10px] font-bold tracking-[0.1em] text-b2b-muted uppercase underline-offset-4 hover:text-b2b-ink hover:underline">
+        <button type="button" onClick={() => setTable((v) => !v)} className="font-label text-xs font-bold tracking-[0.1em] text-b2b-muted uppercase underline-offset-4 hover:text-b2b-ink hover:underline">
           {table ? d.charts.viewChart : d.charts.viewTable}
         </button>
       </div>
@@ -160,7 +168,7 @@ export function LineChart({
           <table className="w-full text-sm">
             <caption className="sr-only">{label}</caption>
             <thead className="sticky top-0 bg-b2b-card">
-              <tr className="font-label text-[10px] tracking-[0.1em] text-b2b-muted uppercase">
+              <tr className="font-label text-xs tracking-[0.1em] text-b2b-muted uppercase">
                 <th className="px-3 py-2 text-left font-bold">{d.charts.colDate}</th>
                 <th className="px-3 py-2 text-right font-bold">{label}</th>
               </tr>
@@ -243,9 +251,9 @@ export function LineChart({
               className="pointer-events-none absolute z-10 min-w-28 border-2 border-[var(--b2b-card-border)] bg-b2b-card px-3 py-2 text-xs shadow-[3px_3px_0_var(--b2b-card-border)]"
               style={{ left: h.x, top: Math.max(0, h.y - 64), transform: `translateX(${h.x > W - 150 ? 'calc(-100% - 10px)' : '10px'})` }}
             >
-              <p className="font-label text-[10px] tracking-[0.08em] text-b2b-muted uppercase">{/^\d{4}-\d{2}-\d{2}/.test(data[hover]!.x) ? fmt.date(data[hover]!.x) : data[hover]!.x}</p>
+              <p className="font-label text-xs tracking-[0.08em] text-b2b-muted uppercase">{/^\d{4}-\d{2}-\d{2}/.test(data[hover]!.x) ? fmt.date(data[hover]!.x) : data[hover]!.x}</p>
               <p className="mt-1 text-base leading-none font-extrabold text-b2b-ink tabular-nums">{format(data[hover]!.y)}</p>
-              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-b2b-muted">
+              <p className="mt-1.5 flex items-center gap-1.5 text-xs text-b2b-muted">
                 <span className="inline-block h-[3px] w-3" style={{ background: color }} aria-hidden />
                 {label}
               </p>
@@ -298,14 +306,14 @@ export function BarList({
             className="group outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--chart-highlight)]"
           >
             <div className="mb-1.5 grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-baseline gap-2 text-[13px]">
-              <span className="font-label text-[10px] text-b2b-muted tabular-nums">{String(i + 1).padStart(2, '0')}</span>
+              <span className="font-label text-xs text-b2b-muted tabular-nums">{String(i + 1).padStart(2, '0')}</span>
               <span className="truncate font-bold text-b2b-ink" title={d.label}>
                 {d.label}
               </span>
               <span className="text-right font-bold whitespace-nowrap text-b2b-ink tabular-nums">
                 {format(d.value)}
                 {unit ? <span className="ml-1 font-normal text-b2b-muted">{unit}</span> : null}
-                {total > 0 && <span className="ml-2 inline-block w-11 text-right font-label text-[10px] font-normal text-b2b-muted">{share.toFixed(share < 10 ? 1 : 0)}%</span>}
+                {total > 0 && <span className="ml-2 inline-block w-11 text-right font-label text-xs font-normal text-b2b-muted">{share.toFixed(share < 10 ? 1 : 0)}%</span>}
               </span>
             </div>
             <div className="ml-8 h-2 bg-[var(--chart-grid)]">

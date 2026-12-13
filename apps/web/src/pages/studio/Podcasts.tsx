@@ -240,7 +240,7 @@ function ShowModal({ org, policy, show, onClose, onSaved }: { org: OrgClaim; pol
               }}
             />
           </label>
-          <p className="mt-1 text-[11px] text-b2b-muted">{t.coverHint(policy.cover_min_px)}</p>
+          <p className="mt-1 text-xs text-b2b-muted">{t.coverHint(policy.cover_min_px)}</p>
         </div>
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">

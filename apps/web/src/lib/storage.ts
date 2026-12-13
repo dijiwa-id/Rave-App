@@ -2,6 +2,9 @@
  * Akses Web Storage yang aman: mode privat / kuota penuh / cookie diblokir bisa melempar error
  * saat getItem/setItem — jangan sampai merusak render.
  */
+/** Kunci localStorage: panduan "Mulai di RAVE" disembunyikan ('1'). Dipakai GettingStarted & Pengaturan fan. */
+export const GS_HIDDEN_KEY = 'rave-gs-hidden';
+
 type Kind = 'local' | 'session';
 
 function store(kind: Kind): Storage | null {

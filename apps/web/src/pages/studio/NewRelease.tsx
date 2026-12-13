@@ -5,10 +5,11 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Disc3, FileText, Load
 import { api, ApiError, fmt } from '@/lib/api';
 import type { Release } from '@/lib/types';
 import { Button, Field, Input, Modal, PageHeader, Select, confirmDialog, cx, toast } from '@/components/ui';
-import { genreName, GENRES, useCurrentArtist } from '@/components/b2b/common';
+import { genreName, GENRES, useCurrentArtist, useReleaseTypeLabel } from '@/components/b2b/common';
 import { localeTag, useDict } from '@/lib/i18n';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { AUDIO_ACCEPT, IMAGE_ACCEPT, precheckFile, uploadFile, uploadWithProgress } from '@/lib/upload';
+import { todayWib } from '@/lib/date';
 import { analyzeLyrics } from '@/lib/lrc';
 import { audioDuration, DropZone, IDLE, isBusy, PickButton, UploadMeter, useAudioUploads, type AudioPatch, type AudioUpload } from '@/components/studio/upload-deck';
 import { LyricsWorkbench, lyricsErrors, type LyricsValue } from '@/components/studio/lyrics-workbench';
@@ -62,7 +63,6 @@ const STEPS = ['info', 'tracks', 'artwork', 'lyrics', 'splits', 'review'] as con
 type StepId = (typeof STEPS)[number];
 const MAX_TRACKS = { SINGLE: 3, EP: 40, ALBUM: 40 } as const;
 
-const todayWib = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const daysUntil = (d: string) => Math.round((Date.parse(d) - Date.parse(todayWib())) / 86400_000);
 const sum = (s: ShareDraft[]) => Math.round(s.reduce((a, x) => a + (Number(x.pct) || 0), 0) * 100) / 100;
 const ISRC = /^[A-Z]{2}-?[A-Z0-9]{3}-?\d{2}-?\d{5}$/i;
@@ -200,6 +200,7 @@ export function SharesEditor({ title, shares, onChange }: { title: string; share
 // ---------------------------------------------------------------- Halaman
 
 export default function NewRelease() {
+  const typeLabel = useReleaseTypeLabel();
   const artist = useCurrentArtist()!;
   const draftId = artist.artist_id ?? artist.id;
   const nav = useNavigate();
@@ -658,7 +659,7 @@ export default function NewRelease() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
         <section className="b2b-surface min-w-0 border border-b2b-line p-4 sm:p-5">
-          <p className="font-label text-[11px] font-bold tracking-[0.14em] text-rave-accent uppercase">{d.stepOf(step + 1, STEPS.length)}</p>
+          <p className="font-label text-xs font-bold tracking-[0.14em] text-rave-accent uppercase">{d.stepOf(step + 1, STEPS.length)}</p>
           <h2 ref={heading} tabIndex={-1} className="mt-1 text-xl" style={{ outline: 'none', boxShadow: 'none' }}>
             {d.steps[cur]}
           </h2>
@@ -679,7 +680,7 @@ export default function NewRelease() {
                 </Field>
               </div>
               <div className="sm:col-span-2">
-                <span className="mb-1.5 block font-label text-[11px] font-bold tracking-[0.1em] text-b2b-muted uppercase">{d.type}</span>
+                <span className="mb-1.5 block font-label text-xs font-bold tracking-[0.1em] text-b2b-muted uppercase">{d.type}</span>
                 <div role="radiogroup" aria-label={d.type} className="grid grid-cols-3 gap-2">
                   {(['SINGLE', 'EP', 'ALBUM'] as const).map((k) => (
                     <button
@@ -694,7 +695,7 @@ export default function NewRelease() {
                       )}
                     >
                       <span className="block font-display text-xl leading-none">{k === 'SINGLE' ? 'Single' : k === 'EP' ? 'EP' : 'Album'}</span>
-                      <span className={cx('mt-1 block text-[11px]', meta.type === k ? 'text-rave-ink/75' : 'text-b2b-muted')}>{d.typeHint[k]}</span>
+                      <span className={cx('mt-1 block text-xs', meta.type === k ? 'text-rave-ink/75' : 'text-b2b-muted')}>{d.typeHint[k]}</span>
                     </button>
                   ))}
                 </div>
@@ -891,7 +892,7 @@ export default function NewRelease() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-bold">{t.title || d.untitledTrack}</p>
-                      <p className={cx('font-label text-[11px] font-bold tracking-wider uppercase', l ? 'text-rave-accent' : 'text-b2b-muted')}>
+                      <p className={cx('font-label text-xs font-bold tracking-wider uppercase', l ? 'text-rave-accent' : 'text-b2b-muted')}>
                         {!l ? d.lyricsNone : l.mode === 'synced' ? d.lyricsSynced(n) : d.lyricsPlain(n)}
                       </p>
                     </div>
@@ -926,7 +927,7 @@ export default function NewRelease() {
                 <div className="min-w-0 flex-1">
                   <p className="font-display text-3xl leading-none break-words">{meta.title || d.untitled}</p>
                   <p className="mt-1 text-sm text-b2b-muted">
-                    {artist.name} · {meta.type} · {genreName(meta.genre)} · {d.releaseOn(fmt.date(meta.release_date))}
+                    {artist.name} · {typeLabel(meta.type)} · {genreName(meta.genre)} · {d.releaseOn(fmt.date(meta.release_date))}
                     {meta.explicit && ' · [E]'}
                   </p>
                   {(meta.label || meta.upc) && <p className="text-xs text-b2b-muted">{[meta.label, meta.upc && `UPC ${meta.upc}`].filter(Boolean).join(' · ')}</p>}
@@ -943,8 +944,8 @@ export default function NewRelease() {
                       <span className="min-w-0 flex-1 truncate font-bold">
                         {t.title} {t.explicit && <span className="text-xs">[E]</span>}
                       </span>
-                      {t.up.stage === 'processing' && <span className="text-[11px] font-bold text-amber-700">{d.review.processing}</span>}
-                      <span className="hidden text-[11px] text-b2b-muted sm:inline">{t.lyrics ? (t.lyrics.mode === 'synced' ? 'LRC' : d.review.lyrics) : d.review.noLyrics}</span>
+                      {t.up.stage === 'processing' && <span className="text-xs font-bold text-amber-700">{d.review.processing}</span>}
+                      <span className="hidden text-xs text-b2b-muted sm:inline">{t.lyrics ? (t.lyrics.mode === 'synced' ? 'LRC' : d.review.lyrics) : d.review.noLyrics}</span>
                       <span className="font-label text-xs text-b2b-muted tabular-nums">{t.duration_ms ? fmt.duration(t.duration_ms) : '—'}</span>
                     </li>
                   ))}
@@ -1032,7 +1033,7 @@ export default function NewRelease() {
           <div className="st-sleeve sticky top-4">
             <div className="st-sleeve__art">
               {cover.preview || cover.url ? <img src={cover.preview ?? cover.url} alt="" /> : <div className="grid size-full place-items-center text-xs text-white/50">{d.sleeveEmpty}</div>}
-              <span className="st-sticker bottom-3 left-3">{meta.type}</span>
+              <span className="st-sticker bottom-3 left-3">{typeLabel(meta.type)}</span>
             </div>
             <div className="space-y-3 p-4">
               <div>
@@ -1040,7 +1041,7 @@ export default function NewRelease() {
                 <p className="mt-1 text-xs text-b2b-muted">
                   {artist.name} · {fmt.date(meta.release_date)}
                 </p>
-                <p className="mt-0.5 font-label text-[11px] font-bold tracking-wider text-b2b-muted uppercase">{d.trackCount(tracks.length)}</p>
+                <p className="mt-0.5 font-label text-xs font-bold tracking-wider text-b2b-muted uppercase">{d.trackCount(tracks.length)}</p>
               </div>
               <ul className="space-y-1.5 border-t-2 border-dashed border-b2b-line pt-3">
                 {checks.map((c) => (
@@ -1058,7 +1059,7 @@ export default function NewRelease() {
                   </li>
                 ))}
               </ul>
-              {savedAt && <p className="font-label text-[10px] tracking-wider text-b2b-muted uppercase">{d.autosaved(timeOf(savedAt))}</p>}
+              {savedAt && <p className="font-label text-xs tracking-wider text-b2b-muted uppercase">{d.autosaved(timeOf(savedAt))}</p>}
             </div>
           </div>
         </aside>
@@ -1073,7 +1074,7 @@ function ReviewBlock({ title, onEdit, editLabel, children }: { title: string; on
   return (
     <div className="border-t-2 border-dashed border-b2b-line pt-3">
       <div className="mb-1 flex items-center justify-between">
-        <p className="font-label text-[11px] font-bold tracking-[0.12em] text-b2b-muted uppercase">{title}</p>
+        <p className="font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{title}</p>
         <button type="button" onClick={onEdit} className="text-xs font-bold underline underline-offset-2">
           {editLabel}
         </button>

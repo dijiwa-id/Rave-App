@@ -328,7 +328,7 @@ export function AdminStudentVerifications() {
                     <span className="text-xs text-b2b-muted">{t.docGone}</span>
                   )}
                   {r.has_document && r.document_size != null && (
-                    <span className="block text-[11px] text-b2b-muted">
+                    <span className="block text-xs text-b2b-muted">
                       {r.document_type === 'application/pdf' ? 'PDF' : r.document_type === 'image/png' ? 'PNG' : 'JPG'} · {Math.max(1, Math.round(r.document_size / 1024))} KB
                     </span>
                   )}
@@ -500,7 +500,7 @@ export function PremiumUserPanel({ userId }: { userId: string }) {
                     <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">{o.period_start ? `${fmt.date(o.period_start)} – ${fmt.date(o.period_end)}` : '—'}</td>
                     <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
                       {fmt.idr(o.total)}
-                      <span className="block text-[11px] text-b2b-muted">{d.manage.history.vat(fmt.idr(o.ppn))}</span>
+                      <span className="block text-xs text-b2b-muted">{d.manage.history.vat(fmt.idr(o.ppn))}</span>
                     </td>
                     <td className="px-4 py-2.5">
                       <Badge tone={ORDER_TONE[o.status]}>{d.manage.history.orderStatus[o.status]}</Badge>
