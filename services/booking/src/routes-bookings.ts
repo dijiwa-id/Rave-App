@@ -29,6 +29,8 @@ import {
   type ServiceContext,
   unprocessable,
   assertNotSuspended,
+  freshAuthUser,
+  unauthorized,
 } from '@rave/service-kit';
 import { FAST_CLOCK, RATING_REVEAL_DAYS, assertActForPromotor, bookingCommission, daysUntil, partyOf, requireParty, todayWib, type BookingRow, type Party } from './common.js';
 import { renderContract } from './contract.js';
@@ -340,11 +342,14 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
   app.post('/v1/booking/bookings/:id/sign', async (req, reply) => {
     const { id } = req.params as { id: string };
     const { signer_name } = z.object({ signer_name: z.string().trim().min(2).max(120) }).parse(req.body);
+    if (!req.user) throw unauthorized();
+    // Tanda tangan tak terpulihkan: peran & KYC terkini dari IAM, bukan token yang bisa basi ≤ 15 mnt (#74).
+    const signer = await freshAuthUser('booking', req.user);
     return idempotent(db, req, reply, `sign:${id}`, async (c) => {
       let b = await loadBooking(c, id, true);
-      const party = requireParty(req.user, b, false) as Exclude<Party, 'admin'>;
+      const party = requireParty(signer, b, false) as Exclude<Party, 'admin'>;
       // Jalur lama pun wajib lolos aturan tanda tangan yang sama (KYC + peran OWNER/ADMIN/MEMBER) — #46.
-      if (!canSignAs(req.user, b, party)) throw forbidden('Menandatangani butuh akun terverifikasi (KYC) dengan peran OWNER, ADMIN, atau MEMBER');
+      if (!canSignAs(signer, b, party)) throw forbidden('Menandatangani butuh akun terverifikasi (KYC) dengan peran OWNER, ADMIN, atau MEMBER');
       if (b.status !== 'CONTRACT_SENT') throw conflict(`Kontrak tidak menunggu tanda tangan (status ${b.status})`);
       const k = (await c.query(`SELECT * FROM contracts WHERE booking_id=$1 ORDER BY version DESC LIMIT 1`, [id])).rows[0];
       if (k.status !== 'SENT') throw conflict('Kontrak ini ditandatangani dengan OTP: minta OTP lalu verifikasi (POST /v1/booking/contracts/:id/sign/request-otp)');

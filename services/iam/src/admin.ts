@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { ADMIN_ROLES } from '@rave/domain/settings';
 import { audit, badRequest, callService, conflict, forbidden, nextCursor, notFound, pageParams, publish, requirePermission, requireRole, requireService, requireSuperAdmin, z, type ServiceContext } from '@rave/service-kit';
 import { clearMfa } from './mfa.js';
-import { anonymizeUser, buildMe, MEMBER_TYPES, orgOut, type MemberType } from './core.js';
+import { anonymizeUser, buildMe, kycStatus, loadOrgs, MEMBER_TYPES, orgOut, type MemberType } from './core.js';
 import { kycOut } from './routes.js';
 import { afterManualMemberChange } from './premium-core.js';
 import { premiumOnAccountDeleted } from './premium.js';
@@ -73,6 +73,21 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
     const u = await db.one(`SELECT email, phone, display_name, locale, deleted_at, suspended_at FROM users WHERE id = $1`, [id]);
     if (!u || u.deleted_at) throw notFound('Pengguna');
     return { email: u.email, phone: u.phone, display_name: u.display_name, locale: u.locale, suspended: !!u.suspended_at };
+  });
+
+  // Internal (#74): klaim otorisasi TERKINI untuk aksi tak terpulihkan (tanda tangan kontrak, penarikan dana).
+  // Bentuk `orgs` sama dengan klaim token akses; token bisa basi sampai 15 menit setelah peran/KYC dicabut.
+  app.get('/internal/users/:id/authz', { preHandler: requireService }, async (req) => {
+    const { id } = req.params as { id: string };
+    if (!isUuid(id)) throw notFound('Pengguna');
+    const u = await db.one(`SELECT deleted_at, suspended_at FROM users WHERE id = $1`, [id]);
+    if (!u || u.deleted_at) throw notFound('Pengguna');
+    const [orgs, kyc] = await Promise.all([loadOrgs(db.pool as any, id), kycStatus(db.pool as any, id)]);
+    return {
+      kyc: kyc === 'VERIFIED',
+      suspended: !!u.suspended_at,
+      orgs: orgs.map((o) => ({ id: o.id, type: o.type, role: o.role, artistId: o.artist_id, artist_id: o.artist_id, direct: o.direct })),
+    };
   });
 
   // Internal: persetujuan pengguna (service iklan memeriksa consent `ads` untuk penargetan — UU PDP).
