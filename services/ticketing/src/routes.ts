@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { QR_STEP_SECONDS, quoteTicketRefund, RESERVATION_MINUTES, rotatingCode, verifyRotatingCode, type TicketRefundReason } from '@rave/domain';
+import { QR_STEP_SECONDS, quoteTicketRefund, RESERVATION_MINUTES, rotatingCode, ticketGateKey, type TicketRefundReason } from '@rave/domain';
+import { checkinOne } from './checkin.js';
+
+/** Batas tiket per paket check-in offline (ukuran respons & memori perangkat gate). */
+const CHECKIN_PACK_MAX = 50_000;
 import {
   assertOrg,
   audit,
@@ -622,7 +626,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       if (t.status !== 'VALID') throw conflict(t.status === 'CHECKED_IN' ? 'Tiket sudah dipakai check-in' : 'Tiket tidak berlaku');
       const now = Date.now();
       const expiresIn = QR_STEP_SECONDS - (Math.floor(now / 1000) % QR_STEP_SECONDS);
-      return { payload: `RAVE1.${t.id}.${rotatingCode(t.secret, now)}`, expires_in: expiresIn };
+      return { payload: `RAVE1.${t.id}.${rotatingCode(ticketGateKey(t.secret), now)}`, expires_in: expiresIn };
     });
 
     // ---- Check-in gate (REQ-TIX-04): anti duplikasi multi-gate ----
@@ -632,52 +636,70 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       if (!e) throw notFound('Event');
       assertStaff(req, e);
       if (e.status !== 'PUBLISHED') throw conflict(e.status === 'COMPLETED' ? 'Event sudah selesai' : `Event berstatus ${e.status}`);
-      const log = (tx: Client | null, ticketId: string | null, ok: boolean, reason?: string) =>
-        (tx ?? (db.pool as any)).query(`INSERT INTO scan_attempts (event_id, ticket_id, gate, ok, reason, scanned_by) VALUES ($1,$2,$3,$4,$5,$6)`, [
-          e.id,
-          ticketId,
-          b.gate,
-          ok,
-          reason ?? null,
-          req.user!.sub,
-        ]);
-      const m = /^RAVE1\.([0-9a-f-]{36})\.(\d{6})$/i.exec(b.payload.trim());
-      if (!m) {
-        await log(null, null, false, 'INVALID');
-        return { ok: false, reason: 'INVALID' };
+      const r = await db.tx((tx) => checkinOne(tx, { event: e, payload: b.payload, gate: b.gate, userId: req.user!.sub }));
+      const { replayed: _r, ...out } = r;
+      return out;
+    });
+
+    // ---- Check-in offline (#26 tahap 2) ----
+    // Paket untuk perangkat gate: kunci gerbang per tiket (turunan, bukan secret) + status, agar QR berputar bisa
+    // divalidasi tanpa jaringan. Hanya staf event; setiap unduhan dicatat. Berlaku sampai 6 jam setelah event selesai.
+    a.get('/v1/ticketing/events/:id/checkin-pack', async (req, reply) => {
+      const e = await findEvent((req.params as any).id);
+      if (!e) throw notFound('Event');
+      assertStaff(req, e);
+      if (e.status !== 'PUBLISHED') throw conflict(`Event berstatus ${e.status}`);
+      const rows = (
+        await db.query(
+          `SELECT tk.id, tk.secret, tk.holder_name, tk.status, tt.name AS type_name, c.checked_in_at, c.gate
+           FROM tickets tk JOIN ticket_types tt ON tt.id = tk.ticket_type_id LEFT JOIN checkins c ON c.ticket_id = tk.id
+           WHERE tk.event_id = $1 AND tk.status IN ('VALID','CHECKED_IN') ORDER BY tk.id LIMIT ${CHECKIN_PACK_MAX + 1}`,
+          [e.id],
+        )
+      );
+      if (rows.length > CHECKIN_PACK_MAX) throw unprocessable(`Paket offline maksimal ${CHECKIN_PACK_MAX} tiket per event`);
+      const validUntil = new Date(new Date(e.ends_at).getTime() + 6 * 3600_000);
+      await db.query(`INSERT INTO checkin_packs (event_id, downloaded_by, tickets, valid_until, ip) VALUES ($1,$2,$3,$4,$5)`, [e.id, req.user!.sub, rows.length, validUntil, req.ip]);
+      await audit(db, { actorId: req.user!.sub, action: 'checkin.pack.download', entity: 'event', entityId: e.id, data: { tickets: rows.length }, ip: req.ip });
+      reply.header('cache-control', 'no-store');
+      return {
+        v: 1,
+        event_id: e.id,
+        generated_at: new Date().toISOString(),
+        valid_until: validUntil.toISOString(),
+        step_seconds: QR_STEP_SECONDS,
+        tickets: rows.map((t) => ({
+          id: t.id, k: ticketGateKey(t.secret), holder_name: t.holder_name, type_name: t.type_name, status: t.status, checked_in_at: t.checked_in_at, gate: t.gate,
+        })),
+      };
+    });
+
+    // Sinkronisasi antrean scan offline: tiap scan divalidasi pada waktu scan perangkat, idempoten per client_id.
+    // Hasil per scan dikembalikan; DUPLICATE = konflik (tiket sudah masuk lewat gate lain/lebih dulu).
+    a.post('/v1/ticketing/events/:id/checkin-sync', async (req) => {
+      const b = z
+        .object({
+          device_id: z.string().min(4).max(80),
+          scans: z
+            .array(z.object({ client_id: z.string().min(8).max(80), payload: z.string().min(5).max(200), gate: z.string().min(1).max(40), scanned_at: z.string().datetime({ offset: true }) }))
+            .min(1)
+            .max(500),
+        })
+        .parse(req.body);
+      const e = await findEvent((req.params as any).id);
+      if (!e) throw notFound('Event');
+      assertStaff(req, e);
+      if (e.status !== 'PUBLISHED' && e.status !== 'COMPLETED') throw conflict(`Event berstatus ${e.status}`);
+      const results = [];
+      for (const sc of b.scans) {
+        const r = await db.tx((tx) =>
+          checkinOne(tx, { event: e, payload: sc.payload, gate: sc.gate, userId: req.user!.sub, scannedAt: new Date(sc.scanned_at), clientId: sc.client_id, deviceId: b.device_id }),
+        );
+        results.push({ client_id: sc.client_id, ...r });
       }
-      const [, ticketId, code] = m;
-      return db.tx(async (tx) => {
-        const t = (
-          await tx.query(
-            `SELECT tk.*, tt.name AS type_name FROM tickets tk JOIN ticket_types tt ON tt.id = tk.ticket_type_id WHERE tk.id = $1 FOR UPDATE OF tk`,
-            [ticketId],
-          )
-        ).rows[0];
-        const fail = async (reason: string, ticket?: any) => {
-          await log(tx, t ? ticketId : null, false, reason);
-          return { ok: false, reason, ...(ticket ? { ticket } : {}) };
-        };
-        if (!t || t.status === 'REFUNDED') return fail('INVALID');
-        if (t.event_id !== e.id) return fail('WRONG_EVENT');
-        const info = { id: t.id, holder_name: t.holder_name, type_name: t.type_name, status: t.status };
-        if (t.status === 'CHECKED_IN') {
-          const c = (await tx.query(`SELECT gate, checked_in_at FROM checkins WHERE ticket_id = $1`, [t.id])).rows[0];
-          return fail('DUPLICATE', { ...info, checked_in_at: c?.checked_in_at, gate: c?.gate });
-        }
-        if (!verifyRotatingCode(t.secret, code)) return fail('EXPIRED_CODE', info);
-        const ins = await tx.query(`INSERT INTO checkins (ticket_id, event_id, gate, scanned_by) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING checked_in_at`, [
-          t.id,
-          e.id,
-          b.gate,
-          req.user!.sub,
-        ]);
-        if (!ins.rowCount) return fail('DUPLICATE', info);
-        await tx.query(`UPDATE tickets SET status = 'CHECKED_IN' WHERE id = $1`, [t.id]);
-        await log(tx, t.id, true);
-        await publish(tx, 'ticketing.ticket.checked_in', t.id, { ticketId: t.id, eventId: e.id, gate: b.gate });
-        return { ok: true, ticket: { ...info, status: 'CHECKED_IN', checked_in_at: ins.rows[0].checked_in_at, gate: b.gate } };
-      });
+      const conflicts = results.filter((r) => r.reason === 'DUPLICATE').length;
+      if (conflicts) req.log.warn({ eventId: e.id, device: b.device_id, conflicts }, 'check-in offline: tiket sudah masuk lewat gate lain');
+      return { results, accepted: results.filter((r) => r.ok).length, conflicts };
     });
 
     a.get('/v1/ticketing/events/:id/checkin-stats', async (req) => {

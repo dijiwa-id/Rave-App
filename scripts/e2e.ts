@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { deflateSync } from 'node:zlib';
-import { SEED, seedId } from '@rave/domain';
+import { rotatingCode, SEED, seedId } from '@rave/domain';
 import { saweriaSignatureOf } from '@rave/domain/saweria';
 
 const BASE = process.env.GATEWAY ?? 'http://127.0.0.1:8080';
@@ -1339,6 +1339,52 @@ check('iklan: pelanggan Premium (token asli) tidak pernah diberi iklan', adPremR
   const adAudio = await call(admin.access_token, 'POST', '/v1/admin/ads/campaigns', { advertiser: 'E2E', name: 'Uji audio unggahan', category: 'education', type: 'audio', title: 'Spot audio unggahan', audio_url: adPutJ.public_url, duration_s: 5 });
   check('iklan: kampanye audio memakai berkas unggahan (bukan HTTPS) diterima', adAudio.status === 201 && adAudio.data.audio_url === adPutJ.public_url, [adAudio.status, adAudio.data]);
   if (adAudio.data?.id) await call(admin.access_token, 'DELETE', `/v1/admin/ads/campaigns/${adAudio.data.id}`);
+}
+
+console.log('\n▶ Check-in offline: paket gate, sinkron idempoten, konflik antar-gate (#26 tahap 2)');
+{
+  const evO = await call(P, 'POST', '/v1/ticketing/events', {
+    org_id: SEED.orgs.pensiPromotor, title: `E2E Gate Offline ${Date.now()}`, city: 'Bandung', venue_name: 'Aula E2E',
+    starts_at: new Date(Date.now() + 60 * 60_000).toISOString(), ends_at: new Date(Date.now() + 5 * 3600_000).toISOString(),
+    ticket_types: [{ name: 'Gratis', price: 0, quota: 10, max_per_account: 4 }],
+  });
+  const evOId = evO.data?.id;
+  await call(P, 'POST', `/v1/ticketing/events/${evOId}/publish`);
+  const buyO = await call(F, 'POST', '/v1/ticketing/orders', { event_id: evOId, items: [{ ticket_type_id: evO.data?.ticket_types?.[0]?.id, quantity: 2 }] }, true);
+  check('offline: fan memegang 2 tiket gratis', buyO.status === 201, [buyO.status, buyO.data?.detail]);
+  const mineO = await until(() => call(F, 'GET', '/v1/ticketing/tickets/mine'), (r) => (r.data?.data ?? []).filter((t: any) => t.event.id === evOId).length === 2, 15000, 1000);
+  const [t1, t2] = mineO.data.data.filter((t: any) => t.event.id === evOId);
+  const fanPack = await call(F, 'GET', `/v1/ticketing/events/${evOId}/checkin-pack`);
+  check('offline: fan (bukan staf) tidak bisa mengunduh paket gate → 403', fanPack.status === 403, fanPack.status);
+  const pack = await call(P, 'GET', `/v1/ticketing/events/${evOId}/checkin-pack`);
+  const k1 = pack.data?.tickets?.find((x: any) => x.id === t1?.id)?.k;
+  check('offline: staf mengunduh paket berisi kunci gerbang (bukan secret)', pack.status === 200 && pack.data.tickets.length === 2 && /^[0-9a-f]{64}$/.test(k1 ?? '') && !('secret' in pack.data.tickets[0]), [pack.status, pack.data?.tickets?.length]);
+  const qrO = await call(F, 'GET', `/v1/ticketing/tickets/${t1.id}/qr`);
+  const nowQ = Date.now();
+  const validQ = [nowQ - 15_000, nowQ, nowQ + 15_000].map((x) => `RAVE1.${t1.id}.${rotatingCode(k1, x)}`);
+  check('offline: QR di aplikasi fan = kode dari kunci gerbang di paket', validQ.includes(qrO.data?.payload), [qrO.data?.payload, validQ]);
+  const at1 = new Date(Date.now() - 90_000);
+  const scan1 = { client_id: `e2e-${t1.id}-a`, payload: `RAVE1.${t1.id}.${rotatingCode(k1, at1.getTime())}`, gate: 'Gate A', scanned_at: at1.toISOString() };
+  const s1 = await call(P, 'POST', `/v1/ticketing/events/${evOId}/checkin-sync`, { device_id: 'e2e-dev-A', scans: [scan1] });
+  check('offline: scan 90 dtk lalu disinkronkan → masuk (kode diverifikasi pada waktu scan)', s1.status === 200 && s1.data.accepted === 1, s1.data);
+  const s1b = await call(P, 'POST', `/v1/ticketing/events/${evOId}/checkin-sync`, { device_id: 'e2e-dev-A', scans: [scan1] });
+  check('offline: sinkron ulang client_id sama → idempoten (tetap ok, tanpa konflik)', s1b.data?.results?.[0]?.ok === true && s1b.data?.conflicts === 0, s1b.data);
+  const at2 = new Date(Date.now() - 30_000);
+  const s2 = await call(P, 'POST', `/v1/ticketing/events/${evOId}/checkin-sync`, {
+    device_id: 'e2e-dev-B',
+    scans: [{ client_id: `e2e-${t1.id}-b`, payload: `RAVE1.${t1.id}.${rotatingCode(k1, at2.getTime())}`, gate: 'Gate B', scanned_at: at2.toISOString() }],
+  });
+  check('offline: tiket sama diloloskan gate lain → konflik DUPLICATE dengan gate pertama', s2.data?.conflicts === 1 && s2.data?.results?.[0]?.ticket?.gate === 'Gate A', s2.data);
+  const s3 = await call(P, 'POST', `/v1/ticketing/events/${evOId}/checkin-sync`, {
+    device_id: 'e2e-dev-B',
+    scans: [{ client_id: `e2e-bad-time`, payload: scan1.payload, gate: 'Gate B', scanned_at: new Date(Date.now() + 3600_000).toISOString() }],
+  });
+  check('offline: waktu scan di masa depan → BAD_TIME', s3.data?.results?.[0]?.reason === 'BAD_TIME', s3.data);
+  const qr2 = await call(F, 'GET', `/v1/ticketing/tickets/${t2.id}/qr`);
+  const on2 = await call(P, 'POST', '/v1/ticketing/checkin', { event_id: evOId, payload: qr2.data?.payload, gate: 'Gate C' });
+  check('offline: tiket kedua lewat scan online biasa tetap lolos', on2.data?.ok === true, on2.data);
+  const st = await call(P, 'GET', `/v1/ticketing/events/${evOId}/checkin-stats`);
+  check('offline: statistik menghitung scan offline + online (2 masuk)', st.data?.checked_in === 2, st.data);
 }
 
 console.log('\n▶ Tiket: jendela penjualan, presale follower, notifikasi batal (#26)');
