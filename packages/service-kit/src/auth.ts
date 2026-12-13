@@ -197,6 +197,11 @@ export function assertOrg(u: AuthUser | null, orgId: string, roles?: OrgRole[]):
  */
 export type ArtistAction = 'read' | 'write' | 'sign';
 export const ARTIST_WRITE_ROLES: readonly OrgRole[] = ['OWNER', 'ADMIN', 'MEMBER'];
+/**
+ * Membayar tagihan atas nama org (DP/pelunasan booking, Pro): peran tulis + FINANCE. VIEWER hanya melihat (#75).
+ * Menarik dana (payout) lebih sempit: OWNER/FINANCE (finance routes). Mengelola langganan Pro: OWNER/ADMIN.
+ */
+export const ORG_PAY_ROLES: readonly OrgRole[] = ['OWNER', 'ADMIN', 'MEMBER', 'FINANCE'];
 
 export function orgRoleAllows(role: OrgRole, action: ArtistAction): boolean {
   return action === 'read' ? true : ARTIST_WRITE_ROLES.includes(role);

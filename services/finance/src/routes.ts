@@ -28,6 +28,8 @@ import {
   type ServiceContext,
   assertNotSuspended,
   freshAuthUser,
+  orgMembership,
+  ORG_PAY_ROLES,
 } from '@rave/service-kit';
 import { createInvoice, invoiceView, processPgEvent, processRefundEvent, settleRefund, signPayload, verifySignature, type PgEvent } from './escrow.js';
 import { C, D, SOURCES, payableAccount, post, serial, walletBalances } from './ledger.js';
@@ -71,8 +73,16 @@ function canSeeHold(u: AuthUser, h: any): boolean {
   );
 }
 /** Membayar tagihan: hanya pembayar (atau anggota org pembayar). Admin tidak membayar atas nama pengguna. */
-function canPayInvoice(u: AuthUser, inv: any): boolean {
+/** Melihat/menyinkronkan tagihan: pembayar atau anggota org pembayar (semua peran). */
+function canSeeInvoice(u: AuthUser, inv: any): boolean {
   return inv.payer_user_id === u.sub || (!!inv.payer_org_id && orgIds(u).includes(inv.payer_org_id));
+}
+/** Membayar tagihan atas nama org: VIEWER ditolak (#75, matriks ORG_PAY_ROLES di service-kit). */
+function canPayInvoice(u: AuthUser, inv: any): boolean {
+  return inv.payer_user_id === u.sub || (!!inv.payer_org_id && !!orgMembership(u, inv.payer_org_id, [...ORG_PAY_ROLES]));
+}
+function payDenied(u: AuthUser, inv: any): never {
+  throw forbidden(canSeeInvoice(u, inv) ? 'Peran VIEWER hanya boleh melihat tagihan; membayar butuh OWNER, ADMIN, MEMBER, atau FINANCE' : 'Bukan pembayar tagihan ini');
 }
 function canSeeWallet(u: AuthUser, partyId: string): boolean {
   return financeViewer(u) || u.sub === partyId || orgIds(u).includes(partyId);
@@ -203,7 +213,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const inv = await db.one(`SELECT * FROM invoices WHERE id=$1`, [(req.params as any).id]);
       if (!inv) throw notFound('Invoice');
       const h = await db.one(`SELECT * FROM escrow_holds WHERE reference_id=$1`, [inv.reference_id]);
-      if (!canPayInvoice(req.user!, inv) && !financeViewer(req.user!) && !(h && canSeeHold(req.user!, h))) throw forbidden();
+      if (!canSeeInvoice(req.user!, inv) && !financeViewer(req.user!) && !(h && canSeeHold(req.user!, h))) throw forbidden();
       return invoiceView(inv);
     });
 
@@ -214,7 +224,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const b = z.object({ finish_url: z.string().max(2000).optional() }).parse(req.body ?? {});
       const inv = await db.one(`SELECT * FROM invoices WHERE id=$1`, [id]);
       if (!inv) throw notFound('Invoice');
-      if (!canPayInvoice(req.user!, inv)) throw forbidden('Bukan pembayar tagihan ini');
+      if (!canPayInvoice(req.user!, inv)) payDenied(req.user!, inv);
       if (inv.status !== 'PENDING') throw conflict(`Invoice berstatus ${inv.status}`);
       if (new Date(inv.due_at).getTime() <= Date.now()) throw conflict('Tagihan sudah melewati batas waktu');
       if (inv.depends_on) {
@@ -249,7 +259,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       if (!isUuid(id)) throw notFound('Invoice');
       const inv = await db.one(`SELECT * FROM invoices WHERE id=$1`, [id]);
       if (!inv) throw notFound('Invoice');
-      if (!canPayInvoice(req.user!, inv)) throw forbidden('Bukan pembayar tagihan ini');
+      if (!canSeeInvoice(req.user!, inv)) throw forbidden('Bukan pembayar tagihan ini');
       if (inv.status !== 'PENDING' || inv.provider === 'sandbox') return invoiceView(inv);
       const provider = await providerByName(inv.provider);
       const st = await provider.fetchStatus?.(inv.id).catch((e: Error) => {
@@ -268,7 +278,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       return idempotent(db, req, reply, `simulate-pay:${id}`, async (c) => {
         const inv = (await c.query(`SELECT * FROM invoices WHERE id=$1 FOR UPDATE`, [id])).rows[0];
         if (!inv) throw notFound('Invoice');
-        if (!canPayInvoice(req.user!, inv)) throw forbidden('Bukan pembayar tagihan ini');
+        if (!canPayInvoice(req.user!, inv)) payDenied(req.user!, inv);
         if (inv.status !== 'PENDING') throw conflict(`Invoice berstatus ${inv.status}`);
         if (inv.provider !== 'sandbox') throw conflict('Invoice ini dibayar lewat payment gateway nyata, bukan simulasi');
         if (inv.depends_on) {
