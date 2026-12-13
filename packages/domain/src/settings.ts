@@ -635,6 +635,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'security.otp_window_minutes', group: 'security', label: 'Jendela batas OTP', description: '', type: 'number', default: 15, min: 1, max: 1440, unit: 'menit', consumers: ['iam'] },
   { key: 'security.rate_limit_per_minute', group: 'security', label: 'Rate limit umum', description: 'Permintaan per menit per token/IP di gateway.', type: 'number', default: 600, min: 30, max: 10000, unit: 'req/mnt', consumers: ['gateway'] },
   { key: 'security.rate_limit_otp_per_minute', group: 'security', label: 'Rate limit endpoint OTP', description: 'Per IP di gateway.', type: 'number', default: 10, min: 1, max: 100, unit: 'req/mnt', consumers: ['gateway'] },
+  { key: 'security.rate_limit_ticket_orders_per_minute', group: 'security', label: 'Rate limit order tiket', description: 'Pembuatan order tiket (POST /v1/ticketing/orders) per akun di gateway. Bucket terpisah dari rate limit umum; polling status order memakai rate limit umum.', type: 'number', default: 30, min: 5, max: 600, unit: 'req/mnt', consumers: ['gateway'] },
 
   // ---- Storage ----
   { key: 'storage.max_upload_mb', group: 'upload', label: 'Ukuran upload maksimum', description: 'Master lagu & artwork rilis di Artist Studio. Audio episode podcast memakai batas tersendiri.', type: 'number', default: 50, min: 1, max: 2048, unit: 'MB', public: true, consumers: ['catalog', 'web'] },

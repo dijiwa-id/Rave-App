@@ -52,8 +52,9 @@ export async function detailOut(q: Q, e: any) {
   };
 }
 
-export async function orderOut(q: Q, o: any) {
-  const items = await q.query(
+export async function orderOut(q: Q, o: any, knownItems?: { ticket_type_id: string; name: string; quantity: number; price: number }[]) {
+  // `knownItems`: item yang baru dibuat fase 1 (sudah ada di memori) → lewati SELECT join.
+  const items = knownItems ? { rows: knownItems } : await q.query(
     `SELECT oi.ticket_type_id, t.name, oi.quantity, oi.price FROM order_items oi JOIN ticket_types t ON t.id = oi.ticket_type_id WHERE oi.order_id = $1`,
     [o.id],
   );
@@ -61,10 +62,11 @@ export async function orderOut(q: Q, o: any) {
     id: o.id,
     event_id: o.event_id,
     status: o.status,
-    total: o.total,
-    reserved_until: o.reserved_until,
+    // Normalisasi: jalur to_jsonb (retry) vs RETURNING (baru) harus berbentuk sama → total number, reserved_until ISO.
+    total: Number(o.total),
+    reserved_until: o.reserved_until == null ? o.reserved_until : new Date(o.reserved_until).toISOString(),
     invoice_id: o.invoice_id,
-    items: items.rows,
+    items: items.rows.map((i: any) => ({ ...i, price: Number(i.price) })),
     refund: refundOut(o),
   };
 }
@@ -101,7 +103,7 @@ export async function requestRefund(tx: Client, o: any, q: { escrowPct: number; 
   if (o.status === 'PAID') {
     const freed = await tx.query(
       `WITH t AS (UPDATE tickets SET status = 'REFUNDED' WHERE order_id = $1 AND status <> 'REFUNDED' RETURNING ticket_type_id)
-       SELECT ticket_type_id, count(*)::int AS n FROM t GROUP BY ticket_type_id`,
+       SELECT ticket_type_id, count(*)::int AS n FROM t GROUP BY ticket_type_id ORDER BY ticket_type_id`,
       [o.id],
     );
     for (const f of freed.rows) await tx.query(`UPDATE ticket_types SET sold = greatest(sold - $2, 0) WHERE id = $1`, [f.ticket_type_id, f.n]);
@@ -169,7 +171,8 @@ export async function issueTickets(tx: Client, o: any, items: { ticket_type_id: 
 
 /** Lepaskan reservasi kuota sebuah order (kedaluwarsa / gagal bayar). */
 export async function releaseReservation(tx: Client, orderId: string) {
-  const items = await tx.query(`SELECT ticket_type_id, quantity FROM order_items WHERE order_id = $1`, [orderId]);
+  // Urut id: urutan kunci baris ticket_types sama dengan fase 1 order (anti-deadlock antar order A+B vs B+A).
+  const items = await tx.query(`SELECT ticket_type_id, quantity FROM order_items WHERE order_id = $1 ORDER BY ticket_type_id`, [orderId]);
   for (const it of items.rows)
     await tx.query(`UPDATE ticket_types SET reserved = greatest(reserved - $2, 0) WHERE id = $1`, [it.ticket_type_id, it.quantity]);
 }
@@ -192,8 +195,8 @@ export async function releasePendingOrder(tx: Client, orderId: string, status: '
  * Minta invoice ke finance untuk order (dipanggil DI LUAR transaksi). Idempoten di finance per
  * (purpose, reference_id = order id): retry/pemulihan mengembalikan invoice yang sama.
  */
-export async function requestInvoice(q: Q, o: any) {
-  const d = (
+export async function requestInvoice(q: Q, o: any, known?: { event_id: string; org_id: string; title: string; lines: string }) {
+  const d = known ?? (
     await q.query(
       `SELECT e.id AS event_id, e.org_id, e.title, string_agg(oi.quantity || '× ' || t.name, ', ' ORDER BY oi.ticket_type_id) AS lines
        FROM orders o JOIN events e ON e.id = o.event_id

@@ -274,7 +274,7 @@ async function vuTokens(n: number): Promise<(string | null)[]> {
 }
 
 // ---------------- Rate limit sementara (Super Admin) ----------------
-const LIMIT_KEYS = { 'security.rate_limit_per_minute': 10000, 'security.rate_limit_otp_per_minute': 100 };
+const LIMIT_KEYS = { 'security.rate_limit_per_minute': 10000, 'security.rate_limit_otp_per_minute': 100, 'security.rate_limit_ticket_orders_per_minute': 600 };
 let restoreLimits: (() => Promise<void>) | null = null;
 async function raiseLimits() {
   const sa = await login(SEED.emails.superadmin);
