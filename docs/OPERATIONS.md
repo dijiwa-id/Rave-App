@@ -315,7 +315,7 @@ Semua uji dari satu IP/akun terkena rate limit gateway — itu perilaku yang ben
 | --- | --- | --- | --- |
 | umum | `security.rate_limit_per_minute` (600) | per akun (`sub`) / per IP anonim | Super Admin |
 | `otp` (`/v1/auth/otp`, `/v1/auth/token`) | `security.rate_limit_otp_per_minute` (10) | per IP | Super Admin |
-| `tix` (hanya `POST /v1/ticketing/orders`; polling `GET` status order → bucket umum) | `security.rate_limit_ticket_orders_per_minute` (30; 5–600) | per akun | Super Admin |
+| `tix` (`POST /v1/ticketing/orders`, `POST …/orders/:id/refund`, dan gabung antrean `POST /v1/ticketing/events/:id/queue`; polling `GET` status order/antrean → bucket umum) | `security.rate_limit_ticket_orders_per_minute` (30; 5–600) | per akun | Super Admin |
 | `hls`/`ingest` | 6000/menit | per akun/IP | tidak |
 
 Menaikkan sementara untuk jendela uji:
@@ -492,3 +492,25 @@ Pemantauan & rekonsiliasi:
   (`/v1/admin/finance/refunds`).
 - Kunci `KYC_KEY` dipakai untuk enkripsi bukti pelajar dan sidik masa coba — mengganti kunci membuat bukti yang masih
   menunggu tidak terbaca (tolak & minta unggah ulang) dan masa coba bisa diulang untuk email lama.
+
+
+## Ruang tunggu penjualan tiket (#36 tahap B, ADR-0005)
+
+Untuk konser berpermintaan tinggi. **Mati bawaan** — tidak ada perubahan perilaku sampai Super Admin menyalakannya.
+
+| Pengaturan (Super Admin → Penjualan Tiket) | Default | Catatan |
+| --- | --- | --- |
+| `ticketing.waiting_room_enabled` | mati | Saklar utama + kill switch: mati = semua event tanpa antrean (termasuk yang dipaksa `on`). |
+| `ticketing.waiting_room_quota_threshold` | 1000 (50–1.000.000) | Event mode `auto` aktif bila total kuota ≥ angka ini. |
+| `ticketing.waiting_room_admit_per_minute` | 300 (10–10.000) | Laju izin masuk per event; job tiap 5 dtk mengizinkan ⌊laju×waktu/60⌋ (300 → 25). Sesuaikan dengan kapasitas payment gateway/finance. |
+| `ticketing.waiting_room_admission_minutes` | 10 (2–30) | Masa berlaku giliran setelah diizinkan. |
+
+Mode per event (`auto`/`on`/`off`): `PATCH /v1/admin/ticketing/events/:id/waiting-room` — izin `ticketing.manage` (Super Admin selalu; default peran Operasional); tercatat di audit log (`event.waiting_room.set`).
+
+Runbook:
+- **Darurat (antrean macet / salah konfigurasi):** matikan `ticketing.waiting_room_enabled` → gerbang terbuka seketika di semua replika; yang sudah punya order tidak terpengaruh.
+- **Pantau:** log ticketing `ruang tunggu: pembeli diizinkan masuk` (event, jumlah) tiap tick; `order.timing`; ukuran antrean: `SELECT event_id, count(*) FILTER (WHERE admitted_at IS NULL) AS menunggu, count(*) FILTER (WHERE expires_at > now()) AS izin_aktif FROM ticketing.waiting_room_entries GROUP BY 1`.
+- **Tidak ada yang masuk?** Cek: penjualan sudah dibuka (`sale_starts_at`), kuota belum habis, mode/ambang membuat ruang aktif, job `waiting-room-admit` berjalan (`waiting_rooms.updated_at` bergerak tiap ~5 dtk saat ada antrean).
+- Uji beban: `ticketing/waiting-room.pg` (lonjakan 200 pembeli, tanpa oversell) dan e2e "Ruang tunggu".
+
+**Izin `ticketing.manage`:** Super Admin selalu memilikinya; peran Operasional (OPS) mendapatkannya lewat default matriks. Tidak ada mekanisme merge untuk matriks peran yang **sudah tersimpan** (`access.role.OPS` yang pernah disimpan Super Admin menimpa default) — bila OPS tidak bisa membuka daftar/mengubah mode, beri izin "Kelola ruang tunggu penjualan tiket" di Admin → Peran & Akses. Daftar event + antrean: `GET /v1/admin/ticketing/events`.

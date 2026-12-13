@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { TicketRefundReason } from '@rave/domain';
 import { callService, publish, settings, uuidv7, type Client } from '@rave/service-kit';
+import { waitingRoomActive } from './waiting-room.js';
 
 export interface Q {
   query(sql: string, params?: unknown[]): Promise<{ rows: any[]; rowCount: number | null }>;
@@ -28,7 +29,8 @@ export function summaryOut(e: any) {
   };
 }
 
-export async function detailOut(q: Q, e: any) {
+/** `staff`: peminta adalah admin/anggota org event → ikut menampilkan mode ruang tunggu. */
+export async function detailOut(q: Q, e: any, staff = false) {
   const types = await q.query(`SELECT * FROM ticket_types WHERE event_id = $1 ORDER BY sort_order, price`, [e.id]);
   return {
     ...summaryOut(e),
@@ -38,6 +40,8 @@ export async function detailOut(q: Q, e: any) {
     rules: e.rules,
     org_id: e.org_id,
     booking_id: e.booking_id,
+    waiting_room_active: e.status === 'PUBLISHED' && waitingRoomActive(e.waiting_room ?? 'auto', types.rows.reduce((n: number, t: any) => n + Number(t.quota), 0)),
+    ...(staff ? { waiting_room: (e.waiting_room ?? 'auto') as 'auto' | 'on' | 'off' } : {}),
     ticket_types: types.rows.map((t) => ({
       id: t.id,
       name: t.name,

@@ -203,6 +203,21 @@ describe.skipIf(!PG_URL)('ticketing: order paralel (Postgres asli)', () => {
     expect(await count(`SELECT count(*)::int AS n FROM orders WHERE idempotency_key = $1`, [key])).toBe(1);
   });
 
+  it('(#36-f) retry key sama untuk order RESERVED yang tenggatnya lewat (belum dilepas expireJob) → 409, tanpa invoice baru', async () => {
+    await seed([{ id: A, price: 40_000, quota: 10, max: 10 }]);
+    finance.mode = '504';
+    const key = 'retry-expired';
+    expect((await order(user(1), [{ t: A, q: 2 }], key)).statusCode).toBe(503);
+    expect(await counts(A)).toMatchObject({ reserved: 2 });
+    await pool.query(`UPDATE orders SET reserved_until = now() - interval '1 minute' WHERE idempotency_key = $1`, [key]);
+    finance.mode = 'ok';
+    const before = finance.calls;
+    const retry = await order(user(1), [{ t: A, q: 2 }], key);
+    expect(retry.statusCode).toBe(409);
+    expect(finance.calls).toBe(before); // finance tidak dipanggil
+    expect(await count(`SELECT count(*)::int AS n FROM orders WHERE idempotency_key = $1 AND invoice_id IS NOT NULL`, [key])).toBe(0);
+  });
+
   it('(e) replay key sama (berurutan & paralel) → order yang sama, header Idempotent-Replayed, reservasi tidak ganda', async () => {
     await seed([{ id: A, price: 30_000, quota: 10, max: 10 }]);
     const first = await order(user(1), [{ t: A, q: 2 }], 'same-key');

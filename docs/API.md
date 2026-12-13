@@ -569,9 +569,15 @@ Izin baru: **`membership.verify`** (area Pengguna) — Super Admin otomatis; per
 | `POST /v1/ticketing/events/:id/lineup/:artistId/approve` | pengelola artis | | `{ status: 'APPROVED' }` — artis masuk `artist_ids`; bila event PUBLISHED → event `ticketing.event.artist_approved` (notifikasi follower) |
 | `POST /v1/ticketing/events/:id/lineup/:artistId/decline` | pengelola artis | `{ note? }` | `{ status: 'DECLINED' }` |
 
+> **Ruang tunggu (#36 tahap B, ADR-0005):** `EventDetail.waiting_room_active: boolean` (publik; aturan saat ini: saklar `ticketing.waiting_room_enabled` hidup DAN mode `on` atau mode `auto` dengan total kuota ≥ `ticketing.waiting_room_quota_threshold`). `EventDetail.waiting_room: 'auto'|'on'|'off'` hanya untuk admin & anggota org event. Bila aktif, `POST /v1/ticketing/orders` oleh akun yang belum diizinkan (atau izinnya kedaluwarsa) → `409 problem+json` `{ code: "WAITING_ROOM", queue_url: "/v1/ticketing/events/<id>/queue", detail }` (detail mengikuti `Accept-Language`). Replay `Idempotency-Key` yang sama & order lanjutan selalu lolos; order gratis ikut gerbang. Urutan: bergabung sebelum penjualan dibuka → diacak, sesudahnya FIFO; semua yang awal mendahului yang sesudah buka.
+
 > **Persetujuan line-up (B3b, #12):** `artist_ids` pada `POST`/`PATCH` event adalah daftar yang *diminta*. Artis yang dikelola pembuat langsung masuk; selebihnya `PENDING` sampai artis/manajemen menyetujui (event `ticketing.event.artist_requested` → notifikasi ke pengelola artis). `EventDetail.artists`, filter `artist_id`, dan notifikasi follower hanya memuat artis yang **sudah menyetujui**. Menghapus artis dari daftar membatalkan permintaannya; menambahkan kembali setelah ditolak = permintaan baru. Event yang sudah ada sebelum migrasi `007_artist_consent` menganggap line-up-nya sudah disetujui.
 | `POST /v1/ticketing/orders` | ✓ **Idempotency-Key** | `{ event_id, items: { ticket_type_id, quantity }[] }` | `{ order: Order, invoice: Invoice \| null }` — kuota ditahan 10 menit, atomik (tanpa oversell). Order **gratis** (total Rp 0): `order.status = "PAID"`, tiket langsung terbit, `invoice: null` (tanpa pembayaran) |
 | `GET /v1/ticketing/orders/:id` | pemilik | | `Order` |
+| `POST /v1/ticketing/events/:id/queue` | ✓ | | `QueueState` — gabung antrean ruang tunggu, idempoten per akun (akun ditangguhkan 403; event tak dikenal 404; event bukan PUBLISHED → 404; event sudah dimulai → 422; ruang tunggu tak aktif → `status: 'inactive'` tanpa baris). Bucket rate limit `tix` |
+| `GET /v1/ticketing/events/:id/queue` | ✓ | | `QueueState { status: 'waiting'\|'admitted'\|'expired'\|'sold_out'\|'inactive'\|'not_joined', position: number\|null, retry_after_s: number, admitted_until: ISO\|null }` — `position` persis ≤ 1.000, di atasnya estimasi (kelipatan 100); poll tiap `retry_after_s` (5–30 dtk; ≥ 15 bila posisi > 5.000). Event bukan PUBLISHED → 404. Bucket umum |
+| `GET /v1/admin/ticketing/events` | admin (`ticketing.manage`) | `q?, scope?: 'upcoming'\|'all' (bawaan upcoming = PUBLISHED & belum lewat), limit? (1–100, bawaan 20), cursor?` | `{ data: { id, slug, title, org_id, starts_at, status, total_quota, sold, reserved, waiting_room, waiting_room_active, queue_waiting }[], next_cursor }` — urut `starts_at` terdekat; `queue_waiting` = entri belum diizinkan. Nama penyelenggara tidak tersedia di ticketing (hanya `org_id`) |
+| `PATCH /v1/admin/ticketing/events/:id/waiting-room` | admin (`ticketing.manage`) | `{ mode: 'auto'\|'on'\|'off', note? }` | `{ waiting_room, waiting_room_active }`; audit `event.waiting_room.set`. 403 untuk peran lain |
 | `GET /v1/ticketing/tickets/mine` | ✓ | | `{ data: Ticket[] }` |
 | `GET /v1/ticketing/tickets/:id/qr` | pemilik | | `{ payload: "RAVE1.<ticket_id>.<code>", expires_in }` (berputar 15 dtk) |
 | `POST /v1/ticketing/checkin` | anggota org promotor | `{ event_id, payload, gate }` | `{ ok: bool, reason?: "INVALID"\|"DUPLICATE"\|"WRONG_EVENT"\|"EXPIRED_CODE", ticket? }` |
@@ -642,6 +648,7 @@ Seluruh `/v1/admin/platform/*` (baca maupun tulis; kecuali `/v1/admin/platform/n
 | `ads.manage` | buat/ubah/ajukan/hapus kampanye, simulator (+ baca area iklan) | OPS, Editorial |
 | `kyc.review` | `/v1/admin/iam/kyc*` | OPS, Finance, Legal |
 | `dispute.resolve` | `/v1/admin/disputes*` | OPS, Legal |
+| `ticketing.manage` | `/v1/admin/ticketing/events*` (daftar event + mode ruang tunggu) | OPS (Super Admin selalu) |
 | `finance.view` | `GET /v1/admin/finance/*`, `GET /v1/admin/ticketing/refunds` | OPS, Finance, Support |
 | `finance.refund` | `POST /v1/admin/finance/refunds/*`, `POST /v1/admin/ticketing/orders/:id/refund` | Finance |
 | `users.view` | `GET /v1/admin/iam/users` | OPS, Support |

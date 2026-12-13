@@ -12,6 +12,8 @@ import { EventLiveCard } from '@/components/live/EventLiveCard';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { localeTag, useDict } from '@/lib/i18n';
 import { returnUrl, useCheckoutInfo } from '@/lib/payment';
+import { isWaitingRoomError } from '@/lib/waitingRoom';
+import { AdmittedBanner, useWaitingRoom, WaitingRoomPanel } from '@/components/fan/WaitingRoom';
 
 const METHODS = ['QRIS', 'VA', 'EWALLET', 'CARD'] as const;
 
@@ -143,6 +145,11 @@ export default function EventDetail() {
   const [qty, setQty] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [checkout, setCheckout] = useState<{ order: Order; invoice: Invoice } | null>(null);
+  // Waiting room (#36): aktif dari event, atau dipaksa bila order ditolak 409 WAITING_ROOM.
+  const [forced, setForced] = useState(false);
+  const wr = useWaitingRoom(q.data?.id, !!q.data?.waiting_room_active || forced, !!token);
+  const wrState = wr.q?.status;
+  const gated = (!!q.data?.waiting_room_active || forced) && wrState !== 'inactive' && wrState !== 'admitted';
 
   if (q.isLoading) return <PageLoader />;
   if (q.isError || !q.data) return <DarkError error={q.error} retry={() => q.refetch()} />;
@@ -166,6 +173,11 @@ export default function EventDetail() {
     nav('/app/tickets');
   }
 
+  async function joinQueue() {
+    if (!token) return nav(`/login?next=${encodeURIComponent(`/app/events/${key}`)}`);
+    await wr.join();
+  }
+
   async function order() {
     if (!token) return nav(`/login?next=${encodeURIComponent(`/app/events/${key}`)}`);
     setBusy(true);
@@ -178,8 +190,15 @@ export default function EventDetail() {
       if (r.order.status === 'PAID' || r.order.total === 0 || !r.invoice) return await issuedFree(r.order);
       setCheckout({ order: r.order, invoice: r.invoice });
     } catch (err) {
-      toast.error(err);
-      q.refetch();
+      if (isWaitingRoomError(err)) {
+        // Antrean dibuka setelah halaman dimuat: masuk otomatis, pilihan tiket tetap disimpan.
+        setForced(true);
+        toast.info(d.event.wr.opened);
+        await wr.join();
+      } else {
+        toast.error(err);
+        q.refetch();
+      }
     } finally {
       setBusy(false);
     }
@@ -272,7 +291,11 @@ export default function EventDetail() {
                     : d.event.notOnSale}
               </p>
             ) : (
+            gated && e.ticket_types.length ? (
+              <WaitingRoomPanel wr={wr} onJoin={joinQueue} busy={busy} />
+            ) : (
             <>
+            {wrState === 'admitted' && <AdmittedBanner until={wr.q?.admitted_until ?? null} />}
             {!e.ticket_types.length && <p className="text-sm text-rave-muted">{d.event.notOnSale}</p>}
             <ul className="space-y-3">
               {e.ticket_types.map((t) => {
@@ -320,7 +343,7 @@ export default function EventDetail() {
             </button>
             <RefundPolicyNote />
             </>
-            )}
+            ))}
           </div>
         </aside>
       </div>

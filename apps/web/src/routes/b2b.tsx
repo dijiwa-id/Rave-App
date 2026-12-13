@@ -57,6 +57,7 @@ const adminPro = () => import('@/pages/admin/AdminPro');
 const adminPremium = () => import('@/pages/admin/AdminPremium');
 const adminRoyalty = () => import('@/pages/admin/AdminRoyalty');
 const adminLive = () => import('@/pages/admin/AdminLive');
+const adminWaitingRoom = () => import('@/pages/admin/AdminWaitingRoom');
 const adminAds = () => import('@/pages/admin/AdminAds');
 const adminEditorial = () => import('@/pages/admin/AdminEditorial');
 const adminNews = () => import('@/pages/admin/AdminNews');
@@ -173,6 +174,7 @@ export const b2bRoutes: RouteObject[] = [
               access(['users.verify'], [{ path: 'verifications', element: named(admin, 'AdminVerifications') }]),
               access(['audit.view'], [{ path: 'audit', element: named(admin, 'AdminAudit') }]),
               // Iklan tier Gratis (docs/API.md §11) — tab via ?tab=overview|campaigns|policy.
+              access(['ticketing.manage'], [{ path: 'ticketing/waiting-room', element: named(adminWaitingRoom, 'AdminWaitingRoom') }]),
               access(['ads.manage', 'ads.review'], [{ path: 'ads', element: named(adminAds, 'AdminAds') }]),
               // Kurasi katalog (izin catalog.curate): kategori Jelajahi & artwork rilis. URL lama /admin/platform/* dialihkan.
               access(['catalog.curate'], [

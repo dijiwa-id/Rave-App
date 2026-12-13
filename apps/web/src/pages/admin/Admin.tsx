@@ -61,6 +61,8 @@ export function AdminLayout() {
     // Seksi Kepercayaan
     { to: '/admin/kyc', label: n.kyc, icon: IdCard, perms: ['kyc.review'], section: area('kyc.review') },
     { to: '/admin/disputes', label: n.disputes, icon: Gavel, perms: ['dispute.resolve'] },
+    // Seksi Tiket
+    { to: '/admin/ticketing/waiting-room', label: n.waitingRoom, icon: Ticket, perms: ['ticketing.manage'], section: area('ticketing.manage') },
     // Seksi Keuangan
     { to: '/admin/finance', label: n.finance, icon: Scale, perms: ['finance.view', 'finance.refund', 'finance.payout'], section: area('finance.view') },
     { to: '/admin/pro', label: n.pro, icon: Crown, perms: ['finance.view', 'billing.manage'] },

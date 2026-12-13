@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { QR_STEP_SECONDS, quoteTicketRefund, RESERVATION_MINUTES, rotatingCode, ticketGateKey, type TicketRefundReason } from '@rave/domain';
 import { checkinOne } from './checkin.js';
+import { waitingRoomError, waitingRoomGate, waitingRoomRoutes } from './waiting-room.js';
 
 /** Batas tiket per paket check-in offline (ukuran respons & memori perangkat gate). */
 const CHECKIN_PACK_MAX = 50_000;
@@ -88,6 +89,17 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     if (readOnly && isAdmin(req.user)) return;
     assertOrg(req.user, e.org_id);
   }
+  /** Admin atau anggota org pemilik event → boleh melihat mode ruang tunggu (bukan info publik). */
+  function isStaffOf(req: FastifyRequest, e: any) {
+    if (!req.user) return false;
+    if (isAdmin(req.user)) return true;
+    try {
+      assertOrg(req.user, e.org_id);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   /** Mengubah/menerbitkan event: peran yang sama dengan membuat event (VIEWER/FINANCE hanya melihat & check-in). */
   const EVENT_EDITORS = ['OWNER', 'ADMIN', 'MEMBER'] as const;
   function assertEditor(req: FastifyRequest, e: any) {
@@ -133,7 +145,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         throw notFound('Event');
       }
     }
-    return detailOut(pool, e);
+    return detailOut(pool, e, isStaffOf(req, e));
   });
 
   // ---------------- Butuh login ----------------
@@ -182,7 +194,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         await audit(tx, { actorId: req.user!.sub, action: 'event.create', entity: 'event', entityId: id, data: { title: b.title, org_id: b.org_id } });
       });
       reply.status(201);
-      return detailOut(pool, await findEvent(id));
+      return detailOut(pool, await findEvent(id), true);
     });
 
     a.patch('/v1/ticketing/events/:id', async (req) => {
@@ -231,7 +243,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           await insertTypes(tx, e.id, b.ticket_types);
         }
       });
-      return detailOut(pool, await findEvent(e.id));
+      return detailOut(pool, await findEvent(e.id), true);
     });
 
     // ---- Persetujuan line-up (B3b #12) ----
@@ -318,7 +330,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         });
         await audit(tx, { actorId: req.user!.sub, action: 'event.publish', entity: 'event', entityId: e.id });
       });
-      return detailOut(pool, await findEvent(e.id));
+      return detailOut(pool, await findEvent(e.id), true);
     });
 
     // ---- Pembatalan event (REQ-TIX-05): semua pembeli direfund penuh, termasuk biaya layanan ----
@@ -349,6 +361,9 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       });
       return { ...(await detailOut(pool, await findEvent(e.id))), refunds: { requested: result.refunded, queued: result.remaining, sla_days: settings.num('refund.event_cancel_sla_days') } };
     });
+
+    // ---- Ruang tunggu: gabung/status antrean + pengaturan mode oleh admin (ADR-0005) ----
+    waitingRoomRoutes(a, { db } as ServiceContext);
 
     // ---- Fan: order tiket (REQ-TIX-02) ----
     // Dua fase: (1) tx pendek reservasi kuota + order RESERVED tanpa invoice, (2) panggil finance DI LUAR tx
@@ -412,6 +427,9 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
 
       const pre = await lookup(pool);
       if (pre.stored) return replay(pre.stored);
+      // Ruang tunggu (ADR-0005): setelah replay (key sama selalu lolos), sebelum fase 1. Order lanjutan (`existing`) sudah melewati
+      // gerbang saat dibuat. Saklar global mati → tanpa query tambahan.
+      if (!pre.existing && (await waitingRoomGate(pool, b.event_id, userId))) throw waitingRoomError(req, b.event_id);
 
       // Info untuk invoice & respons dari memori fase 1 (tanpa SELECT join tambahan); null pada jalur lanjutan (order sudah ada).
       let ctx: { event: { id: string; org_id: string; title: string }; items: { ticket_type_id: string; name: string; quantity: number; price: number }[] } | null = null;
@@ -552,6 +570,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const o = p1.order;
       // Order lama yang sudah dilepas tanpa invoice tidak boleh dibuatkan tagihan baru.
       if (!o.invoice_id && o.status !== 'RESERVED') throw conflict('Reservasi order ini sudah tidak berlaku, silakan buat order baru');
+      // RESERVED yang tenggatnya lewat (belum sempat dilepas expireJob) = kedaluwarsa: tidak boleh dibuatkan invoice baru.
+      if (o.status === 'RESERVED' && new Date(o.reserved_until).getTime() <= Date.now()) throw conflict('Reservasi order ini sudah tidak berlaku, silakan buat order baru');
 
       // ---- Fase 2: invoice di finance (di luar tx; idempoten per order id) ----
       let invoice: any;
@@ -592,7 +612,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         if (again) return replay(again);
         // Tempel invoice dengan satu UPDATE bersyarat (status guard); hanya bila 0 baris baca ulang untuk memutuskan
         // (sudah terpasang oleh pemulihan/retry → lanjut; sudah dilepas → 409).
-        let cur = (await tx.query(`UPDATE orders SET invoice_id = $2 WHERE id = $1 AND status = 'RESERVED' AND invoice_id IS NULL RETURNING *`, [o.id, invoice.id])).rows[0];
+        let cur = (await tx.query(`UPDATE orders SET invoice_id = $2 WHERE id = $1 AND status = 'RESERVED' AND invoice_id IS NULL AND reserved_until > now() RETURNING *`, [o.id, invoice.id])).rows[0];
         if (!cur) {
           cur = (await tx.query(`SELECT * FROM orders WHERE id = $1 FOR UPDATE`, [o.id])).rows[0];
           if (!cur.invoice_id) throw conflict('Reservasi order ini sudah tidak berlaku, silakan buat order baru');

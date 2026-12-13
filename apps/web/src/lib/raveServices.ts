@@ -49,7 +49,7 @@ export const RAVE_SERVICES: RaveService[] = [
   { id: 'live', report: true, type: 'event', icon: Radio, status: 'ready', groups: ['live'] },
   { id: 'booking', report: true, type: 'event', icon: CalendarCheck, status: 'ready', groups: ['booking', 'commission'] },
   { id: 'contract', report: true, type: 'event', icon: FileSignature, status: 'ready', groups: ['legal'] },
-  { id: 'ticketing', report: true, type: 'event', icon: Ticket, status: 'ready', groups: ['refund'] },
+  { id: 'ticketing', report: true, type: 'event', icon: Ticket, status: 'ready', groups: ['refund', 'ticketing'] },
   // Monetisasi — pengaturan Iklan dibuka dari Iklan → Kebijakan (tidak diduplikasi di sidebar).
   { id: 'ads', type: 'money', icon: Megaphone, status: 'ready', groups: ['ads'], nav: false },
   { id: 'finance', type: 'money', icon: Scale, status: 'ready', groups: ['finance'] },

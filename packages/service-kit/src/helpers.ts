@@ -111,7 +111,9 @@ export async function callService<T = any>(
 /** Pagination cursor sederhana berbasis offset ter-encode (cukup untuk MVP). */
 export function pageParams(q: { cursor?: string; limit?: string | number }) {
   const limit = Math.min(Math.max(Number(q.limit ?? 20) || 20, 1), 100);
-  const offset = q.cursor ? Number(Buffer.from(q.cursor, 'base64url').toString()) || 0 : 0;
+  // Cursor tak valid (bukan bilangan bulat ≥ 0) → mulai dari awal; tidak pernah menghasilkan OFFSET negatif/pecahan (galat 500 di PG).
+  const raw = q.cursor ? Number(Buffer.from(q.cursor, 'base64url').toString()) : 0;
+  const offset = Number.isSafeInteger(raw) ? Math.max(0, raw) : 0;
   return { limit, offset };
 }
 export function nextCursor(offset: number, limit: number, got: number): string | null {
