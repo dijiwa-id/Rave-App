@@ -348,6 +348,9 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
       if (b.status !== 'CONTRACT_SENT') throw conflict(`Kontrak tidak menunggu tanda tangan (status ${b.status})`);
       const k = (await c.query(`SELECT * FROM contracts WHERE booking_id=$1 ORDER BY version DESC LIMIT 1`, [id])).rows[0];
       if (k.status !== 'SENT') throw conflict('Kontrak ini ditandatangani dengan OTP: minta OTP lalu verifikasi (POST /v1/booking/contracts/:id/sign/request-otp)');
+      // #76: satu akun satu pihak — juga dijaga indeks unik signatures(contract_id, signer_user_id).
+      const dup = (await c.query(`SELECT party FROM signatures WHERE contract_id=$1 AND signer_user_id=$2`, [k.id, req.user!.sub])).rows[0];
+      if (dup && dup.party !== party) throw conflict('Anda sudah menandatangani kontrak ini (satu akun tidak boleh mewakili dua pihak)');
       const ins = await c.query(
         `INSERT INTO signatures (contract_id, party, signer_name, signer_user_id, provider_ref) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
         [k.id, party, signer_name, req.user!.sub, `psre-sandbox-${randomUUID()}`],
