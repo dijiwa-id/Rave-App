@@ -13,6 +13,7 @@
     "@rave/domain": "*",
     "@tanstack/react-query": "^5.104.1",
     "hls.js": "^1.7.3",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.52.0",
     "motion": "^14.0.0",
     "qrcode.react": "^4.2.0",

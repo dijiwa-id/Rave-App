@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, CameraOff, CloudOff, RefreshCw, Wifi } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import StatusMark from '@/components/reactbits/StatusMark';
@@ -9,8 +10,14 @@ import { BarList } from '@/components/b2b/charts';
 import { Empty, QueryState } from '@/components/b2b/common';
 import { useOrgEvents } from './Events';
 import { localeTag, useDict } from '@/lib/i18n';
+import { QrCameraScanner } from '@/components/b2b/QrCameraScanner';
+import { admit, deviceId, indexPack, offlineStore, packUsable, validateOffline, type CheckinPack, type PackIndex, type QueuedScan } from '@/lib/checkin-offline';
 
-type Result = { ok: boolean; reason?: 'INVALID' | 'DUPLICATE' | 'WRONG_EVENT' | 'EXPIRED_CODE' | 'NETWORK' | 'ERROR'; message?: string; ticket?: { id: string; type_name: string; holder_name: string; checked_in_at?: string | null } };
+type Reason = 'INVALID' | 'DUPLICATE' | 'WRONG_EVENT' | 'EXPIRED_CODE' | 'NETWORK' | 'ERROR' | 'BAD_TIME' | 'PACK_EXPIRED';
+type Result = { ok: boolean; reason?: Reason; message?: string; offline?: boolean; ticket?: { id: string; type_name: string; holder_name: string; checked_in_at?: string | null; gate?: string | null } };
+type SyncResult = { client_id: string; ok: boolean; reason?: Reason; ticket?: { holder_name: string; type_name: string; checked_in_at?: string | null; gate?: string | null } };
+const SYNC_BATCH = 200;
+const PACK_REFRESH_MS = 5 * 60_000;
 
 /** Check-in gate (REQ-TIX-04): validasi QR berputar, anti duplikasi, multi-gate, statistik real-time. */
 export default function Checkin() {
@@ -34,6 +41,123 @@ export default function Checkin() {
   });
   const noAccess = stats.error instanceof ApiError && (stats.error.status === 403 || stats.error.status === 404) ? stats.error.status : null;
   useEffect(() => safeSet('rave-gate', gate), [gate]);
+
+  // ---- Mode offline (#26 tahap 2): paket di IndexedDB, antrean scan, sinkron otomatis ----
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [pack, setPack] = useState<CheckinPack | null>(null);
+  const idx = useRef<PackIndex | null>(null);
+  const [packBusy, setPackBusy] = useState(false);
+  const [packError, setPackError] = useState<string | null>(null);
+  const [pending, setPending] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<SyncResult[]>([]);
+  const [camera, setCamera] = useState(false);
+
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+
+  const loadLocal = useCallback(async () => {
+    if (!id) return;
+    const [p, q, done] = await Promise.all([offlineStore.loadPack(id), offlineStore.pending(id), offlineStore.synced(id)]);
+    setPack(p ?? null);
+    idx.current = p ? indexPack(p, [...done, ...q]) : null;
+    setPending(q.length);
+  }, [id]);
+  useEffect(() => {
+    void loadLocal().catch(() => {});
+  }, [loadLocal]);
+
+  async function downloadPack() {
+    if (!id) return;
+    setPackBusy(true);
+    setPackError(null);
+    try {
+      const p = await api<CheckinPack>(`/v1/ticketing/events/${id}/checkin-pack`);
+      await offlineStore.savePack(p);
+      await loadLocal();
+    } catch (e: any) {
+      setPackError(e?.message ?? t.packFailed);
+    } finally {
+      setPackBusy(false);
+    }
+  }
+  async function removePack() {
+    if (!id) return;
+    await offlineStore.dropPack(id);
+    await loadLocal();
+  }
+
+  const syncingRef = useRef(false);
+  // Ref ke objek yang identitasnya berubah tiap render (query, kamus) agar `sync` stabil dan efek tidak berulang.
+  const live = useRef({ stats, t });
+  live.current = { stats, t };
+  const sync = useCallback(async () => {
+    const { t } = live.current;
+    if (!id || syncingRef.current) return;
+    const q = await offlineStore.pending(id);
+    if (!q.length) return setPending(0);
+    syncingRef.current = true;
+    setSyncing(true);
+    let ok = 0;
+    const bad: SyncResult[] = [];
+    try {
+      for (let i = 0; i < q.length; i += SYNC_BATCH) {
+        const chunk = q.slice(i, i + SYNC_BATCH);
+        const r = await api<{ results: SyncResult[] }>(`/v1/ticketing/events/${id}/checkin-sync`, {
+          body: { device_id: deviceId(), scans: chunk.map((s) => ({ client_id: s.client_id, payload: s.payload, gate: s.gate, scanned_at: s.scanned_at })) },
+        });
+        ok += r.results.filter((x) => x.ok).length;
+        bad.push(...r.results.filter((x) => !x.ok));
+        await offlineStore.markSynced(chunk);
+      }
+      setSyncMsg(t.syncDone(ok, bad.length));
+      if (bad.length) setConflicts((c) => [...bad, ...c].slice(0, 50));
+      void live.current.stats.refetch();
+    } catch {
+      /* masih offline / server sibuk — dicoba lagi otomatis */
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+      setPending((await offlineStore.pending(id)).length);
+    }
+  }, [id]);
+
+  // Sinkron saat kembali online + berkala; paket diperbarui berkala agar status dari gate lain ikut terbawa.
+  useEffect(() => {
+    if (!online) return;
+    void sync();
+    const s = setInterval(() => void sync(), 15_000);
+    const r = setInterval(() => {
+      if (idx.current) void downloadPack();
+    }, PACK_REFRESH_MS);
+    return () => {
+      clearInterval(s);
+      clearInterval(r);
+    };
+  }, [online, sync]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function checkOffline(p: string): Promise<Result> {
+    const i = idx.current;
+    if (!i) return { ok: false, reason: 'NETWORK' };
+    const now = new Date();
+    const r = await validateOffline(i, p, now.getTime());
+    if (r.ok) {
+      const scan: QueuedScan = { client_id: crypto.randomUUID(), event_id: id!, payload: p.trim(), gate: gateRef.current, scanned_at: now.toISOString(), local_ok: true };
+      await offlineStore.enqueue(scan);
+      admit(i, scan.payload, scan.scanned_at, scan.gate);
+      setPending((n) => n + 1);
+    }
+    return { ...r, offline: true };
+  }
 
   // Antrean scan: scanner gate mengirim Enter beruntun — scan yang masuk saat pemeriksaan berjalan diproses berurutan, tidak hilang.
   const queue = useRef<string[]>([]);
@@ -64,18 +188,30 @@ export default function Checkin() {
     }
   }
 
+  function show(r: Result) {
+    setResult(r);
+    const text = r.ok ? `${r.ticket?.holder_name ?? t.ticket} · ${r.ticket?.type_name ?? ''}${r.offline ? ` · ${t.offlineBadge}` : ''}` : (r.message ?? REASON[r.reason ?? 'INVALID']);
+    setLog((l) => [{ at: new Date().toISOString(), ok: r.ok, text }, ...l].slice(0, 20));
+  }
+
   async function checkOne(p: string) {
+    // Tanpa jaringan + ada paket → langsung validasi di perangkat (tidak menunggu timeout).
+    if (!navigator.onLine && packUsable(idx.current?.pack)) return show(await checkOffline(p));
     try {
       const r = await api<Result>('/v1/ticketing/checkin', { body: { event_id: id, payload: p, gate: gateRef.current } });
-      setResult(r);
-      setLog((l) => [{ at: new Date().toISOString(), ok: r.ok, text: r.ok ? `${r.ticket?.holder_name ?? t.ticket} · ${r.ticket?.type_name ?? ''}` : REASON[r.reason ?? 'INVALID'] }, ...l].slice(0, 20));
+      show(r);
       void stats.refetch();
     } catch (err: any) {
       // Gangguan jaringan/server ≠ tiket tidak valid: jangan menolak pemegang tiket sah karena koneksi putus.
       const offline = !(err instanceof ApiError) || err.status >= 500;
-      setResult({ ok: false, reason: offline ? 'NETWORK' : 'ERROR', message: offline ? undefined : err.message });
-      setLog((l) => [{ at: new Date().toISOString(), ok: false, text: offline ? REASON.NETWORK : (err?.message ?? t.failed) }, ...l].slice(0, 20));
+      if (offline && packUsable(idx.current?.pack)) return show(await checkOffline(p));
+      show({ ok: false, reason: offline ? 'NETWORK' : 'ERROR', message: offline ? undefined : err.message });
     }
+  }
+
+  function onCameraScan(p: string) {
+    queue.current.push(p);
+    void drain();
   }
 
   if (!id)
@@ -139,7 +275,15 @@ export default function Checkin() {
               <Button variant="ink" type="submit">
                 {t.validate}
               </Button>
+              <Button type="button" onClick={() => setCamera((c) => !c)} aria-pressed={camera}>
+                {camera ? <CameraOff className="size-4" /> : <Camera className="size-4" />} {camera ? t.cameraStop : t.cameraStart}
+              </Button>
             </form>
+            {camera && (
+              <div className="mt-4">
+                <QrCameraScanner onScan={onCameraScan} labels={{ denied: t.cameraDenied, unavailable: t.cameraUnavailable, hint: t.cameraHint }} />
+              </div>
+            )}
           </Card>
           <Card>
             <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center" aria-live="assertive">
@@ -147,14 +291,16 @@ export default function Checkin() {
                 <StatusMark status="running" size={72} label={t.checking} />
               ) : result ? (
                 <>
-                  <StatusMark key={log[0]?.at} status={result.ok ? 'done' : 'failed'} size={88} label={result.ok ? t.admitted : result.reason === 'NETWORK' ? t.networkFailed : t.rejected} doneColor="#16a34a" errorColor="#dc2626" />
+                  <StatusMark key={log[0]?.at} status={result.ok ? 'done' : 'failed'} size={88} label={result.ok ? (result.offline ? t.admittedOffline : t.admitted) : result.reason === 'NETWORK' ? t.networkFailed : t.rejected} doneColor="#16a34a" errorColor="#dc2626" />
                   <p className={`text-2xl font-extrabold ${result.ok ? 'text-emerald-700' : 'text-red-600'}`}>{result.ok ? t.allowEntry : (result.message ?? REASON[result.reason ?? 'INVALID'])}</p>
                   {result.ticket && (
                     <p className="text-sm text-b2b-muted">
                       {result.ticket.holder_name} · {result.ticket.type_name}
                       {result.reason === 'DUPLICATE' && result.ticket.checked_in_at && t.checkedInAt(fmt.dateTime(result.ticket.checked_in_at))}
+                      {result.reason === 'DUPLICATE' && result.ticket.gate && ` · ${result.ticket.gate}`}
                     </p>
                   )}
+                  {result.offline && <p className="text-xs font-bold uppercase text-b2b-muted">{t.offlineBadge}</p>}
                 </>
               ) : (
                 <StatusMark status="pending" size={72} label={t.ready} />
@@ -187,6 +333,54 @@ export default function Checkin() {
             <BarList data={(stats.data?.by_gate ?? []).map((g) => ({ label: g.gate, value: g.count }))} unit={t.peopleUnit} />
           </Card>
           <p className="text-xs text-b2b-muted">{t.statsNote}</p>
+          <Card
+            title={
+              <span className="flex items-center gap-2">
+                {online ? <Wifi className="size-4 text-emerald-700" /> : <CloudOff className="size-4 text-red-600" />} {t.offlineTitle} · {online ? t.online : t.offline}
+              </span>
+            }
+          >
+            <p className="text-sm text-b2b-muted">{t.offlineIntro}</p>
+            <p className="mt-3 text-sm" data-testid="pack-info">
+              {pack
+                ? packUsable(pack)
+                  ? t.packInfo(fmt.num(pack.tickets.length), fmt.dateTime(pack.generated_at), fmt.dateTime(pack.valid_until))
+                  : t.packExpired
+                : t.noPack}
+            </p>
+            {packError && <p className="mt-2 text-sm text-red-600">{packError}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="ink" disabled={!online || packBusy} onClick={() => void downloadPack()}>
+                <RefreshCw className="size-4" /> {packBusy ? t.downloading : pack ? t.refreshPack : t.downloadPack}
+              </Button>
+              {pack && !pending && <Button onClick={() => void removePack()}>{t.removePack}</Button>}
+            </div>
+            <div className="mt-4 border-t border-b2b-line pt-3 text-sm">
+              <p className={pending ? 'font-semibold text-amber-700' : 'text-b2b-muted'} data-testid="pending-scans">
+                {pending ? t.pending(pending) : t.allSynced}
+              </p>
+              {syncMsg && <p className="mt-1 text-b2b-muted">{syncMsg}</p>}
+              {!!pending && (
+                <Button className="mt-2" disabled={!online || syncing} onClick={() => void sync()}>
+                  {syncing ? t.syncing : t.syncNow}
+                </Button>
+              )}
+            </div>
+          </Card>
+          {!!conflicts.length && (
+            <Card title={t.conflictsTitle}>
+              <p className="text-sm text-b2b-muted">{t.conflictsBody}</p>
+              <ul className="mt-3 space-y-1 text-sm">
+                {conflicts.map((c) => (
+                  <li key={c.client_id} className="font-semibold text-red-600">
+                    {c.reason === 'DUPLICATE' && c.ticket
+                      ? t.conflictItem(c.ticket.holder_name, c.ticket.gate ?? '-', c.ticket.checked_in_at ? fmt.dateTime(c.ticket.checked_in_at) : '')
+                      : `${c.ticket?.holder_name ?? t.ticket} — ${REASON[c.reason ?? 'INVALID']}`}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       </div>
     </div>

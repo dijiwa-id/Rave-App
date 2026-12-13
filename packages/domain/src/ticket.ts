@@ -3,6 +3,15 @@ import { createHmac } from 'node:crypto';
 
 export const QR_STEP_SECONDS = 15;
 
+/**
+ * Kunci gerbang per tiket (#26 tahap 2): kode QR berputar dihitung dari kunci turunan ini, BUKAN dari `tickets.secret`
+ * langsung. Kunci gerbang boleh dibawa perangkat scanner (paket check-in offline) tanpa membocorkan secret tiket.
+ * Kunci dipakai sebagai string (utf-8) — implementasi browser (apps/web/src/lib/ticket-code.ts) harus sama.
+ */
+export function ticketGateKey(secret: string): string {
+  return createHmac('sha256', secret).update('rave-gate-v1').digest('hex');
+}
+
 export function rotatingCode(secret: string, atMs: number = Date.now(), step = QR_STEP_SECONDS): string {
   const counter = Math.floor(atMs / 1000 / step);
   const h = createHmac('sha256', secret).update(String(counter)).digest();
