@@ -36,10 +36,10 @@ Jalankan `npm run prod:preflight` sebelum setiap deploy; blocker di bawah juga m
   yang masih HS256) setelah ≥ 1 TTL (15 mnt).
 - **Rotasi secret**: JWT (RS256 lewat runbook di atas; HS256/INTERNAL dengan restart) terdokumentasi; `KYC_KEY` tidak bisa dirotasi sederhana — data terenkripsi.
 - **Uji beban** — *alat siap & diukur di dev* (`npm run loadtest:*`, docs/OPERATIONS.md): playback 30 VU p95 sesi
-  175 ms / TTFA 278 ms (lolos); checkout tanpa oversell & idempotensi utuh, **tetapi `POST /v1/ticketing/orders`
-  p95 690–840 ms saat 30 pembeli berebut satu jenis tiket** (target < 500 ms) — antre di kunci baris `ticket_types` +
-  panggilan invoice sinkron ke finance. Perlu optimasi + uji ulang di server produksi sebelum event besar.
-  Batas order tiket gateway (30/menit/akun) masih tetap di kode, belum pengaturan Super Admin.
+  175 ms / TTFA 278 ms (lolos); checkout tanpa oversell & idempotensi utuh; `POST /v1/ticketing/orders` p95 690–840 ms saat 30 pembeli berebut satu
+  jenis tiket sebelum #36 tahap A → kini p95 ≈ 150–230 ms di dev (kunci kuota dipersempit, round-trip fase 2–3 dikurangi;
+  tabel di OPERATIONS.md §4.3). Tetap ukur ulang di server produksi sebelum event besar; waiting room (#36 tahap B) belum
+  dikerjakan. Batas order tiket gateway kini pengaturan Super Admin `security.rate_limit_ticket_orders_per_minute` (default 30/mnt/akun).
 - Mengurangi 241 pemakaian `any` (log-development.md) dan menyatukan library ikon.
 
 ## Sudah siap (dikerjakan di audit ini)

@@ -315,13 +315,13 @@ Semua uji dari satu IP/akun terkena rate limit gateway — itu perilaku yang ben
 | --- | --- | --- | --- |
 | umum | `security.rate_limit_per_minute` (600) | per akun (`sub`) / per IP anonim | Super Admin |
 | `otp` (`/v1/auth/otp`, `/v1/auth/token`) | `security.rate_limit_otp_per_minute` (10) | per IP | Super Admin |
-| `tix` (`/v1/ticketing/orders*`) | **30/menit, di-hardcode** di gateway | per akun | tidak — tambah VU/akun |
+| `tix` (hanya `POST /v1/ticketing/orders`; polling `GET` status order → bucket umum) | `security.rate_limit_ticket_orders_per_minute` (30; 5–600) | per akun | Super Admin |
 | `hls`/`ingest` | 6000/menit | per akun/IP | tidak |
 
 Menaikkan sementara untuk jendela uji:
 
 1. Otomatis (dev): `--raise-limits` — login `superadmin@rave.id`, simpan nilai sekarang, `PUT /v1/admin/platform/settings`
-   `{security.rate_limit_per_minute: 10000, security.rate_limit_otp_per_minute: 100}` dengan alasan tercatat di riwayat
+   `{security.rate_limit_per_minute: 10000, security.rate_limit_otp_per_minute: 100, security.rate_limit_ticket_orders_per_minute: 600}` dengan alasan tercatat di riwayat
    pengaturan, lalu **mengembalikan nilai semula** saat selesai/Ctrl-C (berlaku real-time lewat `LISTEN rave_settings`).
 2. Manual (staging/prod): Super Admin → Pengaturan → Keamanan → ubah *Rate limit umum* / *Rate limit endpoint OTP*,
    isi alasan "uji beban <tanggal>", jalankan uji, lalu kembalikan (riwayat pengaturan menunjukkan nilai sebelumnya).
@@ -396,11 +396,26 @@ koneksi PG 105/300.
 
 - Pemutaran: jauh di bawah target BRD bahkan pada 359 RPS (TTFA p95 278 ms). Belum mencakup byte media dari CDN —
   ulangi dengan `--fetch-media` setelah media produksi di object storage/CDN.
-- Checkout: benar secara fungsional di bawah perebutan (tanpa oversell, idempotensi benar, tanpa 5xx). Latensi
-  `POST /v1/ticketing/orders` melewati target tulis 500 ms (p95 690–840 ms) saat ≥ 30 pembeli paralel pada satu
-  kategori tiket — kandidat optimasi sebelum *war ticket*: pembuatan invoice di finance di luar jalur kritis /
-  antrean, atau kuota dipecah per shard. Uji ulang di spesifikasi produksi sebelum event besar.
-- Batas `tix` 30/menit per akun bersifat hardcode; untuk uji throughput gunakan banyak akun (bukan menaikkan batas).
+- Checkout: benar secara fungsional di bawah perebutan (tanpa oversell, idempotensi benar, tanpa 5xx). Sebelum #36
+  tahap A, latensi `POST /v1/ticketing/orders` melewati target tulis 500 ms (p95 690–840 ms) saat ≥ 30 pembeli paralel
+  pada satu kategori. Tahap A (#36): kunci baris `ticket_types` kini hanya dipegang di UPDATE bersyarat terakhir fase 1
+  (batas per akun diserialkan advisory lock per akun; sisa kuota diperiksa dulu tanpa kunci → 409 murah); fase 2–3
+  memakai data dari memori (tanpa SELECT join). Pengukuran ulang (dev, 30 VU, rate limit dinaikkan; median p95 dari 3 uji):
+
+  | Skenario | Sebelum | Sesudah |
+  | --- | --- | --- |
+  | A perebutan (kuota 25, think 500) — `POST orders` p95 | 426 ms (112–597) | 228 ms (205–617) |
+  | B throughput (kuota 2000, think 1000) — `POST orders` p95 | 264 ms (247–360) | 154 ms (149–185) |
+  | `GET order` p95 (A / B) | 100 / 46 ms | 55 / 32 ms |
+
+  Rentang A lebar karena hanya 25 order sukses per uji; ukur ulang di spesifikasi produksi sebelum event besar. Tahap B
+  (waiting room/antrean) tetap diperlukan untuk lonjakan jauh di atas 30 pembeli paralel.
+- Diagnosis latensi: handler order mencatat satu baris log `order.timing` (field JSON `wait_pool`, `p1`, `invoice`, `p3`,
+  `pool_waiting`, `outcome`, dalam ms). Hasil dev: antre koneksi pool kecil (p50 ≤ 10 ms, antrean ≤ 11) → pool **bukan**
+  penyebab dominan; `DB_POOL_MAX` (env per proses, default 6) tidak dinaikkan. Naikkan hanya bila `pool_waiting` konsisten
+  > 0 dan `wait_pool` > 50 ms di produksi, dan pastikan total (service × `DB_POOL_MAX`) < `max_connections` PG.
+- Batas `tix` kini pengaturan Super Admin (`security.rate_limit_ticket_orders_per_minute`); `--raise-limits` ikut
+  menaikkannya sementara (600/mnt) lalu mengembalikannya.
 
 ## 5. Langkah pra-deploy migrasi
 

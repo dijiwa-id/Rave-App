@@ -43,3 +43,13 @@ describe('pengaturan unduhan offline (P-7)', () => {
     expect(SETTINGS_BY_KEY['download.devices_per_day'].consumers).toEqual(['iam']);
   });
 });
+
+describe('security.rate_limit_ticket_orders_per_minute (#36)', () => {
+  it('default 30, batas 5..600, di luar batas ditolak', () => {
+    expect(settingDefaults()['security.rate_limit_ticket_orders_per_minute']).toBe(30);
+    expect(coerceSetting('security.rate_limit_ticket_orders_per_minute', 120)).toBe(120);
+    expect(() => coerceSetting('security.rate_limit_ticket_orders_per_minute', 4)).toThrow();
+    expect(() => coerceSetting('security.rate_limit_ticket_orders_per_minute', 601)).toThrow();
+    expect(SETTINGS_BY_KEY['security.rate_limit_ticket_orders_per_minute'].group).toBe('security');
+  });
+});

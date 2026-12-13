@@ -356,8 +356,9 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     a.post('/v1/ticketing/orders', async (req, reply) => {
       const b = z
         .object({
-          event_id: z.string().uuid(),
-          items: z.array(z.object({ ticket_type_id: z.string().uuid(), quantity: z.number().int().min(1).max(20) })).min(1).max(10),
+          event_id: z.string().uuid().transform((v) => v.toLowerCase()),
+          // Huruf kecil: cocok dengan typeById (uuid dari Postgres) & urutan byte kunci baris (anti-deadlock).
+          items: z.array(z.object({ ticket_type_id: z.string().uuid().transform((v) => v.toLowerCase()), quantity: z.number().int().min(1).max(20) })).min(1).max(10),
         })
         .parse(req.body);
       const key = req.headers['idempotency-key'] as string | undefined;
@@ -375,89 +376,174 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       // Duplikat paralel dengan key sama diserialkan per fase (lock dilepas saat commit — bukan selama HTTP).
       const lockKey = (tx: Client) => tx.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [scope, key]);
 
-      const prev = await stored(pool);
-      if (prev) return replay(prev);
+      const tm = { wait_pool: 0, p1: 0, invoice: 0, p3: 0, pool_waiting: (pool as any).waitingCount ?? 0 };
+      const tStart = performance.now();
+      const logTiming = (outcome: string) => {
+        const t = Object.fromEntries(Object.entries(tm).map(([k, v]) => [k, Math.round(v)]));
+        // Durasi per fase (ms) — field JSON untuk agregasi di produksi + ringkasan di teks pesan (log dev hanya menampilkan pesan). (#36)
+        req.log.info({ event: 'order.timing', outcome, ...t }, `order.timing ${outcome} wait_pool=${t.wait_pool} p1=${t.p1} invoice=${t.invoice} p3=${t.p3} pool_waiting=${t.pool_waiting}`);
+      };
 
-      // Presale (#26): kategori presale hanya untuk pengikut salah satu artis line-up. Diperiksa SEBELUM tx fase 1
-      // (fase 1 tanpa panggilan keluar); kegagalan library → presale ditolak (gagal tertutup), kategori lain tidak terdampak.
-      const presaleEligible = await (async () => {
-        const pre = await pool.query(
-          `SELECT e.artist_ids FROM ticket_types t JOIN events e ON e.id = t.event_id WHERE t.event_id = $1 AND t.id = ANY($2::uuid[]) AND t.presale LIMIT 1`,
-          [b.event_id, b.items.map((i) => i.ticket_type_id)],
-        );
-        if (!pre.rows.length) return true; // tidak ada kategori presale di pesanan
-        const artistIds: string[] = pre.rows[0].artist_ids ?? [];
-        if (!artistIds.length) return false;
-        try {
-          const r = await callService<{ following: string[] }>('ticketing', 'library', `/internal/follows?user_id=${userId}&artist_ids=${artistIds.join(',')}`);
-          return r.following.length > 0;
-        } catch (err) {
-          req.log.warn({ err: (err as Error).message }, 'cek follower presale gagal');
-          return false;
-        }
-      })();
+      // Item digabung per kategori & diurutkan id: urutan kunci baris ticket_types konsisten antar order paralel (anti-deadlock).
+      // Pembanding byte (bukan localeCompare) = urutan uuid di Postgres.
+      const byId = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+      const mergedQty = new Map<string, number>();
+      for (const it of b.items) mergedQty.set(it.ticket_type_id, (mergedQty.get(it.ticket_type_id) ?? 0) + it.quantity);
+      const wanted = [...mergedQty].sort(([x], [y]) => byId(x, y));
 
-      // ---- Fase 1: validasi + reservasi atomik (tanpa panggilan keluar) ----
-      const p1 = await db.tx(async (tx) => {
-        await lockKey(tx);
-        const again = await stored(tx);
-        if (again) return { replay: again };
-        // Retry setelah fase 1 sukses (fase 2/3 gagal atau masih berjalan) → lanjutkan order yang sama.
-        const existing = (await tx.query(`SELECT * FROM orders WHERE user_id = $1 AND idempotency_key = $2`, [userId, key])).rows[0];
-        if (existing) return { order: existing, fresh: false };
-        const e = (await tx.query(`SELECT * FROM events WHERE id = $1`, [b.event_id])).rows[0];
+      // Satu round-trip: rekaman idempoten + order lanjutan (retry) + event + kategori yang diminta. Hanya BACA tanpa kunci —
+      // keputusan penentu (kuota, batas per akun) diambil ulang secara atomik di dalam tx fase 1.
+      const lookup = async (q: Q) =>
+        (
+          await q.query(
+            `SELECT
+               (SELECT jsonb_build_object('status_code', k.status_code, 'response', k.response) FROM idempotency_keys k WHERE k.scope = $1 AND k.key = $2) AS stored,
+               (SELECT to_jsonb(o) FROM orders o WHERE o.user_id = $3 AND o.idempotency_key = $2) AS existing,
+               (SELECT jsonb_build_object('id', e.id, 'org_id', e.org_id, 'title', e.title, 'status', e.status, 'starts_at', e.starts_at, 'artist_ids', e.artist_ids)
+                  FROM events e WHERE e.id = $4) AS event,
+               coalesce((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'price', t.price, 'quota', t.quota, 'sold', t.sold, 'reserved', t.reserved,
+                                'max_per_account', t.max_per_account, 'presale', t.presale, 'sale_starts_at', t.sale_starts_at, 'sale_ends_at', t.sale_ends_at,
+                                'owned', coalesce((SELECT sum(oi.quantity) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                                   WHERE o.user_id = $3 AND oi.ticket_type_id = t.id AND (o.status = 'PAID' OR (o.status = 'RESERVED' AND o.reserved_until > now()))), 0)))
+                  FROM ticket_types t WHERE t.event_id = $4 AND t.id = ANY($5::uuid[])), '[]'::jsonb) AS types`,
+            [scope, key, userId, b.event_id, wanted.map(([id]) => id)],
+          )
+        ).rows[0] as { stored: any; existing: any; event: any; types: any[] };
+
+      const pre = await lookup(pool);
+      if (pre.stored) return replay(pre.stored);
+
+      // Info untuk invoice & respons dari memori fase 1 (tanpa SELECT join tambahan); null pada jalur lanjutan (order sudah ada).
+      let ctx: { event: { id: string; org_id: string; title: string }; items: { ticket_type_id: string; name: string; quantity: number; price: number }[] } | null = null;
+      // Order lanjutan (retry setelah fase 1 sukses) tidak perlu tx fase 1 sama sekali.
+      let p1: { order: any; fresh: boolean } | { free: any } | { replay: any };
+      if (pre.existing) {
+        p1 = { order: pre.existing, fresh: false };
+      } else {
+        // ---- Validasi tanpa kunci (snapshot) ----
+        const e = pre.event;
         if (!e || e.status !== 'PUBLISHED') throw notFound('Event');
         if (new Date(e.starts_at) < new Date()) throw unprocessable('Penjualan tiket untuk event ini sudah ditutup');
-        const orderId = uuidv7();
-        const reservedUntil = new Date(Date.now() + RESERVATION_MINUTES * 60_000);
-        let total = 0;
-        const lines: { id: string; quantity: number; price: number }[] = [];
-        // Urutkan id agar urutan lock konsisten (hindari deadlock antar order paralel)
-        const merged = new Map<string, number>();
-        for (const it of b.items) merged.set(it.ticket_type_id, (merged.get(it.ticket_type_id) ?? 0) + it.quantity);
-        for (const [typeId, qty] of [...merged].sort(([x], [y]) => x.localeCompare(y))) {
-          // Baris kategori dikunci SEBELUM menghitung kepemilikan: order paralel akun yang sama (Idempotency-Key berbeda)
-          // diserialkan, sehingga batas per akun dihitung setelah order lain ter-commit (tanpa ini keduanya lolos).
-          const t = (await tx.query(`SELECT * FROM ticket_types WHERE id = $1 AND event_id = $2 FOR UPDATE`, [typeId, e.id])).rows[0];
+        const typeById = new Map(pre.types.map((t) => [t.id as string, t]));
+        const now = new Date();
+        for (const [typeId] of wanted) {
+          const t = typeById.get(typeId);
           if (!t) throw badRequest('Kategori tiket tidak valid');
-          if (t.sale_starts_at && new Date(t.sale_starts_at) > new Date()) throw unprocessable(`Penjualan ${t.name} belum dibuka`);
-          if (t.sale_ends_at && new Date(t.sale_ends_at) <= new Date()) throw unprocessable(`Penjualan ${t.name} sudah ditutup`);
-          if (t.presale && !presaleEligible) throw forbidden(`${t.name} khusus pengikut artis di line-up — ikuti artisnya untuk ikut presale`);
-          // Batas pembelian per akun (REQ-TIX-01) — hitung PAID + reservasi aktif
-          const owned = (
+          if (t.sale_starts_at && new Date(t.sale_starts_at) > now) throw unprocessable(`Penjualan ${t.name} belum dibuka`);
+          if (t.sale_ends_at && new Date(t.sale_ends_at) <= now) throw unprocessable(`Penjualan ${t.name} sudah ditutup`);
+        }
+        // Presale (#26): kategori presale hanya untuk pengikut salah satu artis line-up. Diperiksa SEBELUM tx fase 1
+        // (fase 1 tanpa panggilan keluar); kegagalan library → presale ditolak (gagal tertutup), kategori lain tidak terdampak.
+        const presaleType = wanted.map(([id]) => typeById.get(id)).find((t) => t.presale);
+        if (presaleType) {
+          const artistIds: string[] = e.artist_ids ?? [];
+          let eligible = false;
+          if (artistIds.length) {
+            try {
+              const r = await callService<{ following: string[] }>('ticketing', 'library', `/internal/follows?user_id=${userId}&artist_ids=${artistIds.join(',')}`);
+              eligible = r.following.length > 0;
+            } catch (err) {
+              req.log.warn({ err: (err as Error).message }, 'cek follower presale gagal');
+            }
+          }
+          if (!eligible) throw forbidden(`${presaleType.name} khusus pengikut artis di line-up — ikuti artisnya untuk ikut presale`);
+        }
+        // Batas per akun dicek SEBELUM kuota (urutan galat sama dengan sebelumnya: 422 lebih dulu dari 409). Snapshot; yang
+        // otoritatif dicek ulang di tx di bawah advisory akun.
+        for (const [typeId, qty] of wanted) {
+          const t = typeById.get(typeId);
+          if (Number(t.owned) + qty > t.max_per_account) throw unprocessable(`Maksimal ${t.max_per_account} tiket ${t.name} per akun`);
+        }
+        // Pra-cek cepat sisa kuota → 409 tanpa kunci & tanpa tx (perebutan kuota habis tidak membebani DB). Bukan penentu: yang
+        // menentukan adalah UPDATE bersyarat di dalam tx.
+        for (const [typeId, qty] of wanted) {
+          const t = typeById.get(typeId);
+          if (Number(t.quota) - Number(t.sold) - Number(t.reserved) < qty) throw conflict(`Tiket ${t.name} habis atau sisa kuota tidak cukup`);
+        }
+        const items = wanted.map(([typeId, qty]) => {
+          const t = typeById.get(typeId);
+          return { ticket_type_id: typeId, name: t.name as string, quantity: qty, price: Number(t.price) };
+        });
+        ctx = { event: { id: e.id, org_id: e.org_id, title: e.title }, items };
+
+        // ---- Fase 1: reservasi atomik (tanpa panggilan keluar) ----
+        // Urutan kunci TETAP: (1) advisory Idempotency-Key → (2) advisory akun → (3) baris ticket_types terurut id (UPDATE terakhir,
+        // ditahan sesingkat mungkin sampai COMMIT). Serialisasi batas per akun memakai (2), bukan kunci baris kategori.
+        let tTx0 = 0;
+        try {
+          p1 = await db.tx(async (tx) => {
+            tm.wait_pool = performance.now() - tStart; // antre koneksi pool + BEGIN
+            tTx0 = performance.now();
+            await lockKey(tx);
+            const inTx = await lookup(tx); // duplikat paralel yang sudah ter-commit; hanya stored/existing yang dipakai
+            if (inTx.stored) return { replay: inTx.stored };
+            if (inTx.existing) return { order: inTx.existing, fresh: false };
+            // Batas per akun (REQ-TIX-01): order paralel akun yang sama diserialkan di sini, sehingga hitungan kepemilikan di bawah
+            // selalu melihat order lain yang sudah ter-commit (tanpa ini keduanya lolos).
+            await tx.query(`SELECT pg_advisory_xact_lock(hashtext('ticketing.acct'), hashtext($1))`, [userId]);
+            const owned = new Map<string, number>(
+              (
+                await tx.query(
+                  `SELECT oi.ticket_type_id, sum(oi.quantity)::int AS n FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                   WHERE o.user_id = $1 AND oi.ticket_type_id = ANY($2::uuid[]) AND (o.status = 'PAID' OR (o.status = 'RESERVED' AND o.reserved_until > now()))
+                   GROUP BY oi.ticket_type_id`,
+                  [userId, items.map((i) => i.ticket_type_id)],
+                )
+              ).rows.map((r) => [r.ticket_type_id, r.n] as [string, number]),
+            );
+            for (const it of items) {
+              const t = typeById.get(it.ticket_type_id);
+              if ((owned.get(it.ticket_type_id) ?? 0) + it.quantity > t.max_per_account) throw unprocessable(`Maksimal ${t.max_per_account} tiket ${t.name} per akun`);
+            }
+            const total = items.reduce((s, i) => s + i.price * i.quantity, 0);
+            const orderId = uuidv7();
+            const reservedUntil = new Date(Date.now() + RESERVATION_MINUTES * 60_000);
+            const o = (
+              await tx.query(
+                `INSERT INTO orders (id, event_id, user_id, holder_name, total, reserved_until, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+                [orderId, e.id, userId, req.user!.name ?? 'Pemegang tiket', total, reservedUntil, key],
+              )
+            ).rows[0];
             await tx.query(
-              `SELECT coalesce(sum(oi.quantity),0)::int AS n FROM order_items oi JOIN orders o ON o.id = oi.order_id
-               WHERE o.user_id = $1 AND oi.ticket_type_id = $2 AND (o.status = 'PAID' OR (o.status = 'RESERVED' AND o.reserved_until > now()))`,
-              [userId, typeId],
-            )
-          ).rows[0].n;
-          if (owned + qty > t.max_per_account) throw unprocessable(`Maksimal ${t.max_per_account} tiket ${t.name} per akun`);
-          // Reservasi atomik: tidak pernah oversell
-          const ok = await tx.query(`UPDATE ticket_types SET reserved = reserved + $2 WHERE id = $1 AND sold + reserved + $2 <= quota RETURNING id`, [typeId, qty]);
-          if (!ok.rowCount) throw conflict(`Tiket ${t.name} habis atau sisa kuota tidak cukup`);
-          total += Number(t.price) * qty;
-          lines.push({ id: typeId, quantity: qty, price: Number(t.price) });
+              `INSERT INTO order_items (order_id, ticket_type_id, quantity, price) SELECT $1, * FROM unnest($2::uuid[], $3::int[], $4::bigint[])`,
+              [orderId, items.map((i) => i.ticket_type_id), items.map((i) => i.quantity), items.map((i) => i.price)],
+            );
+            // Order gratis (semua kategori Rp 0): tidak ada uang berpindah → tanpa invoice/payment gateway/jurnal ledger. Kuota
+            // langsung `sold` (bersyarat, tanpa melewati `reserved`); tiket terbit dalam transaksi ini & respons disimpan untuk replay.
+            const free = total === 0;
+            // Status event dikunci FOR SHARE SEBELUM kategori (urutan events → ticket_types sama dengan cancel/ubah event): cancel
+            // yang sedang berjalan menunggu kita, atau kita melihat CANCELLED setelah ia commit → tidak ada reservasi baru di event batal.
+            const ev = (await tx.query(`SELECT status, starts_at < now() AS started FROM events WHERE id = $1 FOR SHARE`, [e.id])).rows[0];
+            if (!ev || ev.status !== 'PUBLISHED') throw notFound('Event');
+            if (ev.started) throw unprocessable('Penjualan tiket untuk event ini sudah ditutup');
+            // Reservasi atomik TERAKHIR, per kategori terurut id: tidak pernah oversell. Harga, jendela jual, batas per akun &
+            // presale ikut dijaga terhadap snapshot (organizer bisa mengubahnya setelah snapshot; 0 baris → 409, klien memuat ulang).
+            for (const it of items) {
+              const t = typeById.get(it.ticket_type_id);
+              const ok = await tx.query(
+                `UPDATE ticket_types SET ${free ? 'sold = sold + $2' : 'reserved = reserved + $2'}
+                 WHERE id = $1 AND sold + reserved + $2 <= quota AND price = $3
+                   AND max_per_account = $4 AND presale = $5
+                   AND (sale_starts_at IS NULL OR sale_starts_at <= now()) AND (sale_ends_at IS NULL OR sale_ends_at > now()) RETURNING id`,
+                [it.ticket_type_id, it.quantity, it.price, t.max_per_account, t.presale],
+              );
+              if (!ok.rowCount) throw conflict(`Tiket ${it.name} habis atau sisa kuota tidak cukup (atau harga/aturan penjualan baru saja berubah)`);
+            }
+            if (free) {
+              const paid = await issueTickets(tx, o, items.map((l) => ({ ticket_type_id: l.ticket_type_id, quantity: l.quantity })));
+              const body = { order: await orderOut(tx, paid, items), invoice: null };
+              await tx.query(`INSERT INTO idempotency_keys (scope, key, status_code, response) VALUES ($1,$2,201,$3) ON CONFLICT DO NOTHING`, [scope, key, JSON.stringify(body)]);
+              return { free: body };
+            }
+            return { order: o, fresh: true };
+          });
+        } catch (err) {
+          tm.p1 = performance.now() - tTx0;
+          logTiming(err instanceof HttpError ? `rejected_${err.status}` : 'error');
+          throw err;
         }
-        const o = (
-          await tx.query(
-            `INSERT INTO orders (id, event_id, user_id, holder_name, total, reserved_until, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-            [orderId, e.id, userId, req.user!.name ?? 'Pemegang tiket', total, reservedUntil, key],
-          )
-        ).rows[0];
-        for (const l of lines)
-          await tx.query(`INSERT INTO order_items (order_id, ticket_type_id, quantity, price) VALUES ($1,$2,$3,$4)`, [orderId, l.id, l.quantity, l.price]);
-        // Order gratis (semua kategori Rp 0): tidak ada uang berpindah → tanpa invoice/payment gateway/jurnal ledger.
-        // Kuota & batas per akun sudah ditegakkan di atas (sama seperti berbayar); tiket langsung terbit dalam transaksi ini
-        // dan respons disimpan untuk replay Idempotency-Key.
-        if (total === 0) {
-          for (const l of lines) await tx.query(`UPDATE ticket_types SET reserved = greatest(reserved - $2, 0), sold = sold + $2 WHERE id = $1`, [l.id, l.quantity]);
-          const paid = await issueTickets(tx, o, lines.map((l) => ({ ticket_type_id: l.id, quantity: l.quantity })));
-          const body = { order: await orderOut(tx, paid), invoice: null };
-          await tx.query(`INSERT INTO idempotency_keys (scope, key, status_code, response) VALUES ($1,$2,201,$3) ON CONFLICT DO NOTHING`, [scope, key, JSON.stringify(body)]);
-          return { free: body };
-        }
-        return { order: o, fresh: true };
-      });
+        tm.p1 = performance.now() - tTx0;
+      }
       if ('replay' in p1) return replay(p1.replay);
       if ('free' in p1) {
         reply.status(201);
@@ -469,9 +555,13 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
 
       // ---- Fase 2: invoice di finance (di luar tx; idempoten per order id) ----
       let invoice: any;
+      const tInv = performance.now();
       try {
-        invoice = await requestInvoice(pool, o);
+        invoice = await requestInvoice(pool, o, ctx ? { event_id: ctx.event.id, org_id: ctx.event.org_id, title: ctx.event.title, lines: ctx.items.map((i) => `${i.quantity}× ${i.name}`).join(', ') } : undefined);
+        tm.invoice = performance.now() - tInv;
       } catch (err) {
+        tm.invoice = performance.now() - tInv;
+        logTiming('invoice_failed');
         const status = err instanceof HttpError ? err.status : 0;
         // Timeout (504) bersifat ambigu: finance mungkin sudah membuat invoice. Reservasi dipertahankan —
         // klien mengulang dengan Idempotency-Key yang sama, atau job pemulihan menempelkan invoice (idempoten per order id).
@@ -495,17 +585,19 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       }
 
       // ---- Fase 3: tempel invoice_id + simpan respons final untuk replay ----
+      const tP3 = performance.now();
       return db.tx(async (tx) => {
         await lockKey(tx);
         const again = await stored(tx);
         if (again) return replay(again);
-        const cur = (await tx.query(`SELECT * FROM orders WHERE id = $1 FOR UPDATE`, [o.id])).rows[0];
-        if (!cur.invoice_id) {
-          if (cur.status !== 'RESERVED') throw conflict('Reservasi order ini sudah tidak berlaku, silakan buat order baru');
-          await tx.query(`UPDATE orders SET invoice_id = $2 WHERE id = $1 AND status = 'RESERVED' AND invoice_id IS NULL`, [cur.id, invoice.id]);
-          cur.invoice_id = invoice.id;
+        // Tempel invoice dengan satu UPDATE bersyarat (status guard); hanya bila 0 baris baca ulang untuk memutuskan
+        // (sudah terpasang oleh pemulihan/retry → lanjut; sudah dilepas → 409).
+        let cur = (await tx.query(`UPDATE orders SET invoice_id = $2 WHERE id = $1 AND status = 'RESERVED' AND invoice_id IS NULL RETURNING *`, [o.id, invoice.id])).rows[0];
+        if (!cur) {
+          cur = (await tx.query(`SELECT * FROM orders WHERE id = $1 FOR UPDATE`, [o.id])).rows[0];
+          if (!cur.invoice_id) throw conflict('Reservasi order ini sudah tidak berlaku, silakan buat order baru');
         }
-        const body = { order: await orderOut(tx, cur), invoice };
+        const body = { order: await orderOut(tx, cur, ctx?.items), invoice };
         await tx.query(`INSERT INTO idempotency_keys (scope, key, status_code, response) VALUES ($1,$2,201,$3) ON CONFLICT DO NOTHING`, [
           scope,
           key,
@@ -513,6 +605,9 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         ]);
         reply.status(201);
         return body;
+      }).finally(() => {
+        tm.p3 = performance.now() - tP3;
+        logTiming('created');
       });
     });
 

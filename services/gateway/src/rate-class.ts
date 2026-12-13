@@ -1,0 +1,28 @@
+/**
+ * Kelas rate limit dari path + method (tanpa query string) dengan pola ber-anchor — query seperti `?x=/ingest/`
+ * tidak boleh memindahkan permintaan ke bucket longgar. Dipisah dari index.ts agar teruji.
+ */
+export type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | '';
+
+export function rateClass(path: string, method = 'GET'): RateClass {
+  // Penerbitan OTP dan penukaran kode/refresh token sama-sama ketat (tebakan kode OTP, penyalahgunaan biaya kirim).
+  if (/^\/v1\/auth\/(otp|token)(\/|$)/.test(path)) return 'otp';
+  // Mulai login sosial / peluncuran aplikasi menulis baris → bucket ketat yang sama (callback hanya mengonsumsi state).
+  if (/^\/v1\/auth\/oauth\/[^/]+\/(start|app)(\/|$)/.test(path)) return 'otp';
+  if (/^\/v1\/live\/hls\//.test(path)) return 'hls';
+  if (/^\/v1\/live\/studio\/streams\/[^/]+\/ingest\//.test(path)) return 'ingest';
+  // Kelas `tix`: pembuatan order & permintaan refund (POST); polling status order (GET) memakai bucket umum.
+  if (method.toUpperCase() === 'POST' && /^\/v1\/ticketing\/orders(\/[^/]+\/refund)?\/?$/.test(path)) return 'tix';
+  if (/^\/v1\/webhooks\/saweria\/[^/]+$/.test(path)) return 'saweria';
+  return '';
+}
+
+/** Batas per menit untuk sebuah kelas; `num` membaca registri pengaturan (real-time). */
+export function rateMax(cls: RateClass, num: (key: string) => number): number {
+  if (cls === 'otp') return num('security.rate_limit_otp_per_minute');
+  // playlist + segmen tiap 1–4 dtk per penonton; potongan ingest tiap 1 dtk (penonton di balik satu IP/NAT)
+  if (cls === 'hls' || cls === 'ingest') return 6000;
+  if (cls === 'tix') return num('security.rate_limit_ticket_orders_per_minute');
+  if (cls === 'saweria') return 120; // per webhook_token (lihat keyGenerator)
+  return num('security.rate_limit_per_minute');
+}

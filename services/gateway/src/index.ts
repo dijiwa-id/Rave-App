@@ -22,6 +22,7 @@ import {
   type AuthUser,
   type ServiceName,
 } from '@rave/service-kit';
+import { rateClass, rateMax } from './rate-class.js';
 import { createPgRateLimit, type PgRateLimit } from './rate-store.js';
 
 type Upstream = Exclude<ServiceName, 'gateway'>;
@@ -155,23 +156,6 @@ const settingsListener = startSettingsListener('gateway', { log: (o, m) => app.l
 await app.register(cors, { origin: corsOrigins(process.env, config.isDev), credentials: true, exposedHeaders: ['Idempotent-Replayed', 'X-Request-Id'] });
 
 /**
- * Kelas rate limit dari path saja (tanpa query string) dengan pola ber-anchor — query seperti `?x=/ingest/`
- * tidak boleh memindahkan permintaan ke bucket longgar.
- */
-type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | '';
-function rateClass(path: string): RateClass {
-  // Penerbitan OTP dan penukaran kode/refresh token sama-sama ketat (tebakan kode OTP, penyalahgunaan biaya kirim).
-  if (/^\/v1\/auth\/(otp|token)(\/|$)/.test(path)) return 'otp';
-  // Mulai login sosial / peluncuran aplikasi menulis baris → bucket ketat yang sama (callback hanya mengonsumsi state).
-  if (/^\/v1\/auth\/oauth\/[^/]+\/(start|app)(\/|$)/.test(path)) return 'otp';
-  if (/^\/v1\/live\/hls\//.test(path)) return 'hls';
-  if (/^\/v1\/live\/studio\/streams\/[^/]+\/ingest\//.test(path)) return 'ingest';
-  if (/^\/v1\/ticketing\/orders(\/|$)/.test(path)) return 'tix';
-  if (/^\/v1\/webhooks\/saweria\/[^/]+$/.test(path)) return 'saweria';
-  return '';
-}
-
-/**
  * Konteks tepi per permintaan, diisi hook onRequest: path yang sudah di-decode (router & service men-decode juga,
  * jadi gerbang modul/rate limit wajib menilai bentuk yang sama) dan `sub` dari token yang SUDAH diverifikasi.
  */
@@ -189,22 +173,14 @@ await app.register(rateLimit, {
   // Setelah hook onRequest (verifikasi JWT): kunci bucket memakai `sub` yang terverifikasi, bukan isi header mentah.
   hook: 'preHandler',
   ...(pgRate ? { store: pgRate.Store as any } : {}),
-  max: (req) => {
-    const cls = rateClass(edgePath(req));
-    if (cls === 'otp') return settings.num('security.rate_limit_otp_per_minute');
-    // playlist + segmen tiap 1–4 dtk per penonton; potongan ingest tiap 1 dtk (penonton di balik satu IP/NAT)
-    if (cls === 'hls' || cls === 'ingest') return 6000;
-    if (cls === 'tix') return 30;
-    if (cls === 'saweria') return 120; // per webhook_token (lihat keyGenerator)
-    return settings.num('security.rate_limit_per_minute');
-  },
+  max: (req) => rateMax(rateClass(edgePath(req), req.method), (k) => settings.num(k)),
   timeWindow: '1 minute',
   keyGenerator: (req) => {
     // Pengguna terautentikasi → per `sub` (token baru setelah refresh tetap bucket yang sama); anonim → per IP.
     // Bucket terpisah per kelas endpoint: lalu lintas media (HLS/ingest) tidak boleh menghabiskan kuota API umum,
     // dan bucket ketat (otp/tix) tidak berbagi hitungan dengan bucket umum.
     const sub = edge.get(req)?.sub;
-    const cls = rateClass(edgePath(req));
+    const cls = rateClass(edgePath(req), req.method);
     // Webhook Saweria: kunci per token di path (bukan IP — Saweria mengirim dari beberapa IP; token acak 192-bit).
     if (cls === 'saweria') return `wh:saweria:${edgePath(req).split('/').pop()}`;
     return (sub ? `u:${sub}` : `ip:${req.ip}`) + (cls ? ':' + cls : '');

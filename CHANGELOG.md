@@ -9,6 +9,14 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 - **Notifikasi dua bahasa (#69):** judul/isi notifikasi tidak lagi dibekukan dalam bahasa Indonesia saat event diproses. Notifikasi menyimpan kunci template + parameter mentah (migrasi notification `005_message_templates.sql`: kolom `template`, `params` di `notifications` dan `fanout_jobs`) dan dirender saat dibaca: `GET /v1/notifications` mengikuti `Accept-Language`, email/WhatsApp mengikuti locale pengguna. Baris lama tetap memakai teks tersimpan; `title`/`body` tersimpan tetap berbahasa Indonesia (cadangan & ekspor data). Admin sengketa kini menerima satu notifikasi yang dirender per pembaca.
 
+### Performa
+
+- **Ticketing: order tiket tanpa menahan kunci kategori selama validasi (#36 tahap A):** kuota dicadangkan lewat `UPDATE` bersyarat (kuota + harga) sebagai langkah terakhir transaksi; batas per akun diserialkan advisory lock per akun; sisa kuota habis ditolak 409 tanpa membuka transaksi; invoice & respons memakai data dari memori (tanpa SELECT tambahan); pelepasan reservasi terurut id (cegah deadlock). p95 `POST /v1/ticketing/orders` di dev (30 pembeli): perebutan kuota 426 → 228 ms, beban umum 264 → 154 ms. Kontrak API tidak berubah. Handler order mencatat log `order.timing` (wait_pool/p1/invoice/p3). Harga, jendela jual, batas per akun & presale yang berubah di tengah checkout kini ditolak 409 (dijaga di `UPDATE` bersyarat); status event dikunci `FOR SHARE` sebelum kategori (urutan events → ticket_types, sama dengan cancel) sehingga tidak ada reservasi baru di event yang baru dibatalkan; refund melepas kuota terurut id (anti-deadlock dengan order baru); urutan galat 422 (batas akun) sebelum 409 (kuota) dipertahankan; id uuid dinormalkan huruf kecil; bentuk `order` (total/price number, reserved_until ISO) sama di semua jalur. Notifikasi: template tak dikenal tidak disimpan; subjek email dibersihkan dari CR/LF. Gateway: `POST /orders/:id/refund` tetap bucket `tix`. Tes: `ticketing/order-concurrency.pg` (18), `gateway/rate-class`, `notification/notify-guard`.
+
+### Pengaturan
+
+- Baru `security.rate_limit_ticket_orders_per_minute` (Super Admin → Keamanan; default 30, 5–600/menit per akun) menggantikan batas hard-coded gateway. Polling status order (GET) tidak lagi memakai bucket `tix`.
+
 ### Dokumentasi
 
 - **docs/API.md lengkap (issue #41):** 85 rute yang sebelumnya hanya ada di kode kini tercatat di lampiran §13 (booking, catalog, finance, iam, live, notification, platform, ads, gateway, ticketing).
