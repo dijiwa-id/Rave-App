@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { motion, useReducedMotion } from 'motion/react';
 import { Bell, ChevronDown, Headphones, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from 'lucide-react';
-import { cx } from '@/components/ui';
+import { cx, useDialogFocus } from '@/components/ui';
 import { api, fmt } from '@/lib/api';
 import { premiumNotificationLink } from '@/lib/premium';
 import { useAuth } from '@/stores/auth';
@@ -283,6 +283,8 @@ function UserMenu({ roleLabel }: { roleLabel?: string }) {
  */
 export function B2BLayout({ product, accent, nav, context, roleLabel }: { product: string; accent: string; nav: B2BNavItem[]; context?: ReactNode; roleLabel?: string }) {
   const [drawer, setDrawer] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  useDialogFocus(drawer, drawerRef, () => setDrawer(false));
   const { collapsed, toggle } = useSidebar();
   const brand = useBranding();
   const { resolved } = useDashboardTheme();
@@ -354,8 +356,8 @@ export function B2BLayout({ product, accent, nav, context, roleLabel }: { produc
 
       {drawer && (
         <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden" onClick={() => setDrawer(false)}>
-          <aside className="rave-rail relative h-full w-72 max-w-[85vw] animate-[rave-pop_.22s_ease-out] bg-b2b-bg text-b2b-ink shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setDrawer(false)} aria-label={d.b2b.closeMenu} className="absolute top-4 right-3 grid size-8 place-items-center rounded-none text-b2b-muted hover:bg-b2b-ink/5">
+          <aside ref={drawerRef} role="dialog" aria-modal="true" aria-label={d.b2b.openMenu} tabIndex={-1} className="rave-rail relative h-full w-72 max-w-[85vw] animate-[rave-pop_.22s_ease-out] bg-b2b-bg text-b2b-ink shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <button type="button" onClick={() => setDrawer(false)} aria-label={d.b2b.closeMenu} className="absolute top-4 right-3 grid size-8 place-items-center rounded-none text-b2b-muted hover:bg-b2b-ink/5">
               <X className="size-5" />
             </button>
             {sidebar(false)}

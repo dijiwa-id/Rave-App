@@ -5,7 +5,7 @@ import CountUp from '@/components/reactbits/CountUp';
 import { api, fmt } from '@/lib/api';
 import type { ArtistAnalytics, BookingSummary, Release, RoyaltyOverview, Wallet } from '@/lib/types';
 import { Badge, Button, Card, PageHeader } from '@/components/ui';
-import { BookingStatusBadge, greeting, useCurrentArtist } from '@/components/b2b/common';
+import { BookingStatusBadge, greeting, QueryState, useCurrentArtist } from '@/components/b2b/common';
 import { Sparkline } from '@/components/b2b/charts';
 import { PendingSplits } from '@/components/b2b/PendingSplits';
 import { ReleaseStatusBadge } from './Releases';
@@ -62,6 +62,8 @@ export default function StudioDashboard() {
   const wallet = useQuery({ queryKey: ['wallet', artist.id], queryFn: () => api<Wallet>(`/v1/finance/wallets/${artist.id}`), retry: false });
   const active = bookings.data?.data.filter((b) => ACTIVE.includes(b.status)) ?? [];
   const inquiries = active.filter((b) => b.status === 'INQUIRY').length;
+  // Booking aktif (perlu respons/berjalan) tampil sebelum riwayat.
+  const latest = [...(bookings.data?.data ?? [])].map((b, i) => ({ b, i })).sort((x, y) => Number(!ACTIVE.includes(x.b.status)) - Number(!ACTIVE.includes(y.b.status)) || x.i - y.i).map((x) => x.b);
   const t = useDict('b2b').studio.dashboard;
 
   return (
@@ -87,13 +89,9 @@ export default function StudioDashboard() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card title={t.latestBookings} action={<Link to="/studio/bookings" className="text-sm font-bold text-b2b-muted hover:text-b2b-ink">{t.all}</Link>}>
-          {bookings.isLoading ? (
-            <p className="text-sm text-b2b-muted">{t.loading}</p>
-          ) : !bookings.data?.data.length ? (
-            <p className="text-sm text-b2b-muted">{t.noBookings}</p>
-          ) : (
+          <QueryState q={bookings} empty={!latest.length ? <p className="text-sm text-b2b-muted">{t.noBookings}</p> : undefined}>
             <ul className="divide-y divide-b2b-line">
-              {bookings.data.data.slice(0, 5).map((b) => (
+              {latest.slice(0, 5).map((b) => (
                 <li key={b.id}>
                   <Link to={`/studio/bookings/${b.id}`} className="flex items-center justify-between gap-3 py-2.5 hover:opacity-80">
                     <div className="min-w-0">
@@ -107,14 +105,13 @@ export default function StudioDashboard() {
                 </li>
               ))}
             </ul>
-          )}
+          </QueryState>
         </Card>
         <Card title={t.latestReleases} action={<Link to="/studio/releases" className="text-sm font-bold text-b2b-muted hover:text-b2b-ink">{t.all}</Link>}>
-          {!releases.data?.data.length ? (
-            <p className="text-sm text-b2b-muted">{t.noReleases}</p>
-          ) : (
+          {/* Tidak lagi menulis "belum ada rilis" selama data masih dimuat atau gagal dimuat. */}
+          <QueryState q={releases} empty={!releases.data?.data.length ? <p className="text-sm text-b2b-muted">{t.noReleases}</p> : undefined}>
             <ul className="divide-y divide-b2b-line">
-              {releases.data.data.slice(0, 5).map((r) => (
+              {(releases.data?.data ?? []).slice(0, 5).map((r) => (
                 <li key={r.id} className="flex items-center gap-3 py-2.5">
                   {r.cover_url ? <img src={r.cover_url} alt="" className="size-10 rounded-none object-cover" /> : <div className="size-10 rounded-none bg-b2b-bg" />}
                   <div className="min-w-0 flex-1">
@@ -127,7 +124,7 @@ export default function StudioDashboard() {
                 </li>
               ))}
             </ul>
-          )}
+          </QueryState>
         </Card>
         {analytics.data && (
           <Card title={t.topCities}>

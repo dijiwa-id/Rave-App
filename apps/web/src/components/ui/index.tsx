@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { cloneElement, forwardRef, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type RefObject, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { X } from 'lucide-react';
 import { useBranding } from '@/lib/platform';
 import { dict, useDict } from '@/lib/i18n';
@@ -67,7 +67,7 @@ type Theme = { theme?: 'dark' | 'light' };
 const fieldBase = (theme: 'dark' | 'light' = 'light') =>
   theme === 'dark'
     ? 'w-full rounded-none border border-[#727272] bg-[#181818] px-3.5 py-3 text-white placeholder:text-rave-subtle focus:border-white focus:outline-none'
-    : 'w-full rounded-none border-2 border-b2b-line bg-b2b-card px-3.5 py-2.5 text-b2b-ink transition hover:border-b2b-ink/40 placeholder:text-b2b-muted/70 focus:border-b2b-ink focus:shadow-[3px_3px_0_var(--color-rave-mustard)] focus:outline-none';
+    : 'w-full rounded-none border-2 border-b2b-ink/50 bg-b2b-card px-3.5 py-2.5 text-b2b-ink transition hover:border-b2b-ink/75 placeholder:text-b2b-muted focus:border-b2b-ink focus:shadow-[3px_3px_0_var(--color-rave-mustard)] focus:outline-none';
 
 export function Label({ children, hint, theme = 'light' }: { children: ReactNode; hint?: string } & Theme) {
   return (
@@ -87,13 +87,26 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   return <select ref={ref} className={cx(fieldBase(theme), className)} {...p} />;
 });
 export function Field({ label, hint, error, children, theme = 'light' }: { label: string; hint?: string; error?: string; children: ReactNode } & Theme) {
+  const errId = useId();
+  // Galat ditautkan ke kontrol (aria-invalid + aria-describedby) agar dibacakan pembaca layar, bukan hanya berwarna merah.
+  const control =
+    error && isValidElement(children)
+      ? cloneElement(children as ReactElement<Record<string, unknown>>, {
+          'aria-invalid': true,
+          'aria-describedby': [(children.props as Record<string, unknown>)['aria-describedby'], errId].filter(Boolean).join(' '),
+        })
+      : children;
   return (
     <label className="block">
       <Label hint={hint} theme={theme}>
         {label}
       </Label>
-      {children}
-      {error && <span className="mt-1 block text-xs text-red-500">{error}</span>}
+      {control}
+      {error && (
+        <span id={errId} className={cx('mt-1 block text-xs font-semibold', theme === 'dark' ? 'text-red-400' : 'text-red-700')}>
+          {error}
+        </span>
+      )}
     </label>
   );
 }
@@ -190,8 +203,54 @@ export function Badge({ children, tone = 'neutral', className }: { children: Rea
 }
 
 // ---------- Modal ----------
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/**
+ * Manajemen fokus dialog (WCAG 2.1.2 / 2.4.3): fokus pindah ke dalam panel saat dibuka, Tab terkunci di dalam,
+ * Esc menutup, fokus kembali ke pemicu saat ditutup, dan halaman di belakang tidak ikut menggulir.
+ */
+function useDialogFocus(open: boolean, ref: RefObject<HTMLElement | null>, onClose: () => void, initialFocus?: string) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open || !ref.current) return;
+    const prev = document.activeElement as HTMLElement | null;
+    const panel = ref.current;
+    const first =
+      (initialFocus && panel.querySelector<HTMLElement>(initialFocus)) ||
+      panel.querySelector<HTMLElement>('[data-autofocus]') ||
+      panel.querySelector<HTMLElement>(`[data-dialog-body] ${FOCUSABLE}`) ||
+      panel.querySelector<HTMLElement>(FOCUSABLE);
+    (first ?? panel).focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closeRef.current();
+      } else if (e.key === 'Tab') {
+        const els = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+        if (!els.length) return e.preventDefault();
+        const [f, l] = [els[0], els[els.length - 1]];
+        if (!panel.contains(document.activeElement)) (e.preventDefault(), f.focus());
+        else if (e.shiftKey && document.activeElement === f) (e.preventDefault(), l.focus());
+        else if (!e.shiftKey && document.activeElement === l) (e.preventDefault(), f.focus());
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      document.body.style.overflow = overflow;
+      prev?.focus?.();
+    };
+  }, [open, initialFocus, ref]);
+}
+export { useDialogFocus };
+
 export function Modal({ open, onClose, title, children, theme = 'light', wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean | 'xl' } & Theme) {
   const d = useDict('common');
+  const panel = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocus(open && theme !== 'dark', panel, onClose);
   // Aplikasi fan (tema gelap) memakai panel dialog RAVE standar.
   if (theme === 'dark')
     return (
@@ -201,8 +260,13 @@ export function Modal({ open, onClose, title, children, theme = 'light', wide }:
     );
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 grid animate-[rave-fade_.18s_ease-out] place-items-center bg-black/55 p-4 backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal aria-label={title}>
+    <div className="fixed inset-0 z-50 grid animate-[rave-fade_.18s_ease-out] place-items-center bg-black/55 p-4 backdrop-blur-sm" onClick={onClose}>
       <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={cx(
           'max-h-[90vh] w-full animate-[rave-pop_.22s_cubic-bezier(.22,1,.36,1)] overflow-y-auto rounded-none p-6 shadow-2xl',
@@ -211,8 +275,10 @@ export function Modal({ open, onClose, title, children, theme = 'light', wide }:
         )}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-bold">{title}</h2>
-          <button onClick={onClose} aria-label={d.ui.close} className="opacity-60 hover:opacity-100">
+          <h2 id={titleId} className="text-xl font-bold">
+            {title}
+          </h2>
+          <button type="button" onClick={onClose} aria-label={d.ui.close} className="opacity-60 hover:opacity-100">
             <X className="size-5" />
           </button>
         </div>
@@ -336,40 +402,11 @@ export interface DialogProps {
   /** Selektor elemen yang difokuskan saat dibuka (default: elemen fokusable pertama di footer/body). */
   initialFocus?: string;
 }
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 export function Dialog({ open, onClose, title, kicker, tone = 'default', media, children, footer, size = 'md', alert, initialFocus }: DialogProps) {
   const d = useDict('common');
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useRef(`rave-dlg-${Math.random().toString(36).slice(2, 8)}`).current;
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.activeElement as HTMLElement | null;
-    const panel = ref.current!;
-    const first = (initialFocus && panel.querySelector<HTMLElement>(initialFocus)) || panel.querySelector<HTMLElement>('[data-autofocus]') || panel.querySelector<HTMLElement>(`[data-dialog-body] ${FOCUSABLE}`) || panel.querySelector<HTMLElement>(FOCUSABLE);
-    first?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        closeRef.current();
-      } else if (e.key === 'Tab') {
-        const els = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
-        if (!els.length) return;
-        const [f, l] = [els[0], els[els.length - 1]];
-        if (e.shiftKey && document.activeElement === f) (e.preventDefault(), l.focus());
-        else if (!e.shiftKey && document.activeElement === l) (e.preventDefault(), f.focus());
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-      document.body.style.overflow = overflow;
-      prev?.focus?.();
-    };
-  }, [open, initialFocus]);
+  useDialogFocus(open, ref, onClose, initialFocus);
   if (!open) return null;
   const danger = tone === 'danger';
   return (

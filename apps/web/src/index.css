@@ -33,7 +33,7 @@
   --color-rave-highlight: #2b282e;
   --color-rave-line: #2e2b31;
   --color-rave-muted: #bdb8c2;
-  --color-rave-subtle: #807a86;
+  --color-rave-subtle: #9a94a0; /* ≥ 4,9:1 di base/elevated/highlight */
   /* Primer RAVE: mustard. Isian primer selalu berteks ink (`text-rave-on-primary`) — kontras 10.9:1. */
   --color-rave-primary: #f4c21f;
   --color-rave-primary-hover: #ffd23f;
@@ -764,6 +764,19 @@ h2 {
   --b2b-canvas: radial-gradient(40rem 26rem at 100% 0%, rgb(244 194 31 / 0.08), transparent 70%),
     radial-gradient(42rem 28rem at 0% 100%, rgb(91 42 110 / 0.07), transparent 70%);
   --b2b-surface-shadow: 0 1px 0 rgb(24 24 24 / 0.04), 0 10px 28px -20px rgb(42 18 51 / 0.25);
+  --b2b-focus: #5b2a6e;
+}
+/*
+ * Tema terang dasbor: teks berwarna palet *-600 dinaikkan ke langkah yang lolos WCAG AA (≥ 4,5:1) di kartu putih
+ * maupun di atas tint badge 15% (emerald 4,7 · red 5,3 · blue 5,6 · amber 6,3 · violet 5,9). Tema gelap punya remap sendiri.
+ */
+:root[data-b2b-theme]:not([data-b2b-theme='dark']) {
+  --color-emerald-600: #047857;
+  --color-red-600: #b91c1c;
+  --color-blue-600: #1d4ed8;
+  --color-amber-600: #b45309;
+  --color-amber-700: #92400e;
+  --color-violet-600: #6d28d9;
 }
 :root[data-b2b-theme='dark'] {
   /* Langkah gelap tersendiri (bukan inversi otomatis) — tervalidasi terhadap permukaan #1c191e: CVD ΔE ≥ 11, kontras ≥ 3:1. */
@@ -780,6 +793,7 @@ h2 {
   --b2b-canvas: radial-gradient(40rem 26rem at 100% 0%, rgb(244 194 31 / 0.06), transparent 70%),
     radial-gradient(42rem 28rem at 0% 100%, rgb(91 42 110 / 0.2), transparent 70%);
   --b2b-surface-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 16px 40px -20px rgb(0 0 0 / 0.7);
+  --b2b-focus: #f4c21f;
 }
 :root[data-b2b-theme] .b2b-canvas {
   background-image: var(--b2b-dots), var(--b2b-canvas);
@@ -987,8 +1001,9 @@ h2 {
   box-shadow: 2px 2px 0 var(--b2b-card-border);
 }
 /* Fokus keyboard yang konsisten di seluruh dasbor (tombol, tautan, tab, menu, kontrol). */
-:root[data-b2b-theme] :is(button, a, [role='tab'], [role='menuitem'], [role='switch'], summary, input[type='checkbox'], input[type='radio']):focus-visible {
-  outline: 2px solid var(--color-rave-mustard);
+:root[data-b2b-theme] :is(button, a, [role='tab'], [role='menuitem'], [role='switch'], [role='button'], [tabindex], summary, input, select, textarea):focus-visible {
+  /* Tema terang: ungu RAVE (10,5:1 di kartu putih) — mustard hanya 1,5:1 di atas kertas. Tema gelap: mustard. */
+  outline: 2px solid var(--b2b-focus);
   outline-offset: 2px;
 }
 :root[data-b2b-theme] main button:disabled {
@@ -1808,7 +1823,7 @@ h2 {
 /* Fokus keyboard seragam di aplikasi player: cincin mustard (tidak tampil saat klik mouse). */
 @layer base {
   [data-fan-shell] :where(a, button, [role='tab'], [role='radio'], [role='separator'], input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid var(--color-rave-primary);
+    outline: 2px solid var(--color-rave-primary-text);
     outline-offset: 2px;
   }
   [data-fan-shell] :where(input, select, textarea):focus-visible {
@@ -2022,7 +2037,7 @@ h2 {
   --color-rave-highlight: #e8e0cf;
   --color-rave-line: #d8cfbd;
   --color-rave-muted: #5a5361;
-  --color-rave-subtle: #847c89;
+  --color-rave-subtle: #675f6c; /* ≥ 4,6:1 di kertas terang */
   /* teks aktif: ungu RAVE (mustard di atas kertas tak terbaca) */
   --color-rave-primary-text: #5b2a6e;
   --color-white: #1b181d;
@@ -2046,7 +2061,7 @@ h2 {
   --color-rave-highlight: #2b282e;
   --color-rave-line: #2e2b31;
   --color-rave-muted: #bdb8c2;
-  --color-rave-subtle: #807a86;
+  --color-rave-subtle: #9a94a0; /* ≥ 4,9:1 di base/elevated/highlight */
   --color-rave-primary-text: #f4c21f;
   --color-white: #fff;
   --color-black: #000;

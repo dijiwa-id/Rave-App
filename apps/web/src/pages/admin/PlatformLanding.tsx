@@ -654,7 +654,7 @@ export function PlatformLanding() {
   const iconBtn = 'grid size-8 place-items-center text-white/70 transition hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-30';
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-b2b-bg text-b2b-ink">
+    <div className="fixed inset-0 z-[70] flex flex-col bg-b2b-bg text-b2b-ink" role="dialog" aria-modal="true" aria-label={d.title}>
       {/* Bilah atas */}
       <header className="flex h-14 shrink-0 items-center gap-3 border-b-2 border-rave-primary bg-rave-ink px-3 text-rave-paper">
         <button type="button" onClick={exit} className={iconBtn} aria-label={d.builder.exit} title={d.builder.exit}>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Lock } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
@@ -9,9 +9,9 @@ import { cx } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
 
 export function EpisodeCard({ e }: { e: Episode }) {
-  const nav = useNavigate();
+  // Tautan asli (bukan div onClick): bisa difokus & dibuka dengan keyboard, dan dibuka di tab baru.
   return (
-    <div className="media-card cursor-pointer" onClick={() => nav(`/app/episode/${e.id}`)}>
+    <Link to={`/app/episode/${e.id}`} className="media-card block cursor-pointer">
       <img src={e.cover_url} alt="" loading="lazy" className="mb-4 aspect-square w-full rounded-none object-cover shadow-[var(--shadow-card)]" />
       <p className="truncate font-bold">{e.title}</p>
       <p className="mt-2 flex items-center gap-2 text-sm text-rave-muted">
@@ -22,7 +22,7 @@ export function EpisodeCard({ e }: { e: Episode }) {
         )}
         {fmt.date(e.published_at, { month: 'short', year: 'numeric' })} · {fmt.minutes(e.duration_ms)}
       </p>
-    </div>
+    </Link>
   );
 }
 
