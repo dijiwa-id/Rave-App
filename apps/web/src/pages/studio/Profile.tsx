@@ -90,7 +90,7 @@ function ImageField({
         <p className="text-sm font-bold text-b2b-ink">{label}</p>
         <p className="mt-0.5 text-xs text-b2b-muted">{hint}</p>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-none border-2 border-b2b-ink/80 bg-b2b-card px-3 font-label text-[11px] font-bold tracking-[0.08em] text-b2b-ink uppercase transition hover:border-rave-accent hover:text-rave-accent has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50">
+          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-none border-2 border-b2b-ink/80 bg-b2b-card px-3 font-label text-xs font-bold tracking-[0.08em] text-b2b-ink uppercase transition hover:border-rave-accent hover:text-rave-accent has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50">
             <Upload className="size-3.5" aria-hidden /> {url ? t.replace : t.upload}
             <input
               type="file"
@@ -216,7 +216,7 @@ function Preview({ a, f, t }: { a: Artist; f: ProfileDraft; t: T }) {
         {f.genres.length > 0 && (
           <div className="mt-2.5 flex flex-wrap gap-1">
             {f.genres.slice(0, 4).map((g) => (
-              <span key={g} className="border border-b2b-line px-1.5 py-0.5 font-label text-[10px] font-bold tracking-[0.08em] text-b2b-ink uppercase">
+              <span key={g} className="border border-b2b-line px-1.5 py-0.5 font-label text-xs font-bold tracking-[0.08em] text-b2b-ink uppercase">
                 {g}
               </span>
             ))}
@@ -403,7 +403,7 @@ export default function StudioProfile() {
                             disabled={!on && f.genres.length >= MAX_GENRES}
                             onClick={() => setF({ ...f, genres: on ? f.genres.filter((x) => x !== g) : [...f.genres, g] })}
                             className={cx(
-                              'rounded-none border px-3 py-1 font-label text-[11px] font-bold tracking-[0.06em] uppercase transition disabled:opacity-40',
+                              'rounded-none border px-3 py-1 font-label text-xs font-bold tracking-[0.06em] uppercase transition disabled:opacity-40',
                               on ? 'border-b2b-ink bg-b2b-ink text-b2b-on-ink' : 'border-b2b-line text-b2b-muted hover:border-b2b-ink hover:text-b2b-ink',
                             )}
                           >
@@ -441,10 +441,10 @@ export default function StudioProfile() {
 
               <Section id="profile-booking" title={t.booking} hint={t.bookingHint}>
                 <div className="flex flex-wrap gap-2">
-                  <Link to="/studio/epk" className="inline-flex h-8 items-center gap-1.5 border-2 border-b2b-ink/80 px-3 font-label text-[11px] font-bold tracking-[0.08em] text-b2b-ink uppercase hover:border-rave-accent hover:text-rave-accent">
+                  <Link to="/studio/epk" className="inline-flex h-8 items-center gap-1.5 border-2 border-b2b-ink/80 px-3 font-label text-xs font-bold tracking-[0.08em] text-b2b-ink uppercase hover:border-rave-accent hover:text-rave-accent">
                     {t.openEpk}
                   </Link>
-                  <Link to="/studio/rate-card" className="inline-flex h-8 items-center gap-1.5 border-2 border-b2b-ink/80 px-3 font-label text-[11px] font-bold tracking-[0.08em] text-b2b-ink uppercase hover:border-rave-accent hover:text-rave-accent">
+                  <Link to="/studio/rate-card" className="inline-flex h-8 items-center gap-1.5 border-2 border-b2b-ink/80 px-3 font-label text-xs font-bold tracking-[0.08em] text-b2b-ink uppercase hover:border-rave-accent hover:text-rave-accent">
                     {t.openRateCard}
                   </Link>
                 </div>
@@ -452,7 +452,7 @@ export default function StudioProfile() {
             </div>
 
             <aside className="hidden space-y-4 lg:sticky lg:top-20 lg:block">
-              <p className="font-label text-[11px] font-bold tracking-[0.1em] text-b2b-muted uppercase">{t.preview}</p>
+              <p className="font-label text-xs font-bold tracking-[0.1em] text-b2b-muted uppercase">{t.preview}</p>
               <Preview a={q.data} f={f} t={t} />
               <Completeness f={f} t={t} />
               <Button variant="ink" type="submit" loading={busy} disabled={!dirty} className="w-full">

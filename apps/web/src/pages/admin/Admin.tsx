@@ -14,7 +14,9 @@ import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat,
 import { Empty, QueryState, Table } from '@/components/b2b/common';
 import { ChoiceCards, CopyText, DetailHeader, DetailNotice, DetailSection, Initial, KV, MiniStat, ModalActions, ReasonDialog, StatStrip } from '@/components/b2b/AdminDetail';
 import { ReleaseStatusBadge } from '../studio/Releases';
+import { label } from '@/lib/label';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
+
 
 // Tab Premium dimuat terpisah (hanya bila dibuka).
 const PremiumUserPanel = lazy(() => import('./AdminPremium').then((m) => ({ default: m.PremiumUserPanel })));
@@ -206,23 +208,23 @@ function CoverQueue() {
             <div className="flex items-center gap-2">
               <figure className="text-center">
                 {c.current_cover ? <img src={c.current_cover} alt="" className="size-20 object-cover opacity-70" /> : <div className="size-20 bg-b2b-bg" />}
-                <figcaption className="mt-1 text-[10px] font-bold text-b2b-muted uppercase">{t.coverCurrent}</figcaption>
+                <figcaption className="mt-1 text-xs font-bold text-b2b-muted uppercase">{t.coverCurrent}</figcaption>
               </figure>
               <span className="text-b2b-muted">→</span>
               <figure className="text-center">
                 <img src={c.pending_cover} alt="" className="size-20 object-cover ring-2 ring-amber-400" />
-                <figcaption className="mt-1 text-[10px] font-bold text-amber-700 uppercase">{t.coverNew}</figcaption>
+                <figcaption className="mt-1 text-xs font-bold text-amber-700 uppercase">{t.coverNew}</figcaption>
               </figure>
             </div>
             <div className="min-w-0 flex-1">
               <p className="font-bold">{c.title}</p>
               <p className="text-xs text-b2b-muted">
-                {c.artist_name} · {c.status} · {fmt.dateTime(c.submitted_at)}
+                {c.artist_name} · {label(d.common.status, c.status)} · {fmt.dateTime(c.submitted_at)}
               </p>
             </div>
             {rejecting === c.id ? (
               <div className="flex w-full flex-wrap items-end gap-2 md:w-auto">
-                <Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t.coverRejectReason} className="w-64" />
+                <Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t.coverRejectReason} aria-label={t.coverRejectReason} className="w-full sm:w-64" />
                 <Button size="sm" variant="danger" disabled={why.trim().length < 5} onClick={() => decide(c.id, false)}>
                   {d.common.reject}
                 </Button>
@@ -291,7 +293,7 @@ function ChangesQueue() {
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{c.title}</p>
                 <p className="text-xs text-b2b-muted">
-                  {c.artist_name} · {c.status} · {fmt.dateTime(c.submitted_at)}
+                  {c.artist_name} · {label(d.common.status, c.status)} · {fmt.dateTime(c.submitted_at)}
                 </p>
                 <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                   {Object.entries(c.changes.release ?? {}).map(([k, v]) => (
@@ -320,7 +322,7 @@ function ChangesQueue() {
               </div>
               {rejecting === c.id ? (
                 <div className="flex w-full flex-wrap items-end gap-2 md:w-auto">
-                  <Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t.changesRejectReason} className="w-64" />
+                  <Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t.changesRejectReason} aria-label={t.changesRejectReason} className="w-full sm:w-64" />
                   <Button size="sm" variant="danger" disabled={why.trim().length < 5} onClick={() => decide(c.id, false)}>
                     {d.common.reject}
                   </Button>
@@ -394,7 +396,7 @@ function NameQueue() {
             </div>
             {rejecting === r.artist_id ? (
               <div className="flex w-full flex-wrap items-end gap-2 md:w-auto">
-                <Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t.namesRejectReason} aria-label={t.namesRejectReason} className="w-64 max-w-full" />
+                <Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t.namesRejectReason} aria-label={t.namesRejectReason} className="w-full sm:w-64" />
                 <Button size="sm" variant="danger" loading={busy === r.artist_id} disabled={why.trim().length < 5} onClick={() => decide(r.artist_id, false)}>
                   {d.common.reject}
                 </Button>
@@ -456,9 +458,11 @@ export function AdminQc() {
         title={t.title}
         subtitle={t.subtitle}
         actions={
-          <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-44">
+          <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={d.common.filterStatus} className="w-full sm:w-44">
             {['IN_REVIEW', 'SCHEDULED', 'LIVE', 'REJECTED', 'TAKEN_DOWN'].map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {label(d.common.status, s)}
+              </option>
             ))}
           </Select>
         }
@@ -479,7 +483,7 @@ export function AdminQc() {
                     {r.explicit && <Badge>E</Badge>}
                   </div>
                   <p className="text-sm text-b2b-muted">
-                    {r.artist.name} · {r.type} · {r.genre} · {r.label ?? t.independent} · {t.releasedOn(fmt.date(r.release_date))}
+                    {r.artist.name} · {label(d.common.status, r.type)} · {r.genre} · {r.label ?? t.independent} · {t.releasedOn(fmt.date(r.release_date))}
                   </p>
                   <ol className="mt-2 space-y-1 text-sm">
                     {r.tracks.map((t) => (
@@ -574,9 +578,11 @@ export function AdminKyc() {
         title={t.title}
         subtitle={t.subtitle}
         actions={
-          <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-40">
+          <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={d.common.filterStatus} className="w-full sm:w-40">
             {['PENDING', 'VERIFIED', 'REJECTED'].map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {label(d.common.status, s)}
+              </option>
             ))}
           </Select>
         }
@@ -591,7 +597,7 @@ export function AdminKyc() {
               <td className="px-4 py-3">{k.business_name ?? '—'}</td>
               <td className="px-4 py-3">{fmt.dateTime(k.created_at)}</td>
               <td className="px-4 py-3">
-                <Badge tone={k.status === 'VERIFIED' ? 'green' : k.status === 'REJECTED' ? 'red' : 'amber'}>{k.status}</Badge>
+                <Badge tone={k.status === 'VERIFIED' ? 'green' : k.status === 'REJECTED' ? 'red' : 'amber'}>{label(d.common.status, k.status)}</Badge>
                 {k.reason && <p className="mt-1 text-xs text-b2b-muted">{k.reason}</p>}
               </td>
               <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -652,14 +658,14 @@ export function AdminDisputes() {
                 {d.kind === 'FORCE_MAJEURE' && <Badge tone="amber">{t.fmBadge}</Badge>} {d.reason}
               </td>
               <td className="px-4 py-3">
-                <Badge tone={d.status === 'OPEN' ? 'red' : 'neutral'}>{d.status}</Badge>
+                <Badge tone={d.status === 'OPEN' ? 'red' : 'neutral'}>{label(dd.common.status, d.status)}</Badge>
                 {d.status === 'OPEN' && d.escalated_at && (
                   <span title={t.escalatedHint(fmt.dateTime(d.escalated_at))}>
                     {' '}
                     <Badge tone="amber">{t.escalated}</Badge>
                   </span>
                 )}
-                {d.outcome && <p className="mt-1 text-xs text-b2b-muted">{d.outcome}</p>}
+                {d.outcome && <p className="mt-1 text-xs text-b2b-muted">{label(dd.common.status, d.outcome)}</p>}
               </td>
               <td className="px-4 py-3 text-right">
                 {d.status === 'OPEN' && (
@@ -1112,7 +1118,7 @@ export function AdminFinance() {
                     <span className="font-bold text-b2b-ink">{tx.kind ?? tx.type ?? tx.description}</span>
                     <span>{fmt.dateTime(tx.created_at)}</span>
                   </div>
-                  {tx.reference_id && <p className="font-mono text-[11px] text-b2b-muted">{t.ref(tx.reference_id)}</p>}
+                  {tx.reference_id && <p className="font-mono text-xs text-b2b-muted">{t.ref(tx.reference_id)}</p>}
                   <table className="mt-2 w-full text-xs">
                     <tbody>
                       {(tx.entries ?? tx.lines ?? []).map((e: any, i: number) => (
@@ -1145,7 +1151,7 @@ function MemberBadge({ u }: { u: Me }) {
   return (
     <div className="flex flex-col items-start gap-0.5">
       <Badge tone={expired ? 'neutral' : memberTone(m)}>{t.member[m]}</Badge>
-      {m !== 'FREE' && u.member_until && <span className={cx('text-[11px]', expired ? 'text-red-600' : 'text-b2b-muted')}>{expired ? t.expired : t.until(fmt.date(u.member_until))}</span>}
+      {m !== 'FREE' && u.member_until && <span className={cx('text-xs', expired ? 'text-red-600' : 'text-b2b-muted')}>{expired ? t.expired : t.until(fmt.date(u.member_until))}</span>}
     </div>
   );
 }
@@ -1294,7 +1300,7 @@ function UserTabs({ value, options, onChange }: { value: UserTab; options: { val
 }
 
 /** Angka kecil di samping label tab. */
-const TabCount = ({ n }: { n: number }) => <span className="min-w-5 bg-b2b-ink/10 px-1 font-label text-[11px] tabular-nums">{n}</span>;
+const TabCount = ({ n }: { n: number }) => <span className="min-w-5 bg-b2b-ink/10 px-1 font-label text-xs tabular-nums">{n}</span>;
 
 /**
  * Halaman detail pengguna `/admin/users/:id` (izin users.view). Tab (di URL `?tab=`): Ringkasan · Keamanan & verifikasi ·
@@ -1390,7 +1396,7 @@ export function AdminUserDetail() {
 
   return (
     <div>
-      <Link to={backTo} className="mb-4 inline-flex items-center gap-1.5 font-label text-[11px] font-bold tracking-[0.08em] text-b2b-muted uppercase hover:text-b2b-ink">
+      <Link to={backTo} className="mb-4 inline-flex items-center gap-1.5 font-label text-xs font-bold tracking-[0.08em] text-b2b-muted uppercase hover:text-b2b-ink">
         <ArrowLeft className="size-3.5" /> {t.backToList}
       </Link>
       <QueryState q={q}>
@@ -1410,7 +1416,7 @@ export function AdminUserDetail() {
                 <>
                   {u.email && <CopyText value={u.email} label={t.copyLabels.email} />}
                   {u.phone && <CopyText value={u.phone} label={t.copyLabels.phone} />}
-                  <CopyText value={u.id} label={t.copyLabels.id} mono className="text-[11px]" />
+                  <CopyText value={u.id} label={t.copyLabels.id} mono className="text-xs" />
                 </>
               }
               actions={
@@ -1603,7 +1609,7 @@ export function AdminUserDetail() {
                             <span className="min-w-0">
                               <span className="font-semibold">{l?.[0] ?? c.purpose}</span>
                               {l?.[1] && <span className="block text-xs text-b2b-muted">{l[1]}</span>}
-                              <span className="block text-[11px] text-b2b-muted">{t.updatedOn(fmt.dateTime(c.updated_at))}</span>
+                              <span className="block text-xs text-b2b-muted">{t.updatedOn(fmt.dateTime(c.updated_at))}</span>
                             </span>
                             <Badge tone={c.granted ? 'green' : 'neutral'}>{c.granted ? t.consentGranted : t.consentDenied}</Badge>
                           </li>
@@ -1622,7 +1628,7 @@ export function AdminUserDetail() {
                   title={t.sections.activity}
                   action={
                     canAudit ? (
-                      <Link to="/admin/audit" className="font-label text-[11px] font-bold tracking-[0.08em] text-rave-accent uppercase hover:underline">
+                      <Link to="/admin/audit" className="font-label text-xs font-bold tracking-[0.08em] text-rave-accent uppercase hover:underline">
                         {t.seeAudit}
                       </Link>
                     ) : undefined
@@ -1636,7 +1642,7 @@ export function AdminUserDetail() {
                           <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
                             <span className="min-w-0">
                               <span className="font-semibold">{t.actions[a.action] ?? a.action}</span>
-                              {t.actions[a.action] && <span className="ml-2 font-mono text-[10px] text-b2b-muted">{a.action}</span>}
+                              {t.actions[a.action] && <span className="ml-2 font-mono text-xs text-b2b-muted">{a.action}</span>}
                               {summary && (
                                 <span className="block truncate text-xs text-b2b-muted" title={summary}>
                                   {summary}
@@ -1785,7 +1791,7 @@ export function AdminUsers() {
             >
               <Icon className="size-4" />
               {t.roleChips[r]}
-              {n != null && <span className={cx('min-w-5 px-1 font-label text-[11px] tabular-nums', on ? 'bg-rave-primary text-rave-ink' : 'bg-b2b-ink/10')}>{n}</span>}
+              {n != null && <span className={cx('min-w-5 px-1 font-label text-xs tabular-nums', on ? 'bg-rave-primary text-rave-ink' : 'bg-b2b-ink/10')}>{n}</span>}
             </button>
           );
         })}
@@ -1916,7 +1922,7 @@ export function AdminVerifications() {
         title={t.title}
         subtitle={t.subtitle}
         actions={
-          <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-44">
+          <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={d.common.filterStatus} className="w-full sm:w-44">
             {['PENDING', 'APPROVED', 'REJECTED', 'REVOKED', 'CANCELLED'].map((st) => (
               <option key={st} value={st}>
                 {t.status[st]}
@@ -2022,14 +2028,14 @@ export function AdminAudit() {
               <td className="px-4 py-2.5 font-mono text-xs">{l.actor_id ? String(l.actor_id).slice(0, 8) + '…' : 'system'}</td>
               <td className="px-4 py-2.5 font-semibold">
                 {l.action}
-                {l.service && <span className="rave-label ml-2 !text-[10px] text-b2b-muted">{l.service}</span>}
-                {l.ip && <span className="block font-mono text-[11px] font-normal text-b2b-muted">{l.ip}</span>}
+                {l.service && <span className="rave-label ml-2 text-xs text-b2b-muted">{l.service}</span>}
+                {l.ip && <span className="block font-mono text-xs font-normal text-b2b-muted">{l.ip}</span>}
               </td>
               <td className="px-4 py-2.5 text-xs">
                 {l.entity}
                 {l.entity_id && <span className="block font-mono text-b2b-muted">{String(l.entity_id).slice(0, 13)}</span>}
               </td>
-              <td className="max-w-md truncate px-4 py-2.5 font-mono text-[11px] text-b2b-muted" title={l.data ? JSON.stringify(l.data) : ''}>
+              <td className="max-w-md truncate px-4 py-2.5 font-mono text-xs text-b2b-muted" title={l.data ? JSON.stringify(l.data) : ''}>
                 {l.data ? JSON.stringify(l.data) : '—'}
               </td>
             </tr>

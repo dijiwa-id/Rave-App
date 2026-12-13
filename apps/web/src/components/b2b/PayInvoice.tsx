@@ -57,7 +57,15 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid?: () 
         </div>
       )}
       {invoice.status === 'PENDING' && gw.isLoading && <p className="mt-4 text-xs text-b2b-muted">{d.preparing}</p>}
-      {invoice.status === 'PENDING' && gw.isError && <p className="mt-4 text-xs text-red-600">{(gw.error as Error).message}</p>}
+      {/* Sesi bayar disiapkan otomatis; bila gagal, beri penjelasan tenang + coba lagi — bukan galat merah sebelum pengguna bertindak. */}
+      {invoice.status === 'PENDING' && gw.isError && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <p className="text-sm text-b2b-muted">{d.prepareFailed}</p>
+          <button type="button" onClick={() => gw.refetch()} disabled={gw.isFetching} className="text-sm font-bold underline disabled:opacity-50">
+            {gw.isFetching ? d.preparing : d.retry}
+          </button>
+        </div>
+      )}
       {invoice.status === 'PENDING' && gw.data?.provider === 'sandbox' && !gw.data.simulate && <p className="mt-4 text-sm text-b2b-muted">{d.unavailable}</p>}
       {invoice.status === 'PENDING' && gw.data?.provider === 'sandbox' && gw.data.simulate && (
         <div className="mt-4 space-y-3">
@@ -95,7 +103,7 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid?: () 
             }}
             onError={(e) => toast.error(e)}
           />
-          <p className="text-[11px] text-b2b-muted">{d.sandbox}</p>
+          <p className="text-xs text-b2b-muted">{d.sandbox}</p>
         </div>
       )}
     </div>

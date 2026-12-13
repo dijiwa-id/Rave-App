@@ -175,7 +175,7 @@ async function createOrder(
     feeAmount: q.total,
     payerUserId: o.payerUserId,
     payerOrgId: o.org.id,
-    description: `${kindLabel} RAVE Pro ${PLAN_LABEL[o.plan]} (${o.cycle === 'YEARLY' ? 'tahunan' : 'bulanan'}) — ${o.org.name}`,
+    description: `${kindLabel} ${o.plan === 'PRO' ? 'RAVE Pro' : `RAVE Pro ${PLAN_LABEL[o.plan]}`} (${o.cycle === 'YEARLY' ? 'tahunan' : 'bulanan'}) — ${o.org.name}`,
     dueAt: o.dueAt,
     metadata: { product: PRO_PRODUCT, order_id: id, org_id: o.org.id, plan: o.plan, cycle: o.cycle, subtotal: q.subtotal, credit: q.credit, ppn: q.ppn, ppn_pct: q.ppn_pct },
   });

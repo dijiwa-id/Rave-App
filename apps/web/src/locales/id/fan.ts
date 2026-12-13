@@ -25,6 +25,7 @@ const fan = {
     gs: {
       title: 'Mulai di RAVE',
       region: 'Panduan memulai',
+      hide: 'Sembunyikan panduan',
       restart: 'Ulang dari awal',
       next: 'Tips berikutnya',
       step: (i: number, n: number) => `Langkah ${i} dari ${n}`,
@@ -561,6 +562,7 @@ const fan = {
     eqOffNote: 'Nyalakan equalizer untuk mengubah kurva.',
     eqDeviceNote: 'Tersimpan di perangkat ini.',
     compactRow: ['Tata letak library ringkas', 'Baris Side A lebih rapat dengan sampul kecil.'],
+    gettingStartedRow: ['Tampilkan panduan Mulai di RAVE', 'Panduan langkah awal di beranda. Aktifkan lagi bila sebelumnya kamu sembunyikan.'],
     autoOpenRow: ['Buka panel Sedang Diputar saat memutar', 'Side B otomatis terbuka di layar lebar ketika lagu mulai diputar.'],
     themeRow: ['Tema', 'Gelap klasik RAVE atau Terang ala poster kertas berwarna. Tersimpan di akunmu — ikut ke desktop & mobile.'],
     themes: { dark: 'Gelap', light: 'Terang', system: 'Ikuti sistem' },

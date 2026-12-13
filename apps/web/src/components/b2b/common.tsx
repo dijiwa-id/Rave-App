@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { BookingStatus } from '@rave/domain/booking';
-import { dict } from '@/lib/i18n';
+import { dict, useDict } from '@/lib/i18n';
 import { artistOrgs, promotorOrgs, useAuth } from '@/stores/auth';
 import type { OrgClaim } from '@/lib/types';
 import { Badge, cx, ErrorState, Spinner } from '@/components/ui';
@@ -32,7 +32,7 @@ export function OrgSwitcher({ orgs, value, onChange, label }: { orgs: OrgClaim[]
   if (!orgs.length) return null;
   return (
     <label className="block">
-      <span className="mb-1 block px-1 text-[11px] font-bold tracking-wide text-b2b-muted uppercase">{label}</span>
+      <span className="mb-1 block px-1 text-xs font-bold tracking-wide text-b2b-muted uppercase">{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)} className="w-full rounded-none border border-b2b-line bg-b2b-bg px-3 py-2 text-sm font-bold text-b2b-ink">
         {orgs.map((o) => (
           <option key={o.id} value={o.id}>
@@ -203,4 +203,10 @@ export function greeting(d = new Date()): string {
   if (h < 15) return g.midday;
   if (h < 18) return g.afternoon;
   return g.evening;
+}
+
+/** Label jenis rilisan (SINGLE/EP/ALBUM → teks bahasa aktif); nilai tak dikenal ditampilkan apa adanya. */
+export function useReleaseTypeLabel() {
+  const m = useDict('b2b').releaseType;
+  return (type: string) => m[type] ?? type;
 }

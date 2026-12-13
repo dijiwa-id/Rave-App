@@ -28,6 +28,7 @@ const fan: Shape<typeof id> = {
     gs: {
       title: 'Getting started',
       region: 'Getting started guide',
+      hide: 'Hide guide',
       restart: 'Start over',
       next: 'Next tip',
       step: (i, n) => `Step ${i} of ${n}`,
@@ -564,6 +565,7 @@ const fan: Shape<typeof id> = {
     eqOffNote: 'Turn the equaliser on to edit the curve.',
     eqDeviceNote: 'Saved on this device.',
     compactRow: ['Compact library layout', 'Tighter Side A rows with small covers.'],
+    gettingStartedRow: ['Show the Getting started guide', 'The first-steps guide on Home. Turn it back on if you hid it earlier.'],
     autoOpenRow: ['Open Now Playing when playing', 'Side B opens automatically on wide screens when a song starts.'],
     themeRow: ['Theme', 'Classic RAVE dark or a colourful paper-poster light. Saved to your account — follows you to desktop & mobile.'],
     themes: { dark: 'Dark', light: 'Light', system: 'Match system' },

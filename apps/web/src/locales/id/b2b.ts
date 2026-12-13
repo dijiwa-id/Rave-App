@@ -47,6 +47,7 @@ const b2b = {
     CAFE_CLUB: 'Café/Club',
     SHOWCASE: 'Showcase',
   },
+  releaseType: { SINGLE: 'Single', EP: 'EP', ALBUM: 'Album' } as Record<string, string>,
   format: { FULL_BAND: 'Full Band', AKUSTIK: 'Akustik', DJ_SOLO: 'DJ/Solo' },
   zone: { DALAM_KOTA: 'Dalam kota', JAWA: 'Jawa', LUAR_JAWA: 'Luar Jawa', LUAR_NEGERI: 'Luar negeri' },
   charts: {
@@ -80,6 +81,8 @@ const b2b = {
     sandbox: 'Mode sandbox: pembayaran disimulasikan melalui webhook payment gateway bertanda tangan.',
     payNow: 'Bayar sekarang',
     preparing: 'Menyiapkan pembayaran…',
+    prepareFailed: 'Pembayaran belum bisa disiapkan saat ini.',
+    retry: 'Coba lagi',
     gatewayNote: 'Anda diarahkan ke halaman pembayaran aman Midtrans (VA, QRIS, e-wallet, kartu). Dana masuk escrow setelah terkonfirmasi.',
     gatewaySandbox: 'Midtrans mode sandbox — gunakan data uji Midtrans, tidak ada uang sungguhan.',
     unavailable: 'Pembayaran online belum tersedia. Hubungi dukungan RAVE.',
@@ -277,6 +280,9 @@ const b2b = {
     budgetLower: 'budget',
   },
   epk: {
+    kicker: 'Electronic Press Kit',
+    backline: 'Backline',
+    inputList: 'Input list',
     metrics: {
       monthly_listeners: 'Pendengar bulanan',
       growth_90d_pct: 'Pertumbuhan 90 hari',
@@ -591,6 +597,7 @@ const b2b = {
       inviteByEmail: 'Undang via email',
       emailPlaceholder: 'nama@email.com',
       role: 'Peran',
+      roles: { OWNER: 'Pemilik', ADMIN: 'Admin', FINANCE: 'Keuangan', MEMBER: 'Anggota', VIEWER: 'Peninjau' } as Record<string, string>,
       invite: 'Undang',
       auditNote: 'Aksi sensitif (ubah rate card, terima offer, tanda tangan, ubah rekening) tercatat di audit log. Owner/Finance wajib MFA.',
       defaultArtist: 'Artis/Band',
@@ -1158,6 +1165,7 @@ const b2b = {
       removeBlock: 'Hapus blok',
     },
     finance: {
+      partyAria: 'Pilih pihak penerima dana',
       sources: { royalty: 'Royalti', offair: 'Off-air', ticket: 'Tiket', merch: 'Merch', tip: 'Tip' },
       title: 'Keuangan',
       payoutRequested: 'Penarikan diajukan',

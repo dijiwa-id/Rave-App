@@ -375,7 +375,7 @@ function FontSettingField({
                 : "border-b2b-line bg-b2b-card hover:border-b2b-ink/60",
             )}
           >
-            <span className="flex items-center justify-between gap-2 font-label text-[10px] font-bold tracking-[0.12em] text-b2b-muted uppercase">
+            <span className="flex items-center justify-between gap-2 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">
               {o.label}
               <span
                 className={cx(
@@ -445,6 +445,7 @@ function SettingControl({
       return (
         <div className="flex max-w-xs items-center gap-2">
           <Input
+            aria-label={def.label}
             type="number"
             inputMode="decimal"
             value={String(value)}
@@ -473,6 +474,7 @@ function SettingControl({
         );
       return (
         <Select
+          aria-label={def.label}
           value={String(value)}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
@@ -488,6 +490,7 @@ function SettingControl({
     case "list":
       return (
         <Input
+          aria-label={def.label}
           value={String(value)}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
@@ -507,6 +510,7 @@ function SettingControl({
     case "text":
       return (
         <Textarea
+          aria-label={def.label}
           value={String(value)}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
@@ -516,6 +520,7 @@ function SettingControl({
     default:
       return (
         <Input
+          aria-label={def.label}
           value={String(value)}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
@@ -707,7 +712,7 @@ export function SettingsEditor({
               className="b2b-surface flex gap-1 overflow-x-auto border border-b2b-line p-1.5 lg:sticky lg:top-6 lg:flex-col lg:self-start lg:overflow-visible lg:p-2"
               aria-label={t.groupsAria}
             >
-              <p className="hidden px-2 pt-1 pb-2 font-label text-[10px] font-bold tracking-[0.14em] text-b2b-muted uppercase lg:block">
+              <p className="hidden px-2 pt-1 pb-2 font-label text-xs font-bold tracking-[0.14em] text-b2b-muted uppercase lg:block">
                 {t.groupsTitle}
               </p>
               {groups.map((g) => {
@@ -748,7 +753,7 @@ export function SettingsEditor({
                       {custom > 0 && !n && !err && (
                         <span
                           className={cx(
-                            "font-label text-[10px] tabular-nums",
+                            "font-label text-xs tabular-nums",
                             on ? "text-b2b-on-ink/70" : "text-b2b-muted",
                           )}
                           title={t.customized(custom)}
@@ -1187,7 +1192,7 @@ function SettingsHistory({
             value={k}
             onChange={(e) => setK(e.target.value)}
             aria-label={t.allSettings}
-            className="!min-h-9 !w-56 !py-1.5 text-sm"
+            className="!min-h-9 !w-full sm:!w-56 !py-1.5 text-sm"
           >
             <option value="">{t.allSettings}</option>
             {SETTINGS.map((s) => (

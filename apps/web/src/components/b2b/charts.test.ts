@@ -43,3 +43,21 @@ describe('xTickIndices (label sumbu X grafik)', () => {
     expect(estimateLabelWidth('30 Nov')).toBeGreaterThan(estimateLabelWidth('1'));
   });
 });
+
+describe('yScale data hitungan', () => {
+  it('tanpa garis pecahan untuk data bilangan bulat kecil', async () => {
+    const { yScale } = await import('./charts');
+    expect(yScale(2, 4, true).ticks).toEqual([0, 1, 2]);
+    expect(yScale(2, 4, false).ticks).toContain(0.5);
+  });
+});
+
+describe('isPartialToday (WIB)', () => {
+  it('membandingkan dengan tanggal WIB, bukan zona browser', async () => {
+    const { isPartialToday } = await import('./charts');
+    const t = Date.parse('2026-12-13T18:00:00Z'); // 14 Des 01:00 WIB
+    expect(isPartialToday('2026-12-14', t)).toBe(true);
+    expect(isPartialToday('2026-12-14T00:00:00Z', t)).toBe(true);
+    expect(isPartialToday('2026-12-13', t)).toBe(false);
+  });
+});

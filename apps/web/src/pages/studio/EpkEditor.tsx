@@ -10,13 +10,13 @@ import { useDict } from '@/lib/i18n';
 import { riderForEditor, type FullRider } from '@/lib/rider';
 
 
-function ListEditor({ items, onChange, placeholder }: { items: string[]; onChange: (v: string[]) => void; placeholder: string }) {
+function ListEditor({ items, onChange, placeholder, label }: { items: string[]; onChange: (v: string[]) => void; placeholder: string; label: string }) {
   const t = useDict('b2b').studio.epkEditor;
   return (
     <div className="space-y-2">
       {items.map((v, i) => (
         <div key={i} className="flex gap-2">
-          <Input value={v} placeholder={placeholder} onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))} />
+          <Input value={v} placeholder={placeholder} aria-label={label} onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))} />
           <button aria-label={t.remove} onClick={() => onChange(items.filter((_, j) => j !== i))} className="text-b2b-muted hover:text-red-600">
             <Trash2 className="size-4" />
           </button>
@@ -139,18 +139,18 @@ export default function EpkEditor() {
                 </div>
               </Card>
               <Card title={t.pressPhotos}>
-                <ListEditor items={f.press_photos} onChange={(v) => setF({ ...f, press_photos: v })} placeholder="https://…/foto.jpg" />
+                <ListEditor items={f.press_photos} onChange={(v) => setF({ ...f, press_photos: v })} placeholder="https://…/foto.jpg" label={t.pressPhotos} />
               </Card>
               <Card title={t.liveVideos}>
-                <ListEditor items={f.videos} onChange={(v) => setF({ ...f, videos: v })} placeholder="https://youtu.be/…" />
+                <ListEditor items={f.videos} onChange={(v) => setF({ ...f, videos: v })} placeholder="https://youtu.be/…" label={t.liveVideos} />
               </Card>
               <Card title={t.pressQuote}>
                 <div className="space-y-2">
                   {f.press_quotes.map((q, i) => (
-                    <div key={i} className="grid grid-cols-[1fr_140px_24px] gap-2">
-                      <Input value={q.quote} placeholder={t.quote} onChange={(e) => setF({ ...f, press_quotes: f.press_quotes.map((x, j) => (j === i ? { ...x, quote: e.target.value } : x)) })} />
-                      <Input value={q.source} placeholder={t.media} onChange={(e) => setF({ ...f, press_quotes: f.press_quotes.map((x, j) => (j === i ? { ...x, source: e.target.value } : x)) })} />
-                      <button aria-label={t.remove} onClick={() => setF({ ...f, press_quotes: f.press_quotes.filter((_, j) => j !== i) })} className="text-b2b-muted hover:text-red-600">
+                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_1.5rem] gap-2 sm:grid-cols-[minmax(0,1fr)_140px_1.5rem]">
+                      <Input value={q.quote} placeholder={t.quote} aria-label={t.quote} onChange={(e) => setF({ ...f, press_quotes: f.press_quotes.map((x, j) => (j === i ? { ...x, quote: e.target.value } : x)) })} />
+                      <Input value={q.source} placeholder={t.media} aria-label={t.media} onChange={(e) => setF({ ...f, press_quotes: f.press_quotes.map((x, j) => (j === i ? { ...x, source: e.target.value } : x)) })} />
+                      <button aria-label={t.remove} onClick={() => setF({ ...f, press_quotes: f.press_quotes.filter((_, j) => j !== i) })} className="text-b2b-muted hover:text-red-600 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1">
                         <Trash2 className="size-4" />
                       </button>
                     </div>
@@ -161,15 +161,15 @@ export default function EpkEditor() {
                 </div>
               </Card>
               <Card title={t.achievements}>
-                <ListEditor items={f.achievements} onChange={(v) => setF({ ...f, achievements: v })} placeholder={t.achievementPlaceholder} />
+                <ListEditor items={f.achievements} onChange={(v) => setF({ ...f, achievements: v })} placeholder={t.achievementPlaceholder} label={t.achievements} />
               </Card>
               <Card title={t.members}>
                 <div className="space-y-2">
                   {f.members.map((m, i) => (
-                    <div key={i} className="grid grid-cols-[1fr_1fr_24px] gap-2">
-                      <Input value={m.name} placeholder={t.name} onChange={(e) => setF({ ...f, members: f.members.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
-                      <Input value={m.role} placeholder={t.rolePlaceholder} onChange={(e) => setF({ ...f, members: f.members.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)) })} />
-                      <button aria-label={t.remove} onClick={() => setF({ ...f, members: f.members.filter((_, j) => j !== i) })} className="text-b2b-muted hover:text-red-600">
+                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_1.5rem] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.5rem]">
+                      <Input value={m.name} placeholder={t.name} aria-label={t.name} onChange={(e) => setF({ ...f, members: f.members.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+                      <Input value={m.role} placeholder={t.rolePlaceholder} aria-label={t.rolePlaceholder} onChange={(e) => setF({ ...f, members: f.members.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)) })} />
+                      <button aria-label={t.remove} onClick={() => setF({ ...f, members: f.members.filter((_, j) => j !== i) })} className="text-b2b-muted hover:text-red-600 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1">
                         <Trash2 className="size-4" />
                       </button>
                     </div>
@@ -230,13 +230,13 @@ export default function EpkEditor() {
                   <div>
                     <p className="mb-2 text-sm font-bold">{t.backline}</p>
                     {rider.backline.map((b, i) => (
-                      <div key={i} className="mb-2 grid grid-cols-[1fr_1fr_auto_24px] items-center gap-2">
-                        <Input value={b.item} placeholder={t.item} onChange={(e) => setRider({ backline: rider.backline.map((x, j) => (j === i ? { ...x, item: e.target.value } : x)) })} />
-                        <Input value={b.spec} placeholder={t.spec} onChange={(e) => setRider({ backline: rider.backline.map((x, j) => (j === i ? { ...x, spec: e.target.value } : x)) })} />
+                      <div key={i} className="mb-2 grid grid-cols-[minmax(0,1fr)_1.5rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_1.5rem]">
+                        <Input value={b.item} placeholder={t.item} aria-label={t.item} onChange={(e) => setRider({ backline: rider.backline.map((x, j) => (j === i ? { ...x, item: e.target.value } : x)) })} />
+                        <Input value={b.spec} placeholder={t.spec} aria-label={t.spec} onChange={(e) => setRider({ backline: rider.backline.map((x, j) => (j === i ? { ...x, spec: e.target.value } : x)) })} />
                         <label className="flex items-center gap-1 text-xs">
                           <input type="checkbox" checked={b.substitutable} onChange={(e) => setRider({ backline: rider.backline.map((x, j) => (j === i ? { ...x, substitutable: e.target.checked } : x)) })} /> {t.subst}
                         </label>
-                        <button aria-label={t.remove} onClick={() => setRider({ backline: rider.backline.filter((_, j) => j !== i) })} className="text-b2b-muted hover:text-red-600">
+                        <button aria-label={t.remove} onClick={() => setRider({ backline: rider.backline.filter((_, j) => j !== i) })} className="text-b2b-muted hover:text-red-600 max-sm:col-start-2 max-sm:row-span-3 max-sm:row-start-1">
                           <Trash2 className="size-4" />
                         </button>
                       </div>
@@ -250,8 +250,8 @@ export default function EpkEditor() {
                     {rider.input_list.map((r, i) => (
                       <div key={i} className="mb-2 grid grid-cols-[48px_1fr_1fr_24px] gap-2">
                         <Input value={r.ch} type="number" aria-label={t.channel} onChange={(e) => setRider({ input_list: rider.input_list.map((x, j) => (j === i ? { ...x, ch: num(e.target.value) } : x)) })} />
-                        <Input value={r.source} placeholder={t.source} onChange={(e) => setRider({ input_list: rider.input_list.map((x, j) => (j === i ? { ...x, source: e.target.value } : x)) })} />
-                        <Input value={r.mic} placeholder={t.mic} onChange={(e) => setRider({ input_list: rider.input_list.map((x, j) => (j === i ? { ...x, mic: e.target.value } : x)) })} />
+                        <Input value={r.source} placeholder={t.source} aria-label={t.source} onChange={(e) => setRider({ input_list: rider.input_list.map((x, j) => (j === i ? { ...x, source: e.target.value } : x)) })} />
+                        <Input value={r.mic} placeholder={t.mic} aria-label={t.mic} onChange={(e) => setRider({ input_list: rider.input_list.map((x, j) => (j === i ? { ...x, mic: e.target.value } : x)) })} />
                         <button aria-label={t.remove} onClick={() => setRider({ input_list: rider.input_list.filter((_, j) => j !== i) })} className="text-b2b-muted hover:text-red-600">
                           <Trash2 className="size-4" />
                         </button>

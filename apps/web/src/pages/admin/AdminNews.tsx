@@ -104,6 +104,7 @@ const payload = (f: Form) => ({
 
 export function AdminNews() {
   const t = useDict('admin').news;
+  const cats = useDict('company').news.categories as Record<string, string>;
   const common = useDict('admin').common;
   const qc = useQueryClient();
   const [status, setStatus] = useState<(typeof STATUSES)[number]>('all');
@@ -174,7 +175,7 @@ export function AdminNews() {
                 <option value="">{t.allCategories}</option>
                 {NEWS_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {cats[c] ?? c}
                   </option>
                 ))}
               </Select>
@@ -196,10 +197,10 @@ export function AdminNews() {
                       </span>
                       <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-b2b-muted">
                         <Badge tone={STATUS_TONE[r.status]}>{t.status[r.status]}</Badge>
-                        <span>{r.category}</span>
+                        <span>{cats[r.category] ?? r.category}</span>
                         <span aria-hidden>·</span>
                         <span>{r.published_at && r.status !== 'draft' ? fmt.date(r.published_at) : fmt.date(r.updated_at)}</span>
-                        {!r.has_en && <span className="text-[10px] tracking-wide uppercase">· {t.noEnglish}</span>}
+                        {!r.has_en && <span className="text-xs tracking-wide uppercase">· {t.noEnglish}</span>}
                       </span>
                     </span>
                   </button>
@@ -246,6 +247,7 @@ function Thumb({ url, className }: { url: string | null; className?: string }) {
 
 function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const t = useDict('admin').news;
+  const cats = useDict('company').news.categories as Record<string, string>;
   const common = useDict('admin').common;
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<NewsCategory>('Rilis');
@@ -272,7 +274,7 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <Select value={category} onChange={(e) => setCategory(e.target.value as NewsCategory)}>
             {NEWS_CATEGORIES.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {cats[c] ?? c}
               </option>
             ))}
           </Select>
@@ -293,6 +295,7 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
 
 function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => void; onDeleted: () => void }) {
   const t = useDict('admin').news;
+  const cats = useDict('company').news.categories as Record<string, string>;
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['admin-news-detail', id], queryFn: () => api<Detail>(`/v1/admin/platform/news/${id}`) });
   const d = q.data;
@@ -384,7 +387,7 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
             </span>
             <span className="ml-auto flex flex-wrap gap-2">
               {d.status === 'published' && (
-                <a href={`/berita/${d.slug}`} target="_blank" rel="noreferrer" className="rave-btn rave-btn--flat inline-flex h-8 items-center gap-1.5 border-b2b-line px-3 text-[11px] text-b2b-ink">
+                <a href={`/berita/${d.slug}`} target="_blank" rel="noreferrer" className="rave-btn rave-btn--flat inline-flex h-8 items-center gap-1.5 border-b2b-line px-3 text-xs text-b2b-ink">
                   <ExternalLink className="size-3.5" /> {t.viewOnSite}
                 </a>
               )}
@@ -449,14 +452,14 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
                   </button>
                 )}
               </div>
-              <p className="mt-1 text-[11px] text-b2b-muted">{t.fImageHint}</p>
+              <p className="mt-1 text-xs text-b2b-muted">{t.fImageHint}</p>
             </div>
             <div className="grid content-start gap-3 sm:grid-cols-2">
               <Field label={t.fCategory}>
                 <Select value={form.category} onChange={(e) => set({ category: e.target.value as NewsCategory })}>
                   {NEWS_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {cats[c] ?? c}
                     </option>
                   ))}
                 </Select>
@@ -666,7 +669,7 @@ function Preview({ form, lang }: { form: Form; lang: Lang }) {
         <CategoryTag c={c.categories[form.category]} />
         <h1 className="mt-4 font-display text-5xl leading-[0.92] uppercase">{x.title || '—'}</h1>
         {x.excerpt && <p className="mt-4 text-lg leading-relaxed text-[#cfc4d8]">{x.excerpt}</p>}
-        <p className="mt-4 font-label text-[10.5px] font-bold tracking-[0.08em] text-white/50 uppercase">
+        <p className="mt-4 font-label text-xs font-bold tracking-[0.08em] text-white/50 uppercase">
           {c.by} {form.author || 'Tim RAVE'} · {t.readMin(readMinutes({ ...x, body }))}
         </p>
         <div className="relative mt-6 aspect-[16/8] overflow-hidden border-2 border-black bg-rave-plum shadow-[8px_8px_0_#F4C21F]">
@@ -682,7 +685,7 @@ function Preview({ form, lang }: { form: Form; lang: Lang }) {
             ) : 'quote' in b ? (
               <blockquote key={i} className="my-8 border-l-4 border-rave-primary bg-[#1e1c1f] p-5">
                 <p className="font-display text-2xl leading-[1.05] uppercase">“{b.quote}”</p>
-                {b.by && <footer className="mt-2 font-label text-[11px] font-bold tracking-[0.1em] text-rave-primary-text uppercase">— {b.by}</footer>}
+                {b.by && <footer className="mt-2 font-label text-xs font-bold tracking-[0.1em] text-rave-primary-text uppercase">— {b.by}</footer>}
               </blockquote>
             ) : (
               <p key={i} className="mt-5 text-[16px] leading-[1.8] whitespace-pre-line text-white/80 first:mt-0">

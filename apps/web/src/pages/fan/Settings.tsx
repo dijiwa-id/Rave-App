@@ -15,6 +15,7 @@ import { OfflineDevices } from '@/components/fan/OfflineDevices';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import { switchLanguage } from '@/components/LanguageSwitch';
 import { Button, confirmDialog, cx, Skeleton, toast } from '@/components/ui';
+import { GS_HIDDEN_KEY, safeGet, safeRemove, safeSet } from '@/lib/storage';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { LOCALES, useDict, useLocale, type Locale } from '@/lib/i18n';
 import { usePlayerTheme } from '@/lib/theme';
@@ -86,6 +87,22 @@ function Row({ label, desc, children, keywords, stack, htmlFor, hideLabel }: { l
       </div>
       {children && <div className={cx('shrink-0', stack && 'w-full')}>{children}</div>}
     </div>
+  );
+}
+
+/** Panduan "Mulai di RAVE" di beranda: tampil kembali / disembunyikan (diingat per perangkat). */
+function GettingStartedToggle({ label }: { label: string }) {
+  const [on, setOn] = useState(() => safeGet(GS_HIDDEN_KEY) !== '1');
+  return (
+    <Toggle
+      on={on}
+      label={label}
+      onChange={(v) => {
+        if (v) safeRemove(GS_HIDDEN_KEY);
+        else safeSet(GS_HIDDEN_KEY, '1');
+        setOn(v);
+      }}
+    />
   );
 }
 
@@ -698,6 +715,9 @@ export default function Settings() {
               </Row>
               <Row label={s.autoOpenRow[0]} desc={s.autoOpenRow[1]} keywords="side b now playing panel">
                 <Toggle on={prefs.autoOpenNowPlaying} onChange={(v) => prefs.set({ autoOpenNowPlaying: v })} label={s.autoOpenRow[0]} />
+              </Row>
+              <Row label={s.gettingStartedRow[0]} desc={s.gettingStartedRow[1]} keywords="getting started panduan mulai beranda home">
+                <GettingStartedToggle label={s.gettingStartedRow[0]} />
               </Row>
               <Row label={s.vinylRow[0]} desc={s.vinylRow[1]} keywords="vinyl animation animasi piringan canvas">
                 <Toggle on={prefs.vinylMotion} onChange={(v) => prefs.set({ vinylMotion: v })} label={s.vinylRow[0]} />

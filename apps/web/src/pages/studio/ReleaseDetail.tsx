@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowLeft, FileText, Pencil, Play, Plus, Trash2, Undo2, 
 import { api, ApiError, fmt } from '@/lib/api';
 import type { Release, Split, Track, TrackAudio } from '@/lib/types';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, toast } from '@/components/ui';
-import { GENRES, QueryState, useCurrentArtist } from '@/components/b2b/common';
+import { GENRES, QueryState, useCurrentArtist, useReleaseTypeLabel } from '@/components/b2b/common';
 import { ReleaseStatusBadge } from './Releases';
 import { AUDIO_ACCEPT, audioDuration, SharesEditor } from './NewRelease';
 import { uploadWithProgress } from '@/lib/upload';
@@ -111,11 +111,11 @@ function ReleaseCover({ r }: { r: Release }) {
       <div className="group relative size-36 shrink-0">
         {r.cover_url ? <img src={r.cover_url} alt={t.coverAlt} className="size-36 rounded-none object-cover shadow" /> : <div className="grid size-36 place-items-center rounded-none bg-b2b-bg text-xs text-b2b-muted">{t.noCover}</div>}
         {r.pending_cover && (
-          <span className="absolute -right-2 -bottom-2 border-2 border-b2b-card bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-black">{t.coverPendingBadge}</span>
+          <span className="absolute -right-2 -bottom-2 border-2 border-b2b-card bg-amber-400 px-1.5 py-0.5 text-xs font-bold text-black">{t.coverPendingBadge}</span>
         )}
       </div>
       {canChange && <UploadButton kind="artwork" label={r.cover_url ? t.changeCover : t.uploadCover} onUploaded={submit} />}
-      {live && canChange && <p className="max-w-36 text-[11px] leading-snug text-b2b-muted">{t.coverLiveHint}</p>}
+      {live && canChange && <p className="max-w-36 text-xs leading-snug text-b2b-muted">{t.coverLiveHint}</p>}
       {r.pending_cover && (
         <div className="max-w-xs border border-amber-400/60 bg-amber-50 p-2 text-xs text-amber-900">
           <div className="flex items-center gap-2">
@@ -176,6 +176,7 @@ function ReleaseMetaEditor({ r, onDone }: { r: Release; onDone: () => void }) {
   const [f, setF] = useState({ title: r.title, type: r.type, release_date: r.release_date, genre: r.genre ?? GENRES[0], label: r.label ?? '', upc: r.upc ?? '', explicit: r.explicit, cover_url: r.cover_url ?? '' });
   const [busy, setBusy] = useState(false);
   const t = useDict('b2b').studio.release;
+  const typeLabel = useReleaseTypeLabel();
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -201,9 +202,11 @@ function ReleaseMetaEditor({ r, onDone }: { r: Release; onDone: () => void }) {
           </div>
           <Field label={t.type}>
             <Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as Release['type'] })}>
-              <option value="SINGLE">Single</option>
-              <option value="EP">EP</option>
-              <option value="ALBUM">Album</option>
+              {(['SINGLE', 'EP', 'ALBUM'] as const).map((k) => (
+                <option key={k} value={k}>
+                  {typeLabel(k)}
+                </option>
+              ))}
             </Select>
           </Field>
           <Field label={t.releaseDate}>
@@ -529,6 +532,7 @@ export default function ReleaseDetail() {
   const [requestChanges, setRequestChanges] = useState(false);
   const [errors, setErrors] = useState<{ path: string; message: string }[]>([]);
   const t = useDict('b2b').studio.release;
+  const typeLabel = useReleaseTypeLabel();
   async function submit() {
     setBusy(true);
     setErrors([]);
@@ -569,7 +573,7 @@ export default function ReleaseDetail() {
             <div className="mb-6 flex flex-wrap items-end gap-5">
               <ReleaseCover r={r} />
               <div className="flex-1">
-                <PageHeader title={r.title} subtitle={`${r.type} · ${r.genre ?? ''} · ${t.releaseOn(fmt.date(r.release_date))}${r.label ? ' · ' + r.label : ''}`} />
+                <PageHeader title={r.title} subtitle={`${typeLabel(r.type)} · ${r.genre ?? ''} · ${t.releaseOn(fmt.date(r.release_date))}${r.label ? ' · ' + r.label : ''}`} />
                 <div className="-mt-4 flex flex-wrap items-center gap-2">
                   <ReleaseStatusBadge status={r.status} />
                   {r.upc && <Badge>UPC {r.upc}</Badge>}

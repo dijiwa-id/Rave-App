@@ -171,7 +171,8 @@ describe('storage privat & signed URL', () => {
     const [p, s] = t.split('.');
     const forged = Buffer.from(JSON.stringify({ k: 'c2/v1-draft.pdf', e: 9999999999 })).toString('base64url');
     expect(verifyFileToken(`${forged}.${s}`)).toBeNull();
-    expect(verifyFileToken(`${p}.x${s.slice(1)}`)).toBeNull();
+    // Karakter pengganti harus beda dari aslinya (sebelumnya selalu 'x' → lolos bila tanda tangan memang diawali 'x', ±1/64).
+    expect(verifyFileToken(`${p}.${s[0] === 'x' ? 'y' : 'x'}${s.slice(1)}`)).toBeNull();
     expect(verifyFileToken('sampah')).toBeNull();
   });
   it('menolak path traversal', () => {

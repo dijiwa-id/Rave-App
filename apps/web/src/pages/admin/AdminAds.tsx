@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { todayWib } from '@/lib/date';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ClipboardCheck, FlaskConical, ImagePlus, Lock, Megaphone, Music, Pause, Pencil, Play, Plus, Send, ShieldCheck, Trash2, X } from 'lucide-react';
@@ -304,7 +305,7 @@ function Campaigns({ onEdit }: { onEdit: (c: Campaign) => void }) {
               <tr key={c.id} className="align-top">
                 <td className="px-4 py-3">
                   <CampaignName c={c} />
-                  {c.created_by_name && <p className="mt-0.5 text-[11px] text-b2b-muted">{t.by(c.created_by_name)}</p>}
+                  {c.created_by_name && <p className="mt-0.5 text-xs text-b2b-muted">{t.by(c.created_by_name)}</p>}
                 </td>
                 <td className="px-4 py-3">
                   <CategoryCell category={c.category} />
@@ -490,7 +491,6 @@ interface Draft {
 
 /** ISO → YYYY-MM-DD (WIB) untuk input tanggal. */
 const toDateInput = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }) : '');
-const todayWib = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 const list = (s: string) =>
   s
     .split(',')
@@ -1034,7 +1034,7 @@ function Policy() {
             <ol className="space-y-2.5">
               {policy?.fixed_rules.map((r, i) => (
                 <li key={i} className="flex gap-3 text-sm">
-                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-b2b-ink text-[11px] font-bold text-b2b-on-ink">{i + 1}</span>
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-b2b-ink text-xs font-bold text-b2b-on-ink">{i + 1}</span>
                   <span>{r}</span>
                 </li>
               ))}
@@ -1071,11 +1071,11 @@ function Policy() {
                   <div key={def.key} className="flex items-start justify-between gap-4 py-2 text-sm">
                     <dt className="min-w-0">
                       <p className="font-semibold">{def.label}</p>
-                      <p className="font-mono text-[11px] text-b2b-muted">{def.key}</p>
+                      <p className="font-mono text-xs text-b2b-muted">{def.key}</p>
                     </dt>
                     <dd className="text-right">
                       <p className="font-bold">{fmtSetting(v, def)}</p>
-                      {changed && <p className="text-[11px] text-b2b-muted">{t.defaultValue(fmtSetting(def.default, def))}</p>}
+                      {changed && <p className="text-xs text-b2b-muted">{t.defaultValue(fmtSetting(def.default, def))}</p>}
                     </dd>
                   </div>
                 );
@@ -1102,7 +1102,7 @@ function Policy() {
                       <li key={c.key} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
                         <span className="min-w-0">
                           <span className="block">{c.label}</span>
-                          {c.license && <span className="block text-[11px] text-b2b-muted">{t.requires(c.license)}</span>}
+                          {c.license && <span className="block text-xs text-b2b-muted">{t.requires(c.license)}</span>}
                         </span>
                         {tier === 'prohibited' ? <Badge tone="red">{t.prohibited}</Badge> : c.blocked ? <Badge tone="amber">{t.blocked}</Badge> : <Badge tone="green">{t.allowed}</Badge>}
                       </li>

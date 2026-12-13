@@ -207,7 +207,7 @@ export function PlatformCategories() {
                     <Tile small name={c.name} color={c.color} image={c.image_url} className="w-14 shrink-0" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-bold text-b2b-ink">{c.name}</p>
-                      <p className="truncate font-mono text-[11px] text-b2b-muted">{c.href}</p>
+                      <p className="truncate font-mono text-xs text-b2b-muted">{c.href}</p>
                       <div className="mt-1.5 flex flex-wrap gap-1">
                         {genreLink ? (
                           c.genres?.length ? (
@@ -223,7 +223,7 @@ export function PlatformCategories() {
                       </div>
                     </div>
                     <div className="hidden w-24 shrink-0 text-right lg:block">
-                      <p className="text-[10.5px] font-semibold tracking-wide text-b2b-muted uppercase">{t.updated}</p>
+                      <p className="text-xs font-semibold tracking-wide text-b2b-muted uppercase">{t.updated}</p>
                       <p className="text-xs text-b2b-ink tabular-nums">{c.updated_at ? fmt.date(c.updated_at) : '—'}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -258,7 +258,7 @@ export function PlatformCategories() {
           <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_200px]">
             <div className="min-w-0 space-y-5">
               <section className="space-y-4">
-                <p className="text-[10.5px] font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.appearance}</p>
+                <p className="text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.appearance}</p>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label={t.name}>
                     <Input
@@ -324,7 +324,7 @@ export function PlatformCategories() {
               </section>
 
               <section className="space-y-4 border-t border-dashed border-b2b-line pt-5">
-                <p className="text-[10.5px] font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.behaviour}</p>
+                <p className="text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.behaviour}</p>
                 <Field label={t.link}>
                   <div className="space-y-2">
                     <div className="inline-flex" role="radiogroup" aria-label={t.link}>
@@ -346,7 +346,7 @@ export function PlatformCategories() {
                         <Input value={draft.href} onChange={(e) => setDraft({ ...draft, href: e.target.value })} className="font-mono" placeholder="/app/podcasts" />
                         <div className="flex flex-wrap gap-1.5">
                           {LINK_PRESETS.map((h) => (
-                            <button key={h} type="button" onClick={() => setDraft({ ...draft, href: h })} className={cx(chip(draft.href === h), 'h-7 px-2.5 text-[11px]')}>
+                            <button key={h} type="button" onClick={() => setDraft({ ...draft, href: h })} className={cx(chip(draft.href === h), 'h-7 px-2.5 text-xs')}>
                               {t.presets[h] ?? h}
                             </button>
                           ))}
@@ -379,7 +379,7 @@ export function PlatformCategories() {
             </div>
             <div className="md:border-l md:border-dashed md:border-b2b-line md:pl-6">
               <div className="md:sticky md:top-0">
-                <p className="mb-2 text-[10.5px] font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.preview}</p>
+                <p className="mb-2 text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.preview}</p>
                 <div className="rave-keep-white bg-[#121212] p-3">
                   <Tile name={draft.name} color={draft.color} image={draft.image_url} className="w-full" />
                 </div>

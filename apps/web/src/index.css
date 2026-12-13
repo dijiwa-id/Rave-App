@@ -8,11 +8,12 @@
  */
 @theme {
   /* Paragraf: Bricolage Grotesque — grotesque indie bergaya majalah DIY, nyaman dibaca panjang. */
-  --font-sans: 'Bricolage Grotesque', 'Archivo', ui-sans-serif, system-ui, sans-serif;
+  /* Fallback emoji & CJK di akhir: judul/nama artis berisi emoji atau aksara Jepang/Tionghoa tidak tampil sebagai kotak. */
+  --font-sans: 'Bricolage Grotesque', 'Archivo', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Noto Sans CJK SC', 'Noto Sans JP';
   /* Primer: Staatliches — huruf poster konstruktivis/Bauhaus 1920-an yang diwarisi flyer & sampul punk/post-punk. Satu bobot (400). */
-  --font-display: 'Staatliches', 'Anton', Impact, 'Arial Narrow', sans-serif;
+  --font-display: 'Staatliches', 'Anton', Impact, 'Arial Narrow', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Noto Sans CJK SC', 'Noto Sans JP';
   /* Sekunder: Space Mono — baris info flyer rave (tanggal, venue, katalog, tombol). */
-  --font-label: 'Space Mono', ui-monospace, 'Courier New', monospace;
+  --font-label: 'Space Mono', ui-monospace, 'Courier New', monospace, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Noto Sans CJK SC', 'Noto Sans JP';
   /* Teks monospasi (ID, slug, kode, angka) memakai font label brand yang di-host sendiri — tidak bergantung font sistem. */
   --font-mono: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Courier New', monospace;
 

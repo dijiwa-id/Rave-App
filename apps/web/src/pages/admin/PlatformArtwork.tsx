@@ -114,14 +114,14 @@ export function PlatformArtwork() {
                       <ImageOff className="size-8" />
                     </div>
                   )}
-                  <figcaption className="absolute bottom-1.5 left-1.5 bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white">
+                  <figcaption className="absolute bottom-1.5 left-1.5 bg-black/70 px-1.5 py-0.5 font-mono text-xs text-white">
                     {r.pending_cover ? t.current : ''} {dims(r.size)}
                   </figcaption>
                 </figure>
                 {r.pending_cover && (
                   <figure className="relative bg-b2b-bg">
                     <img src={r.pending_cover.url} alt="" loading="lazy" className="aspect-square w-full object-cover" />
-                    <figcaption className="absolute bottom-1.5 left-1.5 bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-bold text-black">
+                    <figcaption className="absolute bottom-1.5 left-1.5 bg-amber-400 px-1.5 py-0.5 font-mono text-xs font-bold text-black">
                       {t.proposed} {dims(r.pending_cover.size)}
                     </figcaption>
                   </figure>
@@ -131,7 +131,7 @@ export function PlatformArtwork() {
                 <div>
                   <p className="truncate font-bold">{r.title}</p>
                   <p className="truncate text-xs text-b2b-muted">
-                    {r.artist_name} · {r.status}
+                    {r.artist_name} · {common.status[r.status] ?? r.status}
                     {r.pending_cover && ` · ${t.submittedAt(fmt.dateTime(r.pending_cover.submitted_at))}`}
                   </p>
                 </div>

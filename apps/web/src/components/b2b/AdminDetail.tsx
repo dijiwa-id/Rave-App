@@ -34,7 +34,7 @@ export function Initial({ name }: { name: string }) {
 export function MiniStat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
     <div className="min-w-0 border-2 border-b2b-line bg-b2b-card px-3 py-2" title={hint}>
-      <p className="font-label text-[10px] font-bold tracking-[0.12em] text-b2b-muted uppercase">{label}</p>
+      <p className="font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{label}</p>
       <div className="mt-0.5 text-sm leading-snug font-bold break-words">{value}</div>
     </div>
   );
@@ -51,7 +51,7 @@ export function DetailSection({ title, children, tone, action, className }: { ti
   return (
     <section className={cx('border-2 p-4', tone === 'danger' ? 'border-red-500/40 bg-red-500/[0.04]' : 'border-b2b-line bg-b2b-card', className)}>
       <div className="mb-2 flex items-center justify-between gap-3">
-        <h3 className={cx('font-label text-[11px] font-bold tracking-[0.12em] uppercase', tone === 'danger' ? 'text-red-600' : 'text-b2b-muted')}>{title}</h3>
+        <h3 className={cx('font-label text-xs font-bold tracking-[0.12em] uppercase', tone === 'danger' ? 'text-red-600' : 'text-b2b-muted')}>{title}</h3>
         {action}
       </div>
       {children}

@@ -1,5 +1,6 @@
 ---
 name: rave-money
+model: sonnet
 description: Engineer alur uang & kontrak RAVE — finance (ledger, wallet, payout, escrow, royalti, Midtrans), booking (kontrak, pembatalan, denda, split), ticketing (order, tiket, check-in). Pakai untuk issue area:finance/booking/ticketing dan semua yang menyentuh uang.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---

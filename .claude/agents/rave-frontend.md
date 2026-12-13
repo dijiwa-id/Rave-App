@@ -1,5 +1,6 @@
 ---
 name: rave-frontend
+model: sonnet
 description: Engineer frontend RAVE — apps/web (React 19, Vite, Tailwind v4, TanStack Query, Zustand, React Bits), copy ID/EN, SEO, halaman publik & dasbor. Pakai untuk issue area:web/apps.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---

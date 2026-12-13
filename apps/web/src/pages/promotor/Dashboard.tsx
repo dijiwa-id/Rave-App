@@ -33,7 +33,7 @@ export function KycBanner() {
 function Num({ label, value, prefix }: { label: string; value?: number; prefix?: string }) {
   return (
     <div className="b2b-surface b2b-accent-top min-w-0 rounded-none border border-b2b-line p-4 pt-5">
-      <p className="rave-label truncate !text-[10.5px] text-b2b-muted">{label}</p>
+      <p className="min-h-[2.75em] text-[12px] leading-snug font-bold text-b2b-muted line-clamp-2">{label}</p>
       <p className="mt-2 truncate text-[clamp(1.4rem,2.6vw,1.85rem)] leading-none font-extrabold tracking-tight text-b2b-ink tabular-nums">
         {prefix}
         {value == null ? '—' : <CountUp to={value} separator="." duration={1.1} />}

@@ -246,7 +246,7 @@ export function PlatformDashboard() {
                   <td className="px-4 py-3">
                     <div className="flex max-w-md flex-wrap gap-1">
                       {Object.entries(s.metrics ?? {}).map(([key, v]) => (
-                        <span key={key} className="rounded-none border border-b2b-line bg-b2b-bg px-1.5 py-0.5 font-mono text-[11px]">
+                        <span key={key} className="rounded-none border border-b2b-line bg-b2b-bg px-1.5 py-0.5 font-mono text-xs">
                           {key}: <strong>{typeof v === 'number' ? fmt.num(v) : v}</strong>
                         </span>
                       ))}
@@ -266,7 +266,7 @@ export function PlatformDashboard() {
 function MiniStat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div>
-      <dt className="text-[11px] font-semibold tracking-wide text-b2b-muted uppercase">{label}</dt>
+      <dt className="text-xs font-semibold tracking-wide text-b2b-muted uppercase">{label}</dt>
       <dd className="mt-0.5 font-extrabold text-b2b-ink">{value}</dd>
     </div>
   );
@@ -370,7 +370,7 @@ export function PlatformBus() {
                       <td className="max-w-sm px-4 py-2.5">
                         <details>
                           <summary className="cursor-pointer truncate text-xs text-red-600">{x.error.split('\n')[0]}</summary>
-                          <pre className="mt-2 max-h-60 overflow-auto rounded-none bg-b2b-bg p-2 font-mono text-[11px] whitespace-pre-wrap">{x.error}</pre>
+                          <pre className="mt-2 max-h-60 overflow-auto rounded-none bg-b2b-bg p-2 font-mono text-xs whitespace-pre-wrap">{x.error}</pre>
                         </details>
                       </td>
                       <td className="px-4 py-2.5 text-xs whitespace-nowrap">{x.retry_requested_at ? <Badge tone="blue">{fmt.dateTime(x.retry_requested_at)}</Badge> : '—'}</td>
@@ -618,7 +618,7 @@ function AddAdminModal({ open, onClose, onPick }: { open: boolean; onClose: () =
             <p className="text-sm font-bold">{sel.display_name}</p>
             <p className="text-xs text-b2b-muted">{sel.email}</p>
           </div>
-          <div className="w-56">
+          <div className="w-full sm:w-56">
             <RoleSelect value={role ?? ''} onChange={setRole} allowNone={false} />
           </div>
           <Button variant="ink" disabled={!role} onClick={() => role && onPick(sel, role)}>

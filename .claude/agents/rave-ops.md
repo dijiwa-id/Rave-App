@@ -1,5 +1,6 @@
 ---
 name: rave-ops
+model: sonnet
 description: DevOps/SRE RAVE — Docker image & compose, nginx, VPS rave.danantrex.my.id (rave-deploy), monitoring, backup off-site, CI/GHCR, performa server. Pakai untuk issue area:ops/infra dan setiap pertanyaan deploy/server.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---

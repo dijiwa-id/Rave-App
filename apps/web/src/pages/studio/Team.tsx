@@ -122,7 +122,7 @@ export function TeamPanel({ orgId, myRole }: { orgId: string; myRole?: string })
               <td className="px-4 py-2.5 font-semibold">{m.display_name ?? '—'}</td>
               <td className="px-4 py-2.5">{m.email}</td>
               <td className="px-4 py-2.5">
-                <Badge>{m.role}</Badge>
+                <Badge>{t.roles[m.role] ?? m.role}</Badge>
               </td>
               <td className="px-4 py-2.5">{fmt.date(m.joined_at ?? m.created_at)}</td>
             </tr>
@@ -138,10 +138,11 @@ export function TeamPanel({ orgId, myRole }: { orgId: string; myRole?: string })
           </div>
           <Field label={t.role}>
             <Select value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="ADMIN">Admin</option>
-              <option value="FINANCE">Finance</option>
-              <option value="MEMBER">Member</option>
-              <option value="VIEWER">Viewer</option>
+              {['ADMIN', 'FINANCE', 'MEMBER', 'VIEWER'].map((r) => (
+                <option key={r} value={r}>
+                  {t.roles[r]}
+                </option>
+              ))}
             </Select>
           </Field>
           <Button variant="ink" type="submit" loading={busy}>

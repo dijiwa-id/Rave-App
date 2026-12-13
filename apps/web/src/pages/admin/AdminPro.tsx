@@ -17,6 +17,7 @@ const TONE = { ACTIVE: 'green', PAST_DUE: 'amber', EXPIRED: 'neutral', CANCELLED
 /** Back Office → RAVE Pro: langganan organisasi, MRR, paket komplimen & pencabutan (izin finance.view / billing.manage). */
 export function AdminPro() {
   const t = useDict('admin').pro;
+  const filterStatus = useDict('admin').common.filterStatus;
   const orgTypes = useDict('admin').users.orgTypes;
   const user = useAuth((s) => s.user);
   const manage = can(user, 'billing.manage');
@@ -75,9 +76,9 @@ export function AdminPro() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-b2b-muted" />
-              <Input className="h-8 w-48 pl-7 text-xs" placeholder={t.search} value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Input className="h-8 w-full pl-7 text-xs sm:w-48" placeholder={t.search} aria-label={t.search} value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
-            <Select className="h-8 w-40 text-xs" value={status} onChange={(e) => setStatus(e.target.value as Status)}>
+            <Select className="h-8 w-full text-xs sm:w-40" aria-label={filterStatus} value={status} onChange={(e) => setStatus(e.target.value as Status)}>
               {(['ALL', 'ACTIVE', 'PAST_DUE', 'EXPIRED', 'CANCELLED'] as const).map((k) => (
                 <option key={k} value={k}>
                   {t.status[k]}
@@ -258,7 +259,7 @@ function DetailModal({ row, manage, onClose, onRevoke }: { row: AdminProRow; man
               <span>
                 {d.users.orgTypes[row.org_type] ?? row.org_type} · {t.since(fmt.date(row.started_at))}
               </span>
-              <CopyText value={row.org_id} label={t.orgId} mono className="text-[11px]" />
+              <CopyText value={row.org_id} label={t.orgId} mono className="text-xs" />
             </>
           }
           actions={
@@ -312,7 +313,7 @@ function DetailModal({ row, manage, onClose, onRevoke }: { row: AdminProRow; man
                     </td>
                     <td className="whitespace-nowrap tabular-nums">
                       {fmt.idr(o.total)}
-                      {o.ppn > 0 && <span className="block text-[11px] text-b2b-muted">PPN {fmt.idr(o.ppn)}</span>}
+                      {o.ppn > 0 && <span className="block text-xs text-b2b-muted">PPN {fmt.idr(o.ppn)}</span>}
                     </td>
                   </tr>
                 ))}

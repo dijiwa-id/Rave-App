@@ -57,9 +57,9 @@ function ShaLine({ label, sha }: { label: string; sha: string }) {
   const d = useDict('b2b').booking.contractDoc;
   return (
     <div className="min-w-0">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-b2b-muted">{label}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-b2b-muted">{label}</p>
       <div className="mt-0.5 flex items-start gap-2">
-        <code className="min-w-0 flex-1 font-mono text-[11px] break-all">{sha}</code>
+        <code className="min-w-0 flex-1 font-mono text-xs break-all">{sha}</code>
         <button
           type="button"
           className="inline-flex shrink-0 items-center gap-1 text-xs text-b2b-muted hover:text-b2b-ink"
@@ -103,7 +103,7 @@ function ContractDocument({ contract }: { contract: Contract }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-b2b-line pb-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-b2b-muted">{d.title}</p>
+          <p className="text-xs font-semibold uppercase tracking-[.18em] text-b2b-muted">{d.title}</p>
           <p className="mt-0.5 font-mono text-sm font-bold break-all">{v.contract_no ?? contract.contract_no ?? contract.id}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <Badge tone={final ? 'green' : 'amber'}>{final ? d.final : d.draft}</Badge>
@@ -288,7 +288,7 @@ export function BookingDetail({ id }: { id: string }) {
           {HAPPY.map((s, i) => (
             <li key={s} className="min-w-[88px] flex-1">
               <div className={cx('h-1.5 rounded-full', stepIdx >= i ? 'bg-emerald-500' : stepIdx === -1 ? 'bg-stone-200' : 'bg-b2b-bg')} />
-              <p className={cx('mt-1.5 text-[11px] leading-tight font-semibold', stepIdx === i ? 'text-b2b-ink' : 'text-b2b-muted')}>{bookingStatusLabel(s)}</p>
+              <p className={cx('mt-1.5 text-xs leading-tight font-semibold', stepIdx === i ? 'text-b2b-ink' : 'text-b2b-muted')}>{bookingStatusLabel(s)}</p>
             </li>
           ))}
         </ol>
@@ -493,9 +493,9 @@ export function BookingDetail({ id }: { id: string }) {
             <Card title={d.contract}>
               <p className="text-xs text-b2b-muted">{d.templateVersion(String(b.contract.template_version))}</p>
               {isLegacyContract(b.contract) ? (
-                <p className="mt-1 font-mono text-[11px] break-all text-b2b-muted">SHA-256 {b.contract.sha256}</p>
+                <p className="mt-1 font-mono text-xs break-all text-b2b-muted">SHA-256 {b.contract.sha256}</p>
               ) : (
-                b.contract.contract_no && <p className="mt-1 font-mono text-[11px] break-all text-b2b-muted">{b.contract.contract_no} · v{b.contract.version ?? 1}</p>
+                b.contract.contract_no && <p className="mt-1 font-mono text-xs break-all text-b2b-muted">{b.contract.contract_no} · v{b.contract.version ?? 1}</p>
               )}
               <Button variant="outline-ink" size="sm" className="mt-3" onClick={() => setContractOpen(true)}>
                 {d.viewContract}
@@ -613,29 +613,29 @@ function Thread({ booking: b }: { booking: Booking }) {
           it.kind === 'offer' ? (
             <li key={i} className={cx('flex', mine(it.o.by_party) ? 'justify-end' : 'justify-start')}>
               <div className={cx('max-w-[85%] rounded-none border p-3', mine(it.o.by_party) ? 'border-b2b-ink bg-b2b-ink text-b2b-on-ink' : 'border-b2b-line bg-b2b-bg')}>
-                <p className="text-[11px] font-bold tracking-wide uppercase opacity-70">{it.o.by_party === 'promotor' ? d.promotorOffer : d.managementOffer}</p>
+                <p className="text-xs font-bold tracking-wide uppercase ">{it.o.by_party === 'promotor' ? d.promotorOffer : d.managementOffer}</p>
                 <p className="text-lg font-extrabold">{fmt.idr(it.o.fee)}</p>
                 <p className="text-xs opacity-80">
                   {d.offerTerms(it.o.dp_pct, it.o.settlement_days_before)}
                 </p>
                 {it.o.rider_notes && <p className="mt-1 text-xs opacity-80">{d.rider(it.o.rider_notes)}</p>}
                 {it.o.message && <p className="mt-1 text-sm">{it.o.message}</p>}
-                <p className="mt-1 text-[10px] opacity-60">{fmt.dateTime(it.o.created_at)}</p>
+                <p className="mt-1 text-xs ">{fmt.dateTime(it.o.created_at)}</p>
               </div>
             </li>
           ) : (
             <li key={i} className={cx('flex', mine(it.m.by_party) ? 'justify-end' : 'justify-start')}>
               <div className={cx('max-w-[85%] rounded-none px-3.5 py-2 text-sm', mine(it.m.by_party) ? 'bg-emerald-50' : 'bg-b2b-bg')}>
-                <p className="text-[11px] font-bold text-b2b-muted">{it.m.author_name}</p>
+                <p className="text-xs font-bold text-b2b-muted">{it.m.author_name}</p>
                 <p className="whitespace-pre-wrap">{it.m.body}</p>
-                <p className="mt-0.5 text-[10px] text-b2b-muted">{fmt.dateTime(it.m.created_at)}</p>
+                <p className="mt-0.5 text-xs text-b2b-muted">{fmt.dateTime(it.m.created_at)}</p>
               </div>
             </li>
           ),
         )}
       </ul>
       <div className="mt-3 flex gap-2">
-        <Input value={body} onChange={(e) => setBody(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void send()} placeholder={d.messagePlaceholder} />
+        <Input value={body} onChange={(e) => setBody(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void send()} placeholder={d.messagePlaceholder} aria-label={d.messagePlaceholder} />
         <Button variant="ink" loading={sending} onClick={send}>
           {d.send}
         </Button>
@@ -732,7 +732,7 @@ function RatingCard({ booking: b, run, busy }: { booking: Booking; run: ReturnTy
             </div>
             );
           })}
-          <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder={d.commentOptional} />
+          <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder={d.commentOptional} aria-label={d.commentOptional} />
           <Button
             variant="ink"
             disabled={keys.some((k) => !scores[k])}
@@ -856,7 +856,7 @@ export function BookingList({ side, artistId, orgId, basePath }: { side: 'artist
                 </div>
                 <div className="text-right">
                   <p className="text-sm font-extrabold">{fmt.idrShort(b.latest_fee ?? b.budget)}</p>
-                  <p className="text-[11px] text-b2b-muted">{b.latest_fee ? d.lastOffer : d.budgetLower}</p>
+                  <p className="text-xs text-b2b-muted">{b.latest_fee ? d.lastOffer : d.budgetLower}</p>
                 </div>
                 <BookingStatusBadge status={b.status} />
               </Link>

@@ -1,5 +1,6 @@
 ---
 name: rave-backend
+model: sonnet
 description: Engineer backend RAVE untuk service iam, catalog, playback, library, notification, platform, ads, live (Fastify + TypeScript + Postgres). Pakai untuk issue berlabel area:iam/catalog/playback/library/notification/ads/live.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
