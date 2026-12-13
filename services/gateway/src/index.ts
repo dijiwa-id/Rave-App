@@ -321,11 +321,13 @@ for (const [prefix, upstream] of ROUTES) {
       // `Expect: 100-continue` (dikirim curl/klien mobile untuk body besar) tidak didukung undici → 500.
       // Node sudah menjawab 100 Continue ke klien, jadi header ini tidak perlu diteruskan ke upstream.
       rewriteRequestHeaders: (req, headers) => {
-        const { expect: _expect, ...rest } = headers;
+        const { expect: _expect, 'x-forwarded-host': _clientFwdHost, ...rest } = headers;
         // reply-from mengganti Host menjadi host upstream (mis. iam:4001). Host publik asli diteruskan lewat
         // X-Forwarded-Host — dipakai iam (canonicalStartUrl, login sosial); tanpanya /oauth/:provider/start
         // mengalihkan ke dirinya sendiri tanpa henti di produksi (Docker) hingga kena rate limit 429.
-        const fwdHost = (req.headers['x-forwarded-host'] as string | undefined) ?? req.headers.host;
+        // Sumbernya selalu Host yang diterima gateway (nginx: `proxy_set_header Host $host`), TIDAK PERNAH
+        // X-Forwarded-Host kiriman klien: nilai itu bisa dipalsukan dan akan diteruskan nginx apa adanya.
+        const fwdHost = req.headers.host;
         return { ...rest, 'x-request-id': req.id, 'x-forwarded-for': req.ip, ...(fwdHost ? { 'x-forwarded-host': fwdHost } : {}) };
       },
       onError: (reply, { error }) => upstreamError(reply, error, upstream),
