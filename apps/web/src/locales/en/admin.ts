@@ -51,6 +51,7 @@ const admin: Shape<typeof id> = {
     qcPending: 'Releases awaiting QC',
     kycPending: 'Pending KYC',
     disputesOpen: 'Open disputes',
+    disputesEscalated: 'Escalated disputes',
     ledger: 'Ledger',
     balanced: 'Balanced',
     mismatch: 'MISMATCH',

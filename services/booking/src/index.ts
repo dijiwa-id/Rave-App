@@ -32,7 +32,8 @@ const svc = createService({
     `SELECT (SELECT count(*) FROM bookings WHERE status NOT IN ('DRAFT','SETTLED','DECLINED','WITHDRAWN','EXPIRED','CANCELLED_BY_PROMOTOR','CANCELLED_BY_ARTIST','FORCE_MAJEURE'))::int AS bookings_active,
               (SELECT count(*) FROM bookings WHERE status = 'SETTLED')::int AS bookings_settled,
               (SELECT coalesce(sum(agreed_fee), 0) FROM bookings WHERE agreed_fee IS NOT NULL AND status IN ('BOOKED','BOOKED_AND_SECURED','AT_RISK','SHOW_DAY','COMPLETED','SETTLED'))::bigint AS gmv_offair,
-              (SELECT count(*) FROM disputes WHERE status = 'OPEN')::int AS disputes_open`,
+              (SELECT count(*) FROM disputes WHERE status = 'OPEN')::int AS disputes_open,
+              (SELECT count(*) FROM disputes WHERE status = 'OPEN' AND escalated_at IS NOT NULL)::int AS disputes_escalated`,
   )) ?? {},
   seed,
   // SIGTERM/SIGINT → service-kit menutup HTTP & bus lalu memanggil ini: jangan tinggalkan proses Chromium yatim.

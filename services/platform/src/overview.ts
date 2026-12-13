@@ -27,6 +27,7 @@ const KPI_KEYS = [
   'ticket_gmv',
   'kyc_pending',
   'disputes_open',
+  'disputes_escalated',
   'streams_live',
   'live_viewers',
 ] as const;
@@ -124,6 +125,8 @@ export async function overviewRoutes(app: FastifyInstance, { db }: ServiceContex
       const backupHours = settings.num('storage.backup_interval_hours');
       if (settings.bool('storage.backup_enabled') && (!lastBackup || Date.now() - new Date(lastBackup).getTime() > 2 * backupHours * 3600_000))
         alerts.push({ level: 'warning', message: lastBackup ? 'Backup terakhir sudah melewati 2× interval' : 'Belum ada backup database', href: '/admin/platform/backups' });
+      // Dieskalasi (#79) = melewati tenggat booking.dispute_escalation_days tanpa putusan → alert terpisah & lebih tinggi.
+      if (kpis.disputes_escalated) alerts.push({ level: 'critical', message: `${kpis.disputes_escalated} dispute dieskalasi melewati tenggat — butuh putusan mediator`, href: '/admin/disputes' });
       if (kpis.disputes_open) alerts.push({ level: 'warning', message: `${kpis.disputes_open} dispute menunggu keputusan`, href: '/admin/disputes' });
       if (kpis.kyc_pending) alerts.push({ level: 'info', message: `${kpis.kyc_pending} pengajuan KYC menunggu verifikasi`, href: '/admin/kyc' });
       if (kpis.releases_in_review) alerts.push({ level: 'info', message: `${kpis.releases_in_review} rilis menunggu QC`, href: '/admin/qc' });
