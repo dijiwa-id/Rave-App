@@ -445,6 +445,17 @@ export function consumers(ctx: ServiceContext): Consumers {
         link: '/app/tickets',
       });
     },
+    // #26: pemegang tiket diberi tahu saat event dibatalkan; refund penuh berjalan otomatis (konfirmasi dana lewat finance.refund.completed).
+    'ticketing.event.cancelled': async (e, tx) => {
+      const p = e.payload;
+      if (!p.userIds?.length) return;
+      await notifyUsers(tx, p.userIds, e.id, {
+        category: 'event',
+        title: 'Event dibatalkan',
+        body: `${p.title} dibatalkan penyelenggara. Refund penuh (termasuk biaya layanan) diproses otomatis ke metode pembayaran asalmu${p.refundSlaDays ? ` dalam ${p.refundSlaDays} hari kerja` : ''}. Alasan: ${p.reason}`,
+        link: '/app/tickets',
+      });
+    },
     'ticketing.event.rescheduled': async (e, tx) => {
       const p = e.payload;
       const when = new Date(p.startsAt).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' });

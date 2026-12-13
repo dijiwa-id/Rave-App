@@ -6,6 +6,7 @@ import {
   audit,
   badRequest,
   conflict,
+  callService,
   forbidden,
   HttpError,
   isAdmin,
@@ -37,7 +38,11 @@ const ticketTypeBody = z.object({
   quota: z.number().int().min(1).max(200_000),
   max_per_account: z.number().int().min(1).max(20).default(4),
   sale_starts_at: z.string().datetime({ offset: true }).nullable().optional(),
+  sale_ends_at: z.string().datetime({ offset: true }).nullable().optional(),
   presale: z.boolean().optional(),
+}).refine((t) => !t.sale_starts_at || !t.sale_ends_at || new Date(t.sale_ends_at) > new Date(t.sale_starts_at), {
+  message: 'Akhir penjualan harus setelah awal penjualan',
+  path: ['sale_ends_at'],
 });
 const eventBody = z.object({
   org_id: z.string().uuid(),
@@ -328,7 +333,11 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         // Reservasi berjalan dihentikan; bila pembayarannya tetap masuk, consumer pembayaran me-refund otomatis.
         const held = await tx.query(`UPDATE orders SET status = 'CANCELLED' WHERE event_id = $1 AND status = 'RESERVED' RETURNING id`, [e.id]);
         for (const o of held.rows) await releaseReservation(tx, o.id);
-        await publish(tx, 'ticketing.event.cancelled', e.id, { eventId: e.id, orgId: e.org_id, title: e.title, reason: b.reason });
+        // Pemegang tiket (order PAID) ikut di payload agar notification memberi tahu mereka (#26), pola sama dengan reschedule.
+        const holders = (await tx.query(`SELECT DISTINCT user_id FROM orders WHERE event_id = $1 AND status = 'PAID'`, [e.id])).rows.map((r) => r.user_id);
+        await publish(tx, 'ticketing.event.cancelled', e.id, {
+          eventId: e.id, orgId: e.org_id, title: e.title, reason: b.reason, userIds: holders, refundSlaDays: settings.num('refund.event_cancel_sla_days'),
+        });
         const refunded = await refundCancelledOrders(tx, e.id, 500); // sisanya (event besar) diteruskan job refund-cancelled-events
         const paid = (await tx.query(`SELECT count(*)::int AS n FROM orders WHERE event_id = $1 AND status = 'PAID'`, [e.id])).rows[0].n;
         await audit(tx, { actorId: req.user!.sub, action: 'event.cancel', entity: 'event', entityId: e.id, data: { reason: b.reason, refunded, reservations_released: held.rowCount } });
@@ -365,6 +374,25 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const prev = await stored(pool);
       if (prev) return replay(prev);
 
+      // Presale (#26): kategori presale hanya untuk pengikut salah satu artis line-up. Diperiksa SEBELUM tx fase 1
+      // (fase 1 tanpa panggilan keluar); kegagalan library → presale ditolak (gagal tertutup), kategori lain tidak terdampak.
+      const presaleEligible = await (async () => {
+        const pre = await pool.query(
+          `SELECT e.artist_ids FROM ticket_types t JOIN events e ON e.id = t.event_id WHERE t.event_id = $1 AND t.id = ANY($2::uuid[]) AND t.presale LIMIT 1`,
+          [b.event_id, b.items.map((i) => i.ticket_type_id)],
+        );
+        if (!pre.rows.length) return true; // tidak ada kategori presale di pesanan
+        const artistIds: string[] = pre.rows[0].artist_ids ?? [];
+        if (!artistIds.length) return false;
+        try {
+          const r = await callService<{ following: string[] }>('ticketing', 'library', `/internal/follows?user_id=${userId}&artist_ids=${artistIds.join(',')}`);
+          return r.following.length > 0;
+        } catch (err) {
+          req.log.warn({ err: (err as Error).message }, 'cek follower presale gagal');
+          return false;
+        }
+      })();
+
       // ---- Fase 1: validasi + reservasi atomik (tanpa panggilan keluar) ----
       const p1 = await db.tx(async (tx) => {
         await lockKey(tx);
@@ -389,6 +417,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           const t = (await tx.query(`SELECT * FROM ticket_types WHERE id = $1 AND event_id = $2 FOR UPDATE`, [typeId, e.id])).rows[0];
           if (!t) throw badRequest('Kategori tiket tidak valid');
           if (t.sale_starts_at && new Date(t.sale_starts_at) > new Date()) throw unprocessable(`Penjualan ${t.name} belum dibuka`);
+          if (t.sale_ends_at && new Date(t.sale_ends_at) <= new Date()) throw unprocessable(`Penjualan ${t.name} sudah ditutup`);
+          if (t.presale && !presaleEligible) throw forbidden(`${t.name} khusus pengikut artis di line-up — ikuti artisnya untuk ikut presale`);
           // Batas pembelian per akun (REQ-TIX-01) — hitung PAID + reservasi aktif
           const owned = (
             await tx.query(
@@ -666,8 +696,8 @@ async function insertTypes(tx: Client, eventId: string, types: z.infer<typeof ti
   for (let i = 0; i < types.length; i++) {
     const t = types[i];
     await tx.query(
-      `INSERT INTO ticket_types (id, event_id, name, price, quota, max_per_account, sale_starts_at, presale, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [uuidv7(), eventId, t.name, t.price, t.quota, t.max_per_account, t.sale_starts_at ?? null, t.presale ?? false, i],
+      `INSERT INTO ticket_types (id, event_id, name, price, quota, max_per_account, sale_starts_at, sale_ends_at, presale, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [uuidv7(), eventId, t.name, t.price, t.quota, t.max_per_account, t.sale_starts_at ?? null, t.sale_ends_at ?? null, t.presale ?? false, i],
     );
   }
 }

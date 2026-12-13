@@ -190,7 +190,7 @@ export interface DomainEvents {
   'ticketing.ticket.checked_in': { ticketId: string; eventId: string; gate: string };
   // Event lewat ends_at → COMPLETED; finance mencairkan escrow tiket ke promotor setelah jendela dispute.
   'ticketing.event.completed': { eventId: string; orgId: string; endedAt: string };
-  'ticketing.event.cancelled': { eventId: string; orgId: string; title: string; reason: string };
+  'ticketing.event.cancelled': { eventId: string; orgId: string; title: string; reason: string; userIds?: string[]; refundSlaDays?: number };
   /** Jadwal/venue event PUBLISHED berubah. `userIds` = pemegang tiket (dipecah per batch bila banyak). */
   'ticketing.event.rescheduled': { eventId: string; title: string; startsAt: string; venueName: string; city: string; optOutUntil: string | null; userIds: string[] };
   /** Ticketing sudah membatalkan tiket order ini; finance mengembalikan dana sesuai porsi. */

@@ -278,6 +278,7 @@ export default function EventDetail() {
               {e.ticket_types.map((t) => {
                 const n = qty[t.id] ?? 0;
                 const notYet = t.sale_starts_at && new Date(t.sale_starts_at).getTime() > now;
+                const closed = !!t.sale_ends_at && new Date(t.sale_ends_at).getTime() <= now;
                 const soldOut = t.remaining <= 0;
                 const max = Math.min(t.max_per_account, t.remaining);
                 return (
@@ -290,8 +291,9 @@ export default function EventDetail() {
                         </p>
                         <p className={cx('text-sm', t.price === 0 && 'font-bold text-rave-primary-text')}>{fmt.price(t.price)}</p>
                         <p className="text-xs text-rave-muted">
-                          {soldOut ? d.event.soldOut : notYet ? d.event.opens(fmt.dateTime(t.sale_starts_at)) : d.event.remaining(fmt.num(t.remaining), t.max_per_account)}
+                          {soldOut ? d.event.soldOut : closed ? d.event.closed : notYet ? d.event.opens(fmt.dateTime(t.sale_starts_at)) : d.event.remaining(fmt.num(t.remaining), t.max_per_account)}
                         </p>
+                        {t.presale && !closed && <p className="text-xs text-rave-muted">{d.event.presaleRule}</p>}
                       </div>
                       <div className="flex items-center gap-2">
                         <button aria-label={d.event.decrease(t.name)} disabled={!n} onClick={() => setQty({ ...qty, [t.id]: n - 1 })} className="grid size-8 place-items-center rounded-full border border-white/30 disabled:opacity-30">
@@ -300,7 +302,7 @@ export default function EventDetail() {
                         <span className="w-5 text-center font-bold tabular-nums" aria-live="polite">
                           {n}
                         </span>
-                        <button aria-label={d.event.increase(t.name)} disabled={soldOut || !!notYet || n >= max} onClick={() => setQty({ ...qty, [t.id]: n + 1 })} className="grid size-8 place-items-center rounded-full border border-white/30 disabled:opacity-30">
+                        <button aria-label={d.event.increase(t.name)} disabled={soldOut || closed || !!notYet || n >= max} onClick={() => setQty({ ...qty, [t.id]: n + 1 })} className="grid size-8 place-items-center rounded-full border border-white/30 disabled:opacity-30">
                           <Plus className="size-4" />
                         </button>
                       </div>

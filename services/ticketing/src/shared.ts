@@ -46,6 +46,7 @@ export async function detailOut(q: Q, e: any) {
       remaining: t.quota - t.sold - t.reserved,
       max_per_account: t.max_per_account,
       sale_starts_at: t.sale_starts_at,
+      sale_ends_at: t.sale_ends_at ?? null,
       presale: t.presale,
     })),
   };
