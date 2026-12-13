@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { ADMIN_ROLES } from '@rave/domain/settings';
-import { audit, badRequest, callService, conflict, forbidden, nextCursor, notFound, pageParams, publish, requirePermission, requireRole, requireService, requireSuperAdmin, z, type ServiceContext } from '@rave/service-kit';
+import { ADMIN_PERMISSIONS, ADMIN_ROLES, adminPermissions, type AdminPermission } from '@rave/domain/settings';
+import { audit, badRequest, callService, conflict, forbidden, nextCursor, notFound, pageParams, publish, requirePermission, requireRole, requireService, requireSuperAdmin, settings, z, type ServiceContext } from '@rave/service-kit';
 import { clearMfa } from './mfa.js';
 import { anonymizeUser, buildMe, kycStatus, loadOrgs, MEMBER_TYPES, orgOut, type MemberType } from './core.js';
 import { kycOut } from './routes.js';
@@ -73,6 +73,19 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
     const u = await db.one(`SELECT email, phone, display_name, locale, deleted_at, suspended_at FROM users WHERE id = $1`, [id]);
     if (!u || u.deleted_at) throw notFound('Pengguna');
     return { email: u.email, phone: u.phone, display_name: u.display_name, locale: u.locale, suspended: !!u.suspended_at };
+  });
+
+  // Internal (#79): admin back office aktif yang memegang izin tertentu (matriks "Peran & Akses" terkini) — penerima
+  // notifikasi operasional, mis. sengketa dieskalasi → pemegang `dispute.resolve`.
+  app.get('/internal/admins', { preHandler: requireService }, async (req) => {
+    const { permission } = z.object({ permission: z.string().refine((p) => p in ADMIN_PERMISSIONS, 'izin tidak dikenal') }).parse(req.query);
+    const rows = await db.query(
+      `SELECT id, admin_role, is_admin, locale FROM users WHERE deleted_at IS NULL AND suspended_at IS NULL AND (admin_role IS NOT NULL OR is_admin) LIMIT 500`,
+    );
+    const data = rows
+      .filter((r) => adminPermissions(r.admin_role ?? (r.is_admin ? 'OPS' : null), (k) => settings.get(k)).includes(permission as AdminPermission))
+      .map((r) => ({ user_id: r.id, locale: (r.locale as 'id' | 'en' | null) ?? null }));
+    return { data };
   });
 
   // Internal (#74): klaim otorisasi TERKINI untuk aksi tak terpulihkan (tanda tangan kontrak, penarikan dana).

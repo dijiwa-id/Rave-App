@@ -191,6 +191,9 @@ export function PlatformDashboard() {
               <Link to="/admin/disputes">
                 <Stat label={d.dashboard.disputesOpen} value={<span className={k.disputes_open ? 'text-red-600' : undefined}>{fmt.num(k.disputes_open)}</span>} />
               </Link>
+              <Link to="/admin/disputes">
+                <Stat label={d.dashboard.disputesEscalated} value={<span className={k.disputes_escalated ? 'text-red-600' : undefined}>{fmt.num(k.disputes_escalated ?? 0)}</span>} />
+              </Link>
             </div>
 
             <div className="mt-6 grid gap-6 lg:grid-cols-2">

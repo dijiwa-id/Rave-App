@@ -593,6 +593,7 @@ export interface PlatformOverview {
     ticket_gmv: number;
     kyc_pending: number;
     disputes_open: number;
+    disputes_escalated?: number;
   };
   bus: { events_total: number; max_lag: number; dead_letters: number };
   storage: { disk_used_pct: number; disk_free_bytes: number; db_bytes: number; uploads_bytes: number; backups_bytes: number; last_backup_at: string | null; warning: boolean };

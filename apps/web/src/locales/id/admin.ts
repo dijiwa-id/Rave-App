@@ -49,6 +49,7 @@ const admin = {
     qcPending: 'Rilis menunggu QC',
     kycPending: 'KYC menunggu',
     disputesOpen: 'Dispute terbuka',
+    disputesEscalated: 'Dispute dieskalasi',
     ledger: 'Ledger',
     balanced: 'Seimbang',
     mismatch: 'SELISIH',

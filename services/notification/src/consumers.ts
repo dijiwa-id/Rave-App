@@ -1,7 +1,17 @@
-import { brandedEmail, publicWebUrl, sendEmail, type Client, type Consumers, type ServiceContext } from '@rave/service-kit';
+import { brandedEmail, callService, publicWebUrl, sendEmail, type Client, type Consumers, type ServiceContext } from '@rave/service-kit';
 import { BOOKING_STATUS_LABEL, type BookingStatus } from '@rave/domain/booking';
 import { TICKET_REFUND_REASON_LABEL, type DomainEvents, type TicketRefundReason } from '@rave/domain';
 import { artistRecipients, notifyFollowers, notifyUsers, orgRecipients, rupiah } from './notify.js';
+
+
+/** Teks notifikasi admin untuk sengketa dieskalasi (#79), ID & EN. */
+export function disputeEscalatedAdmin(p: { eventName?: string | null; ageDays: number }) {
+  const ev = p.eventName ? ` "${p.eventName}"` : '';
+  return {
+    id: { title: 'Sengketa dieskalasi — butuh putusan mediator', body: `Sengketa booking${ev} sudah ${p.ageDays} hari tanpa putusan. Dana ditahan di escrow sampai Anda memutus di Dispute Center.` },
+    en: { title: 'Dispute escalated — mediator decision needed', body: `The booking dispute${ev} has gone ${p.ageDays} days without a decision. Funds stay held in escrow until you decide in the Dispute Center.` },
+  };
+}
 
 export function consumers(ctx: ServiceContext): Consumers {
   const log = ctx.log;
@@ -378,10 +388,16 @@ export function consumers(ctx: ServiceContext): Consumers {
     },
 
     // Sengketa melewati tenggat → para pihak diberi tahu bahwa mediator RAVE menanganinya & dana aman ditahan (tanpa refund/pencairan otomatis).
-    // Admin dengan izin `dispute.resolve`: belum ada read model penerima admin di notification (peran ada di IAM) — mereka melihatnya
-    // lewat Dispute Center (lencana "Dieskalasi", diurut teratas) & KPI dispute di dashboard admin.
+    // Admin pemegang izin `dispute.resolve` (dibaca terkini dari IAM, #79) diberi tahu dalam bahasa pilihannya. IAM gagal → consumer
+    // diulang; notifikasi dedupe per (user, event) sehingga para pihak tidak menerima dua kali.
     'booking.dispute.escalated': async (e, tx) => {
       const p = e.payload;
+      const admins = (await callService<{ data: { user_id: string; locale: 'id' | 'en' | null }[] }>('notification', 'iam', '/internal/admins?permission=dispute.resolve')).data;
+      const adminMsg = disputeEscalatedAdmin(p);
+      for (const loc of ['id', 'en'] as const) {
+        const ids = admins.filter((a) => (a.locale ?? 'id') === loc).map((a) => a.user_id);
+        await notifyUsers(tx, ids, e.id, { category: 'booking', ...adminMsg[loc], link: '/admin/disputes' });
+      }
       const msg = {
         category: 'booking' as const,
         title: 'Sengketa dieskalasi ke mediator RAVE',
