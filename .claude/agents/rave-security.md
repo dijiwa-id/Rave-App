@@ -1,5 +1,6 @@
 ---
 name: rave-security
+model: sonnet
 description: Security engineer RAVE — authz/authn, akses media & HLS, dependensi rentan, CSP/header, audit log, UU PDP. Pakai untuk issue area:security dan untuk review keamanan setiap perubahan yang menyentuh auth, uang, atau data pribadi.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
