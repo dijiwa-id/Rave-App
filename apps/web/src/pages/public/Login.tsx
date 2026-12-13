@@ -436,7 +436,7 @@ export default function Login() {
             )}
 
             {/* Langkah 01 Email → 02 Kode */}
-            <div className="mb-5 flex items-center justify-between gap-3">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-4">
             <ol className="flex items-center gap-3 font-label text-[11px] font-bold tracking-[0.14em] uppercase" aria-label={d.stepLabel}>
               {[d.stepEmail, d.stepCode].map((label, i) => {
                 const active = (i === 0 && step === 'email') || (i === 1 && step !== 'email');
@@ -455,9 +455,9 @@ export default function Login() {
               })}
             </ol>
             {/* Stiker sapaan (fun, dekoratif) */}
-            <span className="pointer-events-none shrink-0 rotate-[5deg] border-2 border-rave-ink bg-rave-primary px-2 pt-1 pb-0.5 text-center text-rave-ink shadow-[2px_2px_0_#0b0a0c]" aria-hidden>
+            <span className="pointer-events-none ml-auto mr-1 max-w-full shrink-0 rotate-[5deg] border-2 border-rave-ink bg-rave-primary px-2 pt-1 pb-0.5 text-center text-rave-ink shadow-[2px_2px_0_#0b0a0c]" aria-hidden>
               <span className="block font-display text-[15px] leading-none uppercase">{signup ? d.stickerSignup : d.stickerLogin}</span>
-              <span className="block font-label text-[7.5px] font-bold tracking-[0.16em] uppercase">{d.stickerTop}</span>
+              <span className="block font-label text-[11px] font-bold tracking-[0.06em] uppercase">{d.stickerTop}</span>
             </span>
             </div>
 
