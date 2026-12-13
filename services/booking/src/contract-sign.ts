@@ -8,7 +8,7 @@ import {
   type ContractStatus,
   type SignParty,
 } from '@rave/domain';
-import { artistClaims, audit, canActForArtist, conflict, forbidden, notFound, orgRoleAllows, publish, unprocessable, type AuthUser, type Client, type Db } from '@rave/service-kit';
+import { artistClaims, audit, canActForArtist, conflict, forbidden, freshAuthUser, notFound, orgRoleAllows, publish, unprocessable, type AuthUser, type Client, type Db } from '@rave/service-kit';
 import { bookingCommission, isPromotorMember, type BookingRow } from './common.js';
 import { enqueueContractJob } from './contract-jobs.js';
 import { contractAudit } from './routes-contracts.js';
@@ -76,7 +76,8 @@ export async function requestSignOtp(db: Db, req: FastifyRequest, contractId: st
 
 /** Verifikasi OTP lalu catat tanda tangan + majukan status kontrak dalam satu transaksi. */
 export async function verifySignOtp(db: Db, req: FastifyRequest, contractId: string, code: string) {
-  const u = req.user!;
+  // Tanda tangan tak terpulihkan: peran org & KYC dibaca ulang dari IAM, bukan dari token yang bisa basi (#74).
+  const u = await freshAuthUser('booking', req.user!);
   const { k, party } = await resolveTurn(db, u, contractId);
   const provider = getProvider();
   const ctx = ctxOf(u, k, party);

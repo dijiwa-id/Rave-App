@@ -20,3 +20,4 @@ export * from './messaging.js';
 export * from './integrations.js';
 export * from './offline.js';
 export * from './user-export.js';
+export * from './authz-recheck.js';

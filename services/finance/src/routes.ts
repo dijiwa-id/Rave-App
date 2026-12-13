@@ -27,6 +27,7 @@ import {
   type AuthUser,
   type ServiceContext,
   assertNotSuspended,
+  freshAuthUser,
 } from '@rave/service-kit';
 import { createInvoice, invoiceView, processPgEvent, processRefundEvent, settleRefund, signPayload, verifySignature, type PgEvent } from './escrow.js';
 import { C, D, SOURCES, payableAccount, post, serial, walletBalances } from './ledger.js';
@@ -329,7 +330,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           bank_account: z.object({ bank: z.string().min(2), number: z.string().regex(/^\d{6,20}$/), holder: z.string().min(2) }),
         })
         .parse(req.body);
-      const u = req.user!;
+      // Penarikan dana tak terpulihkan: peran org & KYC dibaca ulang dari IAM, bukan dari token yang bisa basi (#74).
+      const u = await freshAuthUser('finance', req.user!);
       // Akun ditangguhkan tidak boleh menarik dana, termasuk dengan token akses yang belum habis (#16).
       await assertNotSuspended(db, u.sub);
       if (p.party_id !== u.sub) assertOrg(u, p.party_id, ['OWNER', 'FINANCE']);
