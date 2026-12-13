@@ -15,6 +15,12 @@ describe('rateClass', () => {
     expect(rateClass('/v1/ticketing/orders/abc/refund', 'GET')).toBe('');
     expect(rateClass('/v1/ticketing/events', 'POST')).toBe('');
   });
+  it('gabung ruang tunggu (POST queue) = tix; polling GET queue = bucket umum', () => {
+    expect(rateClass('/v1/ticketing/events/0190a000-0000-7000-8000-0000000f1001/queue', 'POST')).toBe('tix');
+    expect(rateClass('/v1/ticketing/events/x/queue', 'GET')).toBe('');
+    expect(rateClass('/v1/ticketing/events/x/queue/y', 'POST')).toBe('');
+    expect(rateClass('/v1/admin/ticketing/events/x/waiting-room', 'PATCH')).toBe('');
+  });
   it('kelas lain tidak berubah; query tidak ikut dinilai oleh pemanggil (path saja)', () => {
     expect(rateClass('/v1/auth/otp/request', 'POST')).toBe('otp');
     expect(rateClass('/v1/auth/token', 'POST')).toBe('otp');

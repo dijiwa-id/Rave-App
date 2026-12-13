@@ -1433,6 +1433,50 @@ console.log('\n▶ Tiket: jendela penjualan, presale follower, notifikasi batal 
   check('tiket: pemegang tiket dinotifikasi saat event batal', notif26.data?.data?.some((n: any) => n.title === 'Event dibatalkan' && n.body.includes('E2E Presale')), notif26.data?.data?.slice(0, 3));
 }
 
+console.log('\n▶ Ruang tunggu penjualan tiket (#36 tahap B)');
+{
+  const day = 86_400_000;
+  const starts = new Date(Date.now() + 30 * day);
+  const evW = await call(P, 'POST', '/v1/ticketing/events', {
+    org_id: SEED.orgs.pensiPromotor, title: `E2E Ruang Tunggu ${Date.now()}`, city: 'Bandung', venue_name: 'Aula E2E',
+    starts_at: starts.toISOString(), ends_at: new Date(starts.getTime() + 4 * 3600_000).toISOString(),
+    ticket_types: [{ name: 'Gratis', price: 0, quota: 20, max_per_account: 4 }],
+  });
+  const wid = evW.data?.id;
+  await call(P, 'POST', `/v1/ticketing/events/${wid}/publish`);
+  const wtype = evW.data?.ticket_types?.[0]?.id;
+  const buyW = () => call(F, 'POST', '/v1/ticketing/orders', { event_id: wid, items: [{ ticket_type_id: wtype, quantity: 1 }] }, true);
+  const setW = (changes: Record<string, unknown>, reason: string) => call(S, 'PUT', '/v1/admin/platform/settings', { changes, reason });
+  const resetW = () => call(S, 'POST', '/v1/admin/platform/settings/reset', { keys: ['ticketing.waiting_room_enabled'], reason: 'selesai uji e2e ruang tunggu' });
+  try {
+    const pubOff = await call(null, 'GET', `/v1/ticketing/events/${wid}`);
+    check('default: saklar mati → event tanpa ruang tunggu, order langsung diterima', pubOff.data?.waiting_room_active === false && pubOff.data?.waiting_room === undefined, pubOff.data?.waiting_room_active);
+    await setW({ 'ticketing.waiting_room_enabled': true }, 'uji e2e ruang tunggu');
+    const forbid = await call(F, 'PATCH', `/v1/admin/ticketing/events/${wid}/waiting-room`, { mode: 'on' });
+    check('fan tidak boleh mengubah mode ruang tunggu (403)', forbid.status === 403, forbid.status);
+    const setOn = await call(S, 'PATCH', `/v1/admin/ticketing/events/${wid}/waiting-room`, { mode: 'on', note: 'uji e2e' });
+    check('Super Admin memaksa mode on → aktif', setOn.status === 200 && setOn.data?.waiting_room === 'on' && setOn.data?.waiting_room_active === true, setOn.data);
+    const pubOn = await until(() => call(null, 'GET', `/v1/ticketing/events/${wid}`), (r) => r.data?.waiting_room_active === true, 10000, 500);
+    check('detail event publik: waiting_room_active true', pubOn.data?.waiting_room_active === true, pubOn.data?.waiting_room_active);
+    const blocked = await buyW();
+    check('belum diizinkan → 409 WAITING_ROOM + queue_url', blocked.status === 409 && blocked.data?.code === 'WAITING_ROOM' && blocked.data?.queue_url === `/v1/ticketing/events/${wid}/queue`, blocked);
+    const st0 = await call(F, 'GET', `/v1/ticketing/events/${wid}/queue`);
+    check('status sebelum gabung: not_joined', st0.data?.status === 'not_joined', st0.data);
+    const j1 = await call(F, 'POST', `/v1/ticketing/events/${wid}/queue`);
+    const j2 = await call(F, 'POST', `/v1/ticketing/events/${wid}/queue`);
+    check('gabung antrean idempoten', j1.status === 200 && j2.status === 200 && ['waiting', 'admitted'].includes(j1.data?.status) && j1.data?.retry_after_s >= 5, [j1.data, j2.data]);
+    const adm = await until(() => call(F, 'GET', `/v1/ticketing/events/${wid}/queue`), (r) => r.data?.status === 'admitted', 40000, 3000);
+    check('job admit mengizinkan masuk; admitted_until terisi', adm.data?.status === 'admitted' && !!adm.data?.admitted_until, adm.data);
+    const okO = await buyW();
+    check('setelah diizinkan, order sukses (gratis → PAID)', okO.status === 201 && okO.data?.order?.status === 'PAID', okO);
+  } finally {
+    await call(S, 'PATCH', `/v1/admin/ticketing/events/${wid}/waiting-room`, { mode: 'off' });
+    await resetW();
+  }
+  const pubEnd = await until(() => call(null, 'GET', `/v1/ticketing/events/${wid}`), (r) => r.data?.waiting_room_active === false, 10000, 500);
+  check('setting dikembalikan: ruang tunggu mati lagi', pubEnd.data?.waiting_room_active === false, pubEnd.data?.waiting_room_active);
+}
+
 console.log('\n▶ Refund tiket (permintaan pembeli, perubahan jadwal, pembatalan event, bayar terlambat)');
 {
   // Endpoint /v1/ticketing/orders* dibatasi 30 permintaan/menit per akun: polling di bagian ini tiap 2,5 dtk.

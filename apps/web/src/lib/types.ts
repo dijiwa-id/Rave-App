@@ -502,6 +502,14 @@ export interface EventSummary {
   status: string;
   artists: { id: string; name: string }[];
 }
+export type WaitingRoomMode = 'auto' | 'on' | 'off';
+/** Status antrean tiket (POST/GET /v1/ticketing/events/:id/queue). */
+export interface QueueState {
+  status: 'waiting' | 'admitted' | 'expired' | 'sold_out' | 'inactive' | 'not_joined';
+  position: number | null;
+  retry_after_s: number;
+  admitted_until: string | null;
+}
 export interface EventDetail extends EventSummary {
   description: string;
   venue_address: string;
@@ -509,6 +517,10 @@ export interface EventDetail extends EventSummary {
   rules: string | null;
   org_id: string;
   booking_id: string | null;
+  /** Waiting room sedang aktif untuk event ini (mode/kuota/pengaturan platform). */
+  waiting_room_active?: boolean;
+  /** Mode waiting room — hanya untuk admin/promotor. */
+  waiting_room?: WaitingRoomMode;
   ticket_types: { id: string; name: string; price: number; quota: number; remaining: number; max_per_account: number; sale_starts_at: string | null; sale_ends_at?: string | null; presale: boolean }[];
 }
 export type TicketRefundReason = 'event_cancelled' | 'rescheduled' | 'buyer_request' | 'late_payment' | 'admin';

@@ -75,6 +75,7 @@ export const SETTING_GROUPS = {
     description:
       'Unduhan lagu & episode untuk didengar offline di aplikasi desktop/mobile: lisensi per perangkat bertanda tangan server, berkas AAC terenkripsi, kedaluwarsa & cek ulang berkala. Perlindungan lisensi, bukan DRM penuh (ADR-0004).',
   },
+  ticketing: { label: 'Penjualan Tiket', description: 'Ruang tunggu (waiting room) untuk penjualan tiket berpermintaan tinggi: aktif/tidaknya, ambang kuota, laju masuk, dan masa berlaku giliran (ADR-0005).' },
   refund: { label: 'Refund Tiket', description: 'Kebijakan pengembalian dana tiket: pembatalan event, permintaan pembeli, dan pembayaran terlambat.' },
   transcoding: { label: 'Transcoding Audio', description: 'Pengolahan master: standar kualitas upload, normalisasi loudness, dan rendisi streaming.' },
   streaming: { label: 'Streaming', description: 'Pratinjau, kualitas audio, dan anti-fraud (§6.3, REQ-ADM-03).' },
@@ -630,6 +631,12 @@ export const SETTINGS: SettingDef[] = [
   { key: 'streaming.fraud_max_streams_per_hour', group: 'streaming', label: 'Batas stream qualified per jam', description: 'Di atas ini stream ditandai fraud (RATE_LIMIT) dan tidak dihitung royalti.', type: 'number', default: 120, min: 10, max: 1000, unit: 'stream', consumers: ['playback'] },
   { key: 'streaming.play_events_retention_days', group: 'streaming', label: 'Retensi log putar mentah', description: 'Log putar mentah (start/progress/complete/skip) lebih tua dari ini diringkas ke agregat harian per lagu/episode lalu dihapus — hanya bila periode royalti waktunya sudah diterbitkan (periode terbuka tidak pernah disentuh). Royalti & analitik tidak membaca log mentah. Minimum 90 hari.', type: 'number', default: 90, min: 90, max: 730, unit: 'hari', consumers: ['playback'] },
 
+  // ---- Penjualan Tiket: ruang tunggu (ADR-0005) ----
+  { key: 'ticketing.waiting_room_enabled', group: 'ticketing', label: 'Ruang tunggu penjualan tiket', description: 'Saklar utama. Mati (bawaan) = tidak ada antrean sama sekali, termasuk event yang dipaksa "aktif". Hidup = event bermode Otomatis memakai ruang tunggu bila total kuotanya mencapai ambang; mode per event dapat dipaksa aktif/mati oleh Super Admin/Operasional.', type: 'boolean', default: false, public: true, consumers: ['ticketing', 'web'] },
+  { key: 'ticketing.waiting_room_quota_threshold', group: 'ticketing', label: 'Ambang kuota ruang tunggu', description: 'Event bermode Otomatis memakai ruang tunggu bila jumlah seluruh kuota tiketnya sama dengan atau di atas angka ini.', type: 'number', default: 1000, min: 50, max: 1000000, unit: 'tiket', public: true, consumers: ['ticketing', 'web'] },
+  { key: 'ticketing.waiting_room_admit_per_minute', group: 'ticketing', label: 'Laju masuk ruang tunggu', description: 'Jumlah pembeli yang diizinkan mulai membeli per menit per event (dibagi rata tiap 5 detik). Atur sesuai kapasitas pembayaran.', type: 'number', default: 300, min: 10, max: 10000, unit: 'orang/mnt', consumers: ['ticketing'] },
+  { key: 'ticketing.waiting_room_admission_minutes', group: 'ticketing', label: 'Masa berlaku giliran', description: 'Setelah diizinkan, pembeli punya waktu sekian menit untuk membuat order. Lewat dari itu harus mengantre lagi (order yang sudah dibuat tidak terpengaruh).', type: 'number', default: 10, min: 2, max: 30, unit: 'menit', public: true, consumers: ['ticketing', 'web'] },
+
   // ---- Keamanan ----
   { key: 'security.otp_max_per_window', group: 'security', label: 'Maks OTP per alamat', description: 'Dalam satu jendela waktu.', type: 'number', default: 5, min: 1, max: 50, unit: 'OTP', consumers: ['iam'] },
   { key: 'security.otp_window_minutes', group: 'security', label: 'Jendela batas OTP', description: '', type: 'number', default: 15, min: 1, max: 1440, unit: 'menit', consumers: ['iam'] },
@@ -697,6 +704,7 @@ export const ADMIN_PERMISSIONS = {
   'finance.payout': { label: 'Setujui / tolak penarikan dana (dual control)', area: 'Keuangan' },
   'royalty.manage': { label: 'Hitung, setujui & terbitkan statement royalti bulanan', area: 'Keuangan' },
   'billing.manage': { label: 'Kelola langganan RAVE Pro: beri paket komplimen & cabut langganan', area: 'Keuangan' },
+  'ticketing.manage': { label: 'Kelola ruang tunggu penjualan tiket per event', area: 'Tiket' },
   'membership.verify': { label: 'Tinjau verifikasi pelajar Premium (lihat bukti kartu pelajar/KTM)', area: 'Pengguna' },
   'users.view': { label: 'Lihat pengguna & organisasi', area: 'Pengguna' },
   'users.verify': { label: 'Tinjau & cabut verifikasi akun (badge Verified)', area: 'Pengguna' },
@@ -710,7 +718,7 @@ export const CONFIGURABLE_ADMIN_ROLES = ADMIN_ROLES.filter((r) => r !== 'SUPER_A
 
 /** Default prinsip hak minimum: tiap peran hanya area kerjanya; pengeluaran uang (refund) hanya Finance. */
 export const DEFAULT_ROLE_PERMISSIONS: Record<Exclude<AdminRole, 'SUPER_ADMIN'>, AdminPermission[]> = {
-  OPS: ['qc.review', 'live.moderate', 'ads.review', 'ads.manage', 'kyc.review', 'dispute.resolve', 'finance.view', 'users.view', 'users.verify', 'audit.view'],
+  OPS: ['qc.review', 'live.moderate', 'ads.review', 'ads.manage', 'kyc.review', 'dispute.resolve', 'finance.view', 'users.view', 'users.verify', 'audit.view', 'ticketing.manage'],
   CONTENT_QC: ['qc.review', 'live.moderate', 'catalog.curate', 'podcast.moderate', 'ads.review'],
   FINANCE: ['finance.view', 'finance.refund', 'finance.payout', 'billing.manage', 'royalty.manage', 'kyc.review'],
   LEGAL: ['qc.review', 'kyc.review', 'dispute.resolve', 'audit.view'],

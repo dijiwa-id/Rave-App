@@ -2,6 +2,7 @@ import { createService, config } from '@rave/service-kit';
 import { completeEventsJob, consumers, expireJob, refundCancelledJob } from './consumers.js';
 import { reportRoutes } from './reports.js';
 import { routes } from './routes.js';
+import { admitJob, purgeJob } from './waiting-room.js';
 import { userExportRoutes } from './user-export.js';
 import { seed } from './seed.js';
 
@@ -16,7 +17,7 @@ const svc = createService({
     await reportRoutes(app, ctx);
   },
   consumers,
-  jobs: [expireJob, completeEventsJob, refundCancelledJob],
+  jobs: [expireJob, completeEventsJob, refundCancelledJob, admitJob, purgeJob],
   stats: async ({ db }) => (await db.one(
     `SELECT (SELECT count(*) FROM tickets WHERE status <> 'REFUNDED')::int AS tickets_sold,
               (SELECT coalesce(sum(total), 0) FROM orders WHERE status = 'PAID')::bigint AS ticket_gmv,

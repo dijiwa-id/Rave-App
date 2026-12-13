@@ -12,7 +12,8 @@ export function rateClass(path: string, method = 'GET'): RateClass {
   if (/^\/v1\/live\/hls\//.test(path)) return 'hls';
   if (/^\/v1\/live\/studio\/streams\/[^/]+\/ingest\//.test(path)) return 'ingest';
   // Kelas `tix`: pembuatan order & permintaan refund (POST); polling status order (GET) memakai bucket umum.
-  if (method.toUpperCase() === 'POST' && /^\/v1\/ticketing\/orders(\/[^/]+\/refund)?\/?$/.test(path)) return 'tix';
+  // Gabung antrean ruang tunggu (POST .../events/:id/queue) memakai bucket yang sama; polling status (GET) → bucket umum.
+  if (method.toUpperCase() === 'POST' && /^\/v1\/ticketing\/(orders(\/[^/]+\/refund)?|events\/[^/]+\/queue)\/?$/.test(path)) return 'tix';
   if (/^\/v1\/webhooks\/saweria\/[^/]+$/.test(path)) return 'saweria';
   return '';
 }
