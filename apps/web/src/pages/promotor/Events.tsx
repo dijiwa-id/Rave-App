@@ -290,6 +290,7 @@ interface TT {
   quota: number;
   max_per_account: number;
   sale_starts_at: string;
+  sale_ends_at: string;
   presale: boolean;
 }
 
@@ -320,8 +321,8 @@ export function NewEvent() {
     artist_ids: [] as string[],
   });
   const [types, setTypes] = useState<TT[]>([
-    { name: t.defaultPresale, price: 75_000, quota: 200, max_per_account: 2, sale_starts_at: '', presale: true },
-    { name: t.defaultRegular, price: 100_000, quota: 800, max_per_account: 4, sale_starts_at: '', presale: false },
+    { name: t.defaultPresale, price: 75_000, quota: 200, max_per_account: 2, sale_starts_at: '', sale_ends_at: '', presale: true },
+    { name: t.defaultRegular, price: 100_000, quota: 800, max_per_account: 4, sale_starts_at: '', sale_ends_at: '', presale: false },
   ]);
   const [busy, setBusy] = useState(false);
 
@@ -350,7 +351,7 @@ export function NewEvent() {
           poster_url: f.poster_url || undefined,
           artist_ids: f.artist_ids,
           rules: f.rules || undefined,
-          ticket_types: types.map((tt) => ({ ...tt, sale_starts_at: toIso(tt.sale_starts_at) })),
+          ticket_types: types.map((tt) => ({ ...tt, sale_starts_at: toIso(tt.sale_starts_at), sale_ends_at: toIso(tt.sale_ends_at) })),
         },
       });
       toast.success(t.created);
@@ -446,9 +447,12 @@ export function NewEvent() {
                   <button type="button" aria-label={t.removeType} onClick={() => setTypes(types.filter((_, j) => j !== i))} className="mb-3 justify-self-end text-b2b-muted hover:text-red-600">
                     <Trash2 className="size-4" />
                   </button>
-                  <div className="sm:col-span-3">
+                  <div className="grid gap-3 sm:col-span-3 sm:grid-cols-2">
                     <Field label={t.saleStarts} hint={t.saleStartsHint}>
                       <Input type="datetime-local" value={tt.sale_starts_at} onChange={(e) => setTypes(types.map((x, j) => (j === i ? { ...x, sale_starts_at: e.target.value } : x)))} />
+                    </Field>
+                    <Field label={t.saleEnds} hint={t.saleEndsHint}>
+                      <Input type="datetime-local" value={tt.sale_ends_at} min={tt.sale_starts_at || undefined} onChange={(e) => setTypes(types.map((x, j) => (j === i ? { ...x, sale_ends_at: e.target.value } : x)))} />
                     </Field>
                   </div>
                   <label className="flex items-center gap-2 pb-3 text-sm sm:col-span-3">
@@ -456,7 +460,7 @@ export function NewEvent() {
                   </label>
                 </div>
               ))}
-              <button type="button" onClick={() => setTypes([...types, { name: '', price: 0, quota: 100, max_per_account: 4, sale_starts_at: '', presale: false }])} className="flex items-center gap-1 text-sm font-bold text-b2b-muted hover:text-b2b-ink">
+              <button type="button" onClick={() => setTypes([...types, { name: '', price: 0, quota: 100, max_per_account: 4, sale_starts_at: '', sale_ends_at: '', presale: false }])} className="flex items-center gap-1 text-sm font-bold text-b2b-muted hover:text-b2b-ink">
                 <Plus className="size-4" /> {t.addType}
               </button>
             </div>

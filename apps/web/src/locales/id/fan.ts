@@ -247,6 +247,8 @@ const fan = {
     presale: 'Presale fan',
     soldOut: 'Habis',
     opens: (when: string) => `Dibuka ${when}`,
+    closed: 'Penjualan ditutup',
+    presaleRule: 'Khusus follower artis di line-up',
     remaining: (n: string, max: number) => `Sisa ${n} · maks ${max}/akun`,
     decrease: (name: string) => `Kurangi ${name}`,
     increase: (name: string) => `Tambah ${name}`,

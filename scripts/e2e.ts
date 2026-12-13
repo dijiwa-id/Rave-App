@@ -1341,6 +1341,41 @@ check('iklan: pelanggan Premium (token asli) tidak pernah diberi iklan', adPremR
   if (adAudio.data?.id) await call(admin.access_token, 'DELETE', `/v1/admin/ads/campaigns/${adAudio.data.id}`);
 }
 
+console.log('\n▶ Tiket: jendela penjualan, presale follower, notifikasi batal (#26)');
+{
+  const day = 86_400_000;
+  const starts = new Date(Date.now() + 20 * day);
+  const base = { org_id: SEED.orgs.pensiPromotor, city: 'Bandung', venue_name: 'Aula E2E', starts_at: starts.toISOString(), ends_at: new Date(starts.getTime() + 3 * 3600_000).toISOString() };
+  const bad = await call(P, 'POST', '/v1/ticketing/events', {
+    ...base, title: `E2E Jendela ${Date.now()}`,
+    ticket_types: [{ name: 'Salah', price: 50_000, quota: 10, sale_starts_at: new Date(Date.now() + 2 * day).toISOString(), sale_ends_at: new Date(Date.now() + day).toISOString() }],
+  });
+  check('tiket: sale_ends_at sebelum sale_starts_at ditolak (400)', bad.status === 400, [bad.status, bad.data?.detail]);
+  const ev26 = await call(P, 'POST', '/v1/ticketing/events', {
+    ...base, title: `E2E Presale ${Date.now()}`,
+    ticket_types: [
+      { name: 'Tutup', price: 50_000, quota: 10, sale_ends_at: new Date(Date.now() - 60_000).toISOString() },
+      { name: 'Presale', price: 50_000, quota: 10, presale: true },
+      { name: 'Reguler', price: 0, quota: 10 },
+    ],
+  });
+  const ev26Id = ev26.data?.id;
+  await call(P, 'POST', `/v1/ticketing/events/${ev26Id}/publish`);
+  const tt = (n: string) => ev26.data?.ticket_types?.find((t: any) => t.name === n)?.id;
+  check('tiket: sale_ends_at tersimpan & tampil', ev26.status === 201 && !!ev26.data?.ticket_types?.find((t: any) => t.name === 'Tutup')?.sale_ends_at, ev26.data?.ticket_types);
+  const closed = await call(F, 'POST', '/v1/ticketing/orders', { event_id: ev26Id, items: [{ ticket_type_id: tt('Tutup'), quantity: 1 }] }, true);
+  check('tiket: kategori lewat sale_ends_at → 422 "sudah ditutup"', closed.status === 422 && /ditutup/.test(closed.data?.detail ?? ''), [closed.status, closed.data?.detail]);
+  const pre = await call(F, 'POST', '/v1/ticketing/orders', { event_id: ev26Id, items: [{ ticket_type_id: tt('Presale'), quantity: 1 }] }, true);
+  check('tiket: presale tanpa follow artis line-up → 403', pre.status === 403 && /pengikut/.test(pre.data?.detail ?? ''), [pre.status, pre.data?.detail]);
+  const reg = await call(F, 'POST', '/v1/ticketing/orders', { event_id: ev26Id, items: [{ ticket_type_id: tt('Reguler'), quantity: 1 }] }, true);
+  check('tiket: kategori reguler (gratis) tetap bisa dibeli', reg.status === 201, [reg.status, reg.data?.detail]);
+  await until(() => call(F, 'GET', `/v1/ticketing/orders/${reg.data?.order?.id}`), (r) => r.data?.status === 'PAID', 15000, 1000);
+  const cancel26 = await call(P, 'POST', `/v1/ticketing/events/${ev26Id}/cancel`, { reason: 'Uji e2e notifikasi pembatalan #26' });
+  check('tiket: event dibatalkan promotor', cancel26.status === 200, [cancel26.status, cancel26.data?.detail]);
+  const notif26 = await until(() => call(F, 'GET', '/v1/notifications'), (r) => r.data?.data?.some((n: any) => n.title === 'Event dibatalkan' && n.body.includes('E2E Presale')), 20000, 1000);
+  check('tiket: pemegang tiket dinotifikasi saat event batal', notif26.data?.data?.some((n: any) => n.title === 'Event dibatalkan' && n.body.includes('E2E Presale')), notif26.data?.data?.slice(0, 3));
+}
+
 console.log('\n▶ Refund tiket (permintaan pembeli, perubahan jadwal, pembatalan event, bayar terlambat)');
 {
   // Endpoint /v1/ticketing/orders* dibatasi 30 permintaan/menit per akun: polling di bagian ini tiap 2,5 dtk.

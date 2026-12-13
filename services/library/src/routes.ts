@@ -61,6 +61,15 @@ export async function routes(app: FastifyInstance, { db, log }: ServiceContext) 
   // ---------- Publik ----------
   // Berkas sampul playlist di bucket uploads catalog yang masih dipakai — dipakai panel Storage (platform)
   // agar sampul unggahan pengguna tidak dianggap file yatim lalu terhapus.
+  // Internal (#26, presale): artis mana di antara `artist_ids` yang diikuti `user_id`.
+  app.get('/internal/follows', { preHandler: requireService }, async (req) => {
+    const q = z.object({ user_id: z.string().uuid(), artist_ids: z.string().max(4000) }).parse(req.query);
+    const ids = q.artist_ids.split(',').map((s) => s.trim()).filter((s) => /^[0-9a-f-]{36}$/i.test(s)).slice(0, 100);
+    if (!ids.length) return { following: [] };
+    const rows = await db.query(`SELECT artist_id FROM follows WHERE user_id = $1 AND artist_id = ANY($2::uuid[])`, [q.user_id, ids]);
+    return { following: rows.map((r: any) => r.artist_id) };
+  });
+
   app.get('/internal/media/references', { preHandler: requireService }, async () => {
     const rows = await db.query<{ u: string }>(`SELECT DISTINCT cover_url AS u FROM playlists WHERE cover_url LIKE '/v1/catalog/media/%'`);
     return { files: rows.map((r) => r.u.split('/v1/catalog/media/')[1].split(/[?#]/)[0]) };

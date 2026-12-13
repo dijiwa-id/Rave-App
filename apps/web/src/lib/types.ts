@@ -509,7 +509,7 @@ export interface EventDetail extends EventSummary {
   rules: string | null;
   org_id: string;
   booking_id: string | null;
-  ticket_types: { id: string; name: string; price: number; quota: number; remaining: number; max_per_account: number; sale_starts_at: string | null; presale: boolean }[];
+  ticket_types: { id: string; name: string; price: number; quota: number; remaining: number; max_per_account: number; sale_starts_at: string | null; sale_ends_at?: string | null; presale: boolean }[];
 }
 export type TicketRefundReason = 'event_cancelled' | 'rescheduled' | 'buyer_request' | 'late_payment' | 'admin';
 /** Jejak refund sebuah order tiket (null bila tidak pernah direfund). */

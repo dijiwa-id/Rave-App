@@ -251,6 +251,8 @@ const fan: Shape<typeof id> = {
     presale: 'Fan presale',
     soldOut: 'Sold out',
     opens: (when) => `On sale ${when}`,
+    closed: 'Sale closed',
+    presaleRule: 'For followers of the line-up artists',
     remaining: (n, max) => `${n} left · max ${max}/account`,
     decrease: (name) => `Remove one ${name}`,
     increase: (name) => `Add one ${name}`,
