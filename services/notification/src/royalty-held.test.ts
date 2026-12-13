@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeDb } from '@rave/service-kit/testing';
 import { consumers, royaltyHeldMessage } from './consumers.js';
+import { render } from './templates.js';
 
 const ORG = '0190a000-0000-7000-8000-00000000a001';
 const payload = {
@@ -20,11 +21,16 @@ const payload = {
 
 describe('notifikasi finance.royalty.held', () => {
   it('pesan menyebut jumlah lagu, periode, alasan, dan menautkan ke Studio', () => {
-    const m = royaltyHeldMessage(payload);
+    const n = royaltyHeldMessage(payload);
+    const m = { ...n, ...render(n.template, n.params, 'id', { title: '', body: '' }) };
     expect(m.title).toBe('Royalti 5 lagu ditahan — September 2026');
-    expect(m.body).toContain('"Senja", "Fajar", "Hujan" dan 2 lagu lain');
+    expect(m.body).toContain('Rp 12.500 dari "Senja", "Fajar", "Hujan" dan 2 lagu lain');
     expect(m.body).toContain('split hak belum disetujui semua pihak');
     expect(m.body).toContain('registri hak (split) belum diisi');
+    const en = render(n.template, n.params, 'en', { title: '', body: '' });
+    expect(en.title).toBe('Royalties for 5 tracks held — September 2026');
+    expect(en.body).toContain('Rp 12,500 from "Senja", "Fajar", "Hujan" and 2 other tracks');
+    expect(en.body).toContain('the rights registry (split) has not been filled in');
     expect(m.link).toBe('/studio/royalty');
     expect(m.category).toBe('payment');
   });

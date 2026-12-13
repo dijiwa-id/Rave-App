@@ -1,10 +1,12 @@
 import type { Client, Job } from '@rave/service-kit';
 import { uuidv7, wakeJob } from '@rave/service-kit';
+import { render, TEMPLATES, type TemplateKey } from './templates.js';
 
 export interface NewNotification {
   category: 'booking' | 'payment' | 'event' | 'release' | 'system' | 'social';
-  title: string;
-  body: string;
+  /** Kunci template + parameter mentah (#69): judul/isi dirender per bahasa saat dibaca/dikirim; title/body tersimpan = render 'id'. */
+  template: TemplateKey;
+  params: Record<string, unknown>;
   link?: string;
 }
 
@@ -18,14 +20,14 @@ const FOLLOWER_CHUNK = 5000;
  * Fan-out set-based dalam SATU statement: CTE `r(id, user_id)` = penerima (sudah unik) →
  * INSERT notifikasi (dedupe per user+event) → INSERT deliveries per kanal sesuai preferensi.
  * Default tanpa baris preferensi: push=true, email hanya booking/payment, whatsapp=false.
- * Param tetap: $1 category, $2 title, $3 body, $4 link, $5 source_event_id, $6 default email; sisanya milik `recipients`.
+ * Param tetap: $1 category, $2 title, $3 body, $4 link, $5 source_event_id, $6 default email, $7 template, $8 params (jsonb); sisanya milik `recipients`.
  * Hasil: n = jumlah penerima di batch, last = user_id terbesar (kursor keyset).
  */
 function fanoutSql(recipients: string) {
   return `WITH r AS (${recipients}),
     ins AS (
-      INSERT INTO notifications (id, user_id, category, title, body, link, source_event_id)
-      SELECT r.id, r.user_id, $1::text, $2::text, $3::text, $4::text, $5::uuid FROM r
+      INSERT INTO notifications (id, user_id, category, title, body, link, source_event_id, template, params)
+      SELECT r.id, r.user_id, $1::text, $2::text, $3::text, $4::text, $5::uuid, $7::text, $8::jsonb FROM r
       ON CONFLICT (user_id, source_event_id) DO NOTHING
       RETURNING id, user_id
     ),
@@ -40,20 +42,24 @@ function fanoutSql(recipients: string) {
     SELECT (SELECT count(*) FROM r)::int AS n, (SELECT user_id FROM r ORDER BY user_id DESC LIMIT 1) AS last`;
 }
 
-const baseParams = (sourceEventId: string, n: NewNotification) => [
-  n.category,
-  n.title,
-  n.body,
-  n.link ?? null,
-  sourceEventId,
-  n.category === 'booking' || n.category === 'payment',
-];
+const baseParams = (sourceEventId: string, n: NewNotification) => {
+  const fallback = render(n.template, n.params, 'id', { title: '', body: '' });
+  return [n.category, fallback.title, fallback.body, n.link ?? null, sourceEventId, n.category === 'booking' || n.category === 'payment', n.template, JSON.stringify(n.params)];
+};
+
+/** Template tak dikenal → jangan simpan baris kosong (judul/isi kosong); cukup log peringatan. */
+export function knownTemplate(n: NewNotification): boolean {
+  if (n.template in TEMPLATES) return true;
+  console.warn(JSON.stringify({ level: 'warn', msg: 'notifikasi dilewati: template tidak dikenal', template: n.template }));
+  return false;
+}
 
 /** Simpan notifikasi in-app (dedupe per event+user) dan antrekan kanal luar sesuai preferensi — satu round trip untuk semua user. */
 export async function notifyUsers(tx: Client, userIds: string[], sourceEventId: string, n: NewNotification) {
+  if (!knownTemplate(n)) return;
   const unique = [...new Set(userIds)];
   if (!unique.length) return;
-  await tx.query(fanoutSql(`SELECT * FROM unnest($7::uuid[], $8::uuid[]) AS r(id, user_id)`), [
+  await tx.query(fanoutSql(`SELECT * FROM unnest($9::uuid[], $10::uuid[]) AS r(id, user_id)`), [
     ...baseParams(sourceEventId, n),
     unique.map(() => uuidv7()),
     unique,
@@ -67,11 +73,12 @@ export async function notifyUsers(tx: Client, userIds: string[], sourceEventId: 
  * `city` (bila ada key-nya): hanya pengikut di kota itu atau yang kotanya belum diketahui (REQ-EVT-02).
  */
 export async function notifyFollowers(tx: Client, filter: { artistIds: string[]; city?: string | null }, sourceEventId: string, n: NewNotification) {
-  if (!filter.artistIds?.length) return;
+  if (!filter.artistIds?.length || !knownTemplate(n)) return;
+  const fb = render(n.template, n.params, 'id', { title: '', body: '' });
   await tx.query(
-    `INSERT INTO fanout_jobs (source_event_id, artist_ids, by_city, city, category, title, body, link)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (source_event_id) DO NOTHING`,
-    [sourceEventId, filter.artistIds, 'city' in filter, filter.city ?? null, n.category, n.title, n.body, n.link ?? null],
+    `INSERT INTO fanout_jobs (source_event_id, artist_ids, by_city, city, category, title, body, link, template, params)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb) ON CONFLICT (source_event_id) DO NOTHING`,
+    [sourceEventId, filter.artistIds, 'city' in filter, filter.city ?? null, n.category, fb.title, fb.body, n.link ?? null, n.template, JSON.stringify(n.params)],
   );
   await wakeJob(tx, 'follower-fanout');
 }
@@ -82,13 +89,13 @@ async function fanoutChunk(tx: Client, job: any): Promise<string | null> {
     `SELECT ${SQL_UUIDV7} AS id, s.user_id FROM (
        SELECT DISTINCT f.user_id FROM artist_followers f
        ${job.by_city ? 'LEFT JOIN user_cities c ON c.user_id = f.user_id' : ''}
-       WHERE f.artist_id = ANY($7::uuid[]) AND f.user_id > $8::uuid
-       ${job.by_city ? 'AND (c.city IS NULL OR lower(c.city) = lower($10::text))' : ''}
-       ORDER BY f.user_id LIMIT $9::int
+       WHERE f.artist_id = ANY($9::uuid[]) AND f.user_id > $10::uuid
+       ${job.by_city ? 'AND (c.city IS NULL OR lower(c.city) = lower($12::text))' : ''}
+       ORDER BY f.user_id LIMIT $11::int
      ) s`,
   );
-  const n: NewNotification = { category: job.category, title: job.title, body: job.body, link: job.link ?? undefined };
-  const params = [...baseParams(job.source_event_id, n), job.artist_ids, job.cursor_user, FOLLOWER_CHUNK];
+  // Baris pekerjaan lama (template NULL, dari sebelum migrasi 005) membawa title/body tersimpan apa adanya.
+  const params = [job.category, job.title, job.body, job.link ?? null, job.source_event_id, job.category === 'booking' || job.category === 'payment', job.template ?? null, job.params == null ? null : JSON.stringify(job.params), job.artist_ids, job.cursor_user, FOLLOWER_CHUNK];
   if (job.by_city) params.push(job.city);
   const r = await tx.query(sql, params);
   const { n: count, last } = r.rows[0];
@@ -141,5 +148,3 @@ export async function orgRecipients(tx: Client, orgId: string): Promise<string[]
   const r = await tx.query(`SELECT user_id FROM org_members WHERE org_id=$1`, [orgId]);
   return r.rows.map((x) => x.user_id);
 }
-
-export const rupiah = (n: number) => 'Rp ' + Math.round(n).toLocaleString('id-ID');

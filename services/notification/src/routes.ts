@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import { render } from './templates.js';
 import { verifyUnsubscribe } from './unsubscribe.js';
-import { badRequest, nextCursor, notFound, pageParams, requireAuth, z, type ServiceContext } from '@rave/service-kit';
+import { badRequest, nextCursor, notFound, pageParams, reqLocale, requireAuth, z, type ServiceContext } from '@rave/service-kit';
 
 const prefSchema = z.object({
   category: z.enum(['booking', 'payment', 'event', 'release', 'system', 'social']),
@@ -70,12 +71,15 @@ async function authedRoutes(app: FastifyInstance, { db }: ServiceContext) {
   app.get('/v1/notifications', async (req) => {
     const q = req.query as { cursor?: string; limit?: string; unread?: string };
     const { limit, offset } = pageParams(q);
-    const rows = await db.query(
-      `SELECT id, category, title, body, link, read_at, created_at FROM notifications
+    const loc = reqLocale(req);
+    const raw = await db.query(
+      `SELECT id, category, title, body, link, read_at, created_at, template, params FROM notifications
        WHERE user_id=$1 ${q.unread === 'true' ? 'AND read_at IS NULL' : ''}
        ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
       [req.user!.sub, limit, offset],
     );
+    // #69: judul/isi dirender sesuai Accept-Language; baris lama tanpa template memakai teks tersimpan. Bentuk respons tetap.
+    const rows = raw.map(({ template, params, ...n }: any) => ({ ...n, ...render(template, params, loc, { title: n.title, body: n.body }) }));
     return { data: rows, next_cursor: nextCursor(offset, limit, rows.length) };
   });
 

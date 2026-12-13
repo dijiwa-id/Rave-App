@@ -1,3 +1,4 @@
+import { render, toLoc } from './templates.js';
 import { signUnsubscribe } from './unsubscribe.js';
 import { brandedEmail, publicWebUrl, callService, DeliveryError, sendEmail, sendWhatsApp, wakeJob, type Job } from '@rave/service-kit';
 
@@ -14,7 +15,7 @@ const STALE_SENDING_MIN = 5;
 
 const webUrl = publicWebUrl;
 
-type Row = { id: string; channel: string; category: string; attempts: number; user_id: string; title: string; body: string; link: string | null };
+type Row = { id: string; channel: string; category: string; attempts: number; user_id: string; title: string; body: string; link: string | null; template: string | null; params: unknown };
 type Contact = { email: string | null; phone: string | null; suspended: boolean; locale?: string | null } | null;
 
 export const deliveryJob: Job = {
@@ -47,7 +48,7 @@ export const deliveryJob: Job = {
 
     const rows = await db.tx(async (c) => {
       const r = await c.query(
-        `SELECT d.id, d.channel, d.attempts, n.category, n.user_id, n.title, n.body, n.link FROM deliveries d JOIN notifications n ON n.id = d.notification_id
+        `SELECT d.id, d.channel, d.attempts, n.category, n.user_id, n.title, n.body, n.link, n.template, n.params FROM deliveries d JOIN notifications n ON n.id = d.notification_id
          WHERE d.status='PENDING' AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= now())
          ORDER BY d.created_at LIMIT ${BATCH} FOR UPDATE OF d SKIP LOCKED`,
       );
@@ -92,30 +93,32 @@ export const deliveryJob: Job = {
           await finish(d.id, 'SKIPPED', { error: contact ? 'akun ditangguhkan' : 'kontak pengguna tidak tersedia' });
           continue;
         }
+        // #69: render sesuai bahasa pengguna; baris lama (template NULL) memakai title/body tersimpan.
+        const msg = render(d.template, d.params, toLoc(contact.locale), { title: d.title, body: d.body });
         const link = d.link ? (d.link.startsWith('http') ? d.link : webUrl() + d.link) : undefined;
         if (d.channel === 'email') {
           if (!contact.email) {
             await finish(d.id, 'SKIPPED', { error: 'pengguna tidak punya email' });
             continue;
           }
-          const en = contact.locale?.toLowerCase().startsWith('en');
+          const en = toLoc(contact.locale) === 'en';
           const unsub = `${webUrl()}/v1/notifications/unsubscribe?t=${signUnsubscribe(d.user_id, d.category)}`;
           const m = brandedEmail({
-            heading: d.title,
-            lines: [d.body],
+            heading: msg.title,
+            lines: [msg.body],
             cta: link ? { label: en ? 'Open in RAVE' : 'Buka di RAVE', url: link } : undefined,
             footer: en
               ? `Manage email notifications in your RAVE account settings. Stop emails of this category: ${unsub}`
               : `Atur email notifikasi di Pengaturan akun RAVE. Berhenti menerima email kategori ini: ${unsub}`,
           });
-          const r = await sendEmail({ to: contact.email, subject: d.title, ...m, tag: 'notification' });
+          const r = await sendEmail({ to: contact.email, subject: msg.title.replace(/[\r\n]+/g, ' ').trim(), ...m, tag: 'notification' });
           await finish(d.id, 'SENT', { provider: r.provider, ref: r.id });
         } else if (d.channel === 'whatsapp') {
           if (!contact.phone) {
             await finish(d.id, 'SKIPPED', { error: 'pengguna tidak punya nomor WhatsApp' });
             continue;
           }
-          const r = await sendWhatsApp({ to: contact.phone, text: `${d.title}\n${d.body}${link ? `\n${link}` : ''}` });
+          const r = await sendWhatsApp({ to: contact.phone, text: `${msg.title}\n${msg.body}${link ? `\n${link}` : ''}` });
           await finish(d.id, 'SENT', { provider: r.provider, ref: r.id });
         } else {
           await finish(d.id, 'SKIPPED', { error: `kanal tidak dikenal: ${d.channel}` });
