@@ -867,6 +867,17 @@ const notif = await call(M, 'GET', '/v1/notifications');
 check('manajer menerima notifikasi booking', notif.data?.data?.some((n: any) => n.category === 'booking'), notif.data?.data?.length);
 const fanNotif = await call(F, 'GET', '/v1/notifications');
 check('fan menerima notifikasi pembayaran tiket', fanNotif.data?.data?.some((n: any) => n.category === 'payment'));
+// #69: judul dirender per Accept-Language saat dibaca (template + params tersimpan); tanpa header → Indonesia (perilaku lama).
+{
+  const withLang = async (lang?: string) => {
+    const r = await fetch(BASE + '/v1/notifications?limit=50', { headers: { authorization: `Bearer ${F}`, ...(lang ? { 'accept-language': lang } : {}) } });
+    return ((await r.json()) as any)?.data as any[] | undefined;
+  };
+  const idList = await until(async () => ({ data: await withLang() }), (r) => !!r.data?.some((n: any) => n.title === 'Tiket kamu sudah terbit'), 15000, 1000);
+  check('#69 notifikasi tiket tanpa Accept-Language → Indonesia', !!idList.data?.some((n: any) => n.title === 'Tiket kamu sudah terbit'), idList.data?.map((n: any) => n.title));
+  const enList = await withLang('en');
+  check('#69 Accept-Language: en → judul Inggris, tanpa judul ID', !!enList?.some((n: any) => n.title === 'Your tickets are ready') && !enList?.some((n: any) => n.title === 'Tiket kamu sudah terbit'), enList?.map((n: any) => n.title));
+}
 const adminNotif = await call(admin.access_token, 'GET', '/v1/notifications');
 check('admin TIDAK menerima notifikasi booking artis yang belum diklaim', !adminNotif.data?.data?.some((n: any) => n.category === 'booking'));
 const recon = await call(admin.access_token, 'GET', '/v1/admin/finance/reconciliation');

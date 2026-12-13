@@ -5,6 +5,10 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ## [Unreleased]
 
+### Perbaikan
+
+- **Notifikasi dua bahasa (#69):** judul/isi notifikasi tidak lagi dibekukan dalam bahasa Indonesia saat event diproses. Notifikasi menyimpan kunci template + parameter mentah (migrasi notification `005_message_templates.sql`: kolom `template`, `params` di `notifications` dan `fanout_jobs`) dan dirender saat dibaca: `GET /v1/notifications` mengikuti `Accept-Language`, email/WhatsApp mengikuti locale pengguna. Baris lama tetap memakai teks tersimpan; `title`/`body` tersimpan tetap berbahasa Indonesia (cadangan & ekspor data). Admin sengketa kini menerima satu notifikasi yang dirender per pembaca.
+
 ### Dokumentasi
 
 - **docs/API.md lengkap (issue #41):** 85 rute yang sebelumnya hanya ada di kode kini tercatat di lampiran §13 (booking, catalog, finance, iam, live, notification, platform, ads, gateway, ticketing).

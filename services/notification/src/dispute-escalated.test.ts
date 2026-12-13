@@ -1,5 +1,5 @@
 // #11 (B6) + #79: notifikasi eskalasi sengketa ke kedua pihak (dana tetap ditahan, idempoten per event) dan ke admin
-// pemegang izin dispute.resolve (daftar terkini dari IAM, bahasa sesuai pilihan admin).
+// pemegang izin dispute.resolve (daftar terkini dari IAM; bahasa dirender saat dibaca).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '@rave/service-kit/testing';
 import { consumers } from './consumers.js';
@@ -41,7 +41,7 @@ describe('notifikasi booking.dispute.escalated', () => {
     expect(ins.flatMap((i) => i.p.at(-1))).toEqual(expect.arrayContaining(['u-promotor', 'u-artis']));
   });
 
-  it('admin dispute.resolve diberi tahu dalam bahasanya, tautan ke Dispute Center (#79)', async () => {
+  it('admin dispute.resolve diberi tahu satu kali (template, bahasa dirender saat dibaca), tautan ke Dispute Center (#79/#69)', async () => {
     const r = run([
       { user_id: 'adm-id', locale: 'id' },
       { user_id: 'adm-null', locale: null },
@@ -50,12 +50,12 @@ describe('notifikasi booking.dispute.escalated', () => {
     await r.done;
     expect(r.urls.some((u) => u.includes('/internal/admins?permission=dispute.resolve'))).toBe(true);
     const admin = r.ins().filter((i) => i.p.includes('/admin/disputes'));
-    expect(admin.length).toBe(2);
-    const idMsg = admin.find((i) => i.p.join(' ').includes('butuh putusan mediator'))!;
-    const enMsg = admin.find((i) => i.p.join(' ').includes('mediator decision needed'))!;
-    expect(idMsg.p.at(-1)).toEqual(expect.arrayContaining(['adm-id', 'adm-null']));
-    expect(enMsg.p.at(-1)).toEqual(['adm-en']);
-    expect(enMsg.p.join(' ')).toMatch(/held in escrow/);
+    expect(admin.length).toBe(1);
+    expect(admin[0].p).toContain('dispute.escalated_admin');
+    expect(admin[0].p.at(-1)).toEqual(['adm-id', 'adm-null', 'adm-en']);
+    expect(admin[0].p.join(' ')).toMatch(/butuh putusan mediator/); // title tersimpan = render 'id'
+    const parties = r.ins().filter((i) => !i.p.includes('/admin/disputes'));
+    for (const i of parties) expect(i.p).toContain('dispute.escalated');
   });
 
   it('IAM tidak terjangkau → consumer gagal agar diulang (dedupe per user+event mencegah notifikasi ganda)', async () => {

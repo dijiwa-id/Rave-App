@@ -611,7 +611,7 @@ Ticket = { id, event: EventSummary, type_name, status: "VALID"|"CHECKED_IN"|"REF
 
 ## 8. Notification (REQ-NTF-01)
 
-`GET /v1/notifications?unread=` → `{ data: { id, category, title, body, link, read_at, created_at }[] }` · `GET /v1/notifications/unread-count` · `POST /v1/notifications/:id/read` · `POST /v1/notifications/read-all` · `GET|PUT /v1/notifications/preferences`.
+`GET /v1/notifications?unread=` → `{ data: { id, category, title, body, link, read_at, created_at }[] }` — `title`/`body` dirender sesuai header `Accept-Language` (`en*` → Inggris, selain itu/tanpa header → Indonesia); notifikasi lama tanpa template tetap berbahasa Indonesia (#69) · `GET /v1/notifications/unread-count` · `POST /v1/notifications/:id/read` · `POST /v1/notifications/read-all` · `GET|PUT /v1/notifications/preferences`.
 
 ## Akun demo (seed, NODE_ENV=development)
 
