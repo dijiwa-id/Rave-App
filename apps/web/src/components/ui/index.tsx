@@ -278,7 +278,7 @@ export function Modal({ open, onClose, title, children, theme = 'light', wide }:
           <h2 id={titleId} className="text-xl font-bold">
             {title}
           </h2>
-          <button type="button" onClick={onClose} aria-label={d.ui.close} className="opacity-60 hover:opacity-100">
+          <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mt-2 -mr-2 grid size-11 shrink-0 place-items-center opacity-60 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-rave-primary">
             <X className="size-5" />
           </button>
         </div>
@@ -430,7 +430,7 @@ export function Dialog({ open, onClose, title, kicker, tone = 'default', media, 
               {title}
             </h2>
           </div>
-          <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mt-1 -mr-1 grid size-9 shrink-0 place-items-center text-rave-muted transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-rave-primary">
+          <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mt-2 -mr-2 grid size-11 shrink-0 place-items-center text-rave-muted transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-rave-primary">
             <X className="size-5" />
           </button>
         </header>
