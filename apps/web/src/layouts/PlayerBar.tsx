@@ -40,7 +40,7 @@ export function PlayerBar() {
   return (
     <>
       {/* ───── Mini-player (< md) ───── */}
-      <footer aria-label={d.player.player} className="relative flex shrink-0 items-center gap-1 border-t-2 border-rave-primary bg-rave-black py-1.5 pr-2 pl-3 md:hidden">
+      <footer aria-label={d.player.player} className="deck-worn relative flex shrink-0 items-center gap-1 border-t-2 border-rave-primary bg-rave-black py-1.5 pr-2 pl-3 md:hidden">
         <button type="button" onClick={() => setOpen(true)} aria-label={d.player.openFull} aria-haspopup="dialog" className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left">
           {ad ? <Cover src={ad.image_url} color={ad.theme_color} brand={!ad.theme_color} className="size-11" /> : <Cover src={p.current?.image_url} className="size-11" />}
           <span className="min-w-0">
@@ -60,7 +60,7 @@ export function PlayerBar() {
       <NowPlayingSheet open={open} onClose={() => setOpen(false)} />
 
       {/* ───── Bar desktop (≥ md) ───── */}
-      <footer className="rave-grain hidden h-[90px] shrink-0 items-center justify-between gap-4 border-t-2 border-rave-primary bg-rave-black px-4 md:flex" aria-label={d.player.player}>
+      <footer className="rave-grain deck-worn hidden h-[90px] shrink-0 items-center justify-between gap-4 border-t-2 border-rave-primary bg-rave-black px-4 md:flex" aria-label={d.player.player}>
         {/* Kiri: info lagu (atau iklan yang sedang tayang) */}
         <div className="flex w-[30%] min-w-0 items-center gap-3">
           {ad ? (
@@ -121,40 +121,40 @@ export function PlayerBar() {
             </DeckKey>
           </div>
           </div>
-          {ad ? <AdProgress elapsedMs={adBreak!.elapsedMs} durationS={ad.duration_s} gradient={BRAND_GRADIENT} /> : <Progress locked={locked} />}
+          {ad ? <AdProgress flush elapsedMs={adBreak!.elapsedMs} durationS={ad.duration_s} gradient={BRAND_GRADIENT} /> : <Progress flush locked={locked} />}
           <PlayerError />
         </div>
 
         {/* Kanan: kualitas, lirik, antrean, volume */}
-        <div className="flex w-[30%] items-center justify-end gap-1">
+        <div className="flex w-[30%] items-center justify-end gap-2.5">
           {quality && (
             <span title={d.player.quality} className="mr-2 rounded-none border border-rave-primary/50 px-1.5 py-0.5 text-xs font-bold text-rave-primary-text lg:hidden">
               {quality}
             </span>
           )}
           {panels && (
-            <button type="button" onClick={() => toggleRight('now')} aria-pressed={rightOpen && rightView === 'now'} aria-label={d.shell.nowPlayingPanel} title={d.shell.nowPlayingPanel} className="shell-toggle relative grid size-9 place-items-center text-rave-muted transition hover:text-white">
-              <Disc3 className={cx('size-[18px]', rightOpen && rightView === 'now' && p.playing && 'animate-[rave-spin_3s_linear_infinite]')} />
+            <button type="button" onClick={() => toggleRight('now')} aria-pressed={rightOpen && rightView === 'now'} aria-label={d.shell.nowPlayingPanel} title={d.shell.nowPlayingPanel} className="shell-toggle deck-round relative grid size-9 place-items-center text-rave-muted transition hover:text-white">
+              <Disc3 className={cx('size-[18px]', rightOpen && rightView === 'now' && p.playing && 'animate-[rave-spin_6s_linear_infinite]')} />
             </button>
           )}
-          <Link to="/app/lyrics" aria-label={d.player.lyrics} title={d.player.lyrics} className="shell-toggle relative grid size-9 place-items-center text-rave-muted transition hover:text-white" aria-pressed={onLyrics}>
+          <Link to="/app/lyrics" aria-label={d.player.lyrics} title={d.player.lyrics} className="shell-toggle deck-round relative grid size-9 place-items-center text-rave-muted transition hover:text-white" aria-pressed={onLyrics}>
             <Mic2 className="size-[18px]" />
           </Link>
           {panels ? (
-            <button type="button" onClick={() => toggleRight('queue')} aria-pressed={rightOpen && rightView === 'queue'} aria-label={d.player.queue} title={d.player.queue} className="shell-toggle relative grid size-9 place-items-center text-rave-muted transition hover:text-white">
+            <button type="button" onClick={() => toggleRight('queue')} aria-pressed={rightOpen && rightView === 'queue'} aria-label={d.player.queue} title={d.player.queue} className="shell-toggle deck-round relative grid size-9 place-items-center text-rave-muted transition hover:text-white">
               <ListMusic className="size-[18px]" />
             </button>
           ) : (
-            <Link to="/app/queue" aria-label={d.player.queue} title={d.player.queue} className="grid size-9 place-items-center rounded-full text-rave-muted hover:text-white">
+            <Link to="/app/queue" aria-label={d.player.queue} title={d.player.queue} className="deck-round grid size-9 place-items-center rounded-full text-rave-muted hover:text-white">
               <ListMusic className="size-[18px]" />
             </Link>
           )}
           {VOLUME_CONTROLLABLE && (
             <>
-              <IconBtn onClick={p.toggleMute} aria-label={p.muted ? d.player.unmute : d.player.mute} title={p.muted ? d.player.unmuteShortcut : d.player.muteShortcut} aria-pressed={p.muted} className="text-rave-muted hover:text-white">
+              <IconBtn onClick={p.toggleMute} aria-label={p.muted ? d.player.unmute : d.player.mute} title={p.muted ? d.player.unmuteShortcut : d.player.muteShortcut} aria-pressed={p.muted} className="deck-round text-rave-muted hover:text-white">
                 <VolIcon className="size-[18px]" />
               </IconBtn>
-              <Range label={d.player.volume} value={p.muted ? 0 : p.volume} max={1} onChange={p.setVolume} valueText={(v) => `${Math.round(v * 100)}%`} className="w-24 shrink-0 lg:w-28" />
+              <Range label={d.player.volume} value={p.muted ? 0 : p.volume} max={1} onChange={p.setVolume} valueText={(v) => `${Math.round(v * 100)}%`} className="deck-fader w-24 shrink-0 lg:w-28" />
             </>
           )}
         </div>

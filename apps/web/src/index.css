@@ -374,6 +374,289 @@ body {
 }
 
 /*
+ * Deck vintage lusuh (grunge): butir mikro, baret halus & retak rambut tipis di atas permukaan deck.
+ * Tekstur di assets/grunge (SVG, dibuat deterministik). Lapisan aus ditaruh DI ATAS gradien asli tiap elemen,
+ * jadi bevel/tekan tombol tetap sama; posisi tekstur digeser per tombol agar tidak tampak berulang.
+ */
+:root {
+  --wear-crack: url('./assets/grunge/cracks.svg');
+  --wear-crack-wide: url('./assets/grunge/cracks-wide.svg');
+}
+/*
+ * Baki deck = plastik tape deck vintage satu warna gelap, lusuh tipis (butir mikro & baret halus).
+ * Tombol plastik mempertahankan warna aslinya (abu-abu & PLAY mustard), hanya diberi aus halus: tengah sedikit
+ * dipoles jari, retak rambut tipis, baret tipis, dan butir mikro. Simbol tetap tajam (tanpa efek).
+ */
+.deck-tray {
+  position: relative;
+  background:
+    url('./assets/grunge/scratch-fine.svg') 0 0 / 180px,
+    url('./assets/grunge/grain-fine.svg') 0 0 / 160px,
+    #161518;
+  box-shadow: inset 1px 1px 0 #2a282e, inset -1px -1px 0 #050506, 0 0 0 1px #050506;
+}
+.deck-key {
+  /* Plastik: kilau lembar lebar di atas, sedikit gelap di bawah, bevel lembut. */
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.13) 0, rgb(255 255 255 / 0.05) 28%, transparent 50%, rgb(0 0 0 / 0.1) 100%),
+    radial-gradient(55% 50% at 50% 50%, rgb(255 255 255 / 0.05), transparent 75%),
+    url('./assets/grunge/key-cracks.svg') var(--wear-x, 0) var(--wear-y, 0) / 240px,
+    url('./assets/grunge/scratch-fine.svg') var(--wear-y, 0) var(--wear-x, 0) / 180px,
+    url('./assets/grunge/grain-fine.svg') var(--wear-x, 0) var(--wear-y, 0) / 160px,
+    linear-gradient(180deg, #57545e 0%, #45424c 55%, #3a3840 100%);
+}
+.deck-key:active,
+.deck-key[aria-pressed='true'] {
+  background:
+    url('./assets/grunge/key-cracks.svg') var(--wear-x, 0) var(--wear-y, 0) / 240px,
+    url('./assets/grunge/scratch-fine.svg') var(--wear-y, 0) var(--wear-x, 0) / 180px,
+    url('./assets/grunge/grain-fine.svg') var(--wear-x, 0) var(--wear-y, 0) / 160px,
+    linear-gradient(180deg, #34323a, #3e3c45);
+}
+.deck-key--play {
+  background:
+    linear-gradient(180deg, rgb(255 250 225 / 0.3) 0, rgb(255 250 225 / 0.08) 28%, transparent 50%, rgb(90 60 0 / 0.12) 100%),
+    radial-gradient(45% 42% at 50% 52%, rgb(150 100 10 / 0.14), transparent 80%),
+    url('./assets/grunge/key-cracks.svg') var(--wear-x, 0) var(--wear-y, 0) / 240px,
+    url('./assets/grunge/scratch-fine.svg') var(--wear-y, 0) var(--wear-x, 0) / 180px,
+    url('./assets/grunge/grain-fine.svg') var(--wear-x, 0) var(--wear-y, 0) / 160px,
+    linear-gradient(180deg, #ffd650 0%, #f4c21f 55%, #d9a90f 100%);
+}
+.deck-key--play:active {
+  background:
+    url('./assets/grunge/key-cracks.svg') var(--wear-x, 0) var(--wear-y, 0) / 240px,
+    url('./assets/grunge/scratch-fine.svg') var(--wear-y, 0) var(--wear-x, 0) / 180px,
+    url('./assets/grunge/grain-fine.svg') var(--wear-x, 0) var(--wear-y, 0) / 160px,
+    linear-gradient(180deg, #d9a90f, #f4c21f);
+}
+.deck-key:not(:active):not([aria-pressed='true']) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    inset 1px 0 0 rgb(255 255 255 / 0.08),
+    inset 0 -2px 3px rgb(0 0 0 / 0.28),
+    0 0 0 1px #0b0a0d;
+}
+.deck-key--play:not(:active) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 248 210 / 0.75),
+    inset 0 -2px 3px rgb(120 80 0 / 0.35),
+    0 0 0 1px #0b0a0d;
+}
+.deck-key:nth-child(2) { --wear-x: -73px; --wear-y: -41px; }
+.deck-key:nth-child(3) { --wear-x: -151px; --wear-y: -97px; }
+.deck-key:nth-child(4) { --wear-x: -38px; --wear-y: -188px; }
+.deck-key:nth-child(5) { --wear-x: -212px; --wear-y: -23px; }
+.deck-key:nth-child(6) { --wear-x: -119px; --wear-y: -260px; }
+/* Kotoran mengendap di tepi tombol & baki (oklusi), tanpa mengubah bevel asli. */
+.deck-tray::after,
+.deck-key::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 4px rgb(0 0 0 / 0.4);
+}
+/*
+ * Kaca LCD tua: pantulan miring, baret & debu, satu retak rambut, lampu latar tidak rata (redup di tepi),
+ * dan segmen "88:88" yang padam tampak samar di belakang angka.
+ */
+.deck-lcd {
+  background:
+    linear-gradient(112deg, transparent 38%, rgb(255 255 255 / 0.03) 46%, transparent 53%),
+    url('./assets/grunge/lcd-crack.svg') right -40px top 0 / 400px 100%,
+    url('./assets/grunge/scratch-fine.svg') 0 0 / 180px,
+    url('./assets/grunge/grain-fine.svg') 0 0 / 160px,
+    radial-gradient(70% 90% at 42% 50%, rgb(244 194 31 / 0.06), transparent 75%),
+    repeating-linear-gradient(180deg, rgb(255 255 255 / 0.025) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #050506, #0d0c0f);
+  box-shadow: inset 1px 1px 0 #000, inset -1px -1px 0 #3a3842, inset 0 0 14px rgb(0 0 0 / 0.85), 0 0 0 1px #0b0a0d;
+}
+.deck-lcd__time[data-ghost] {
+  position: relative;
+}
+.deck-lcd__time[data-ghost]::before {
+  content: attr(data-ghost);
+  position: absolute;
+  inset: 0;
+  color: rgb(244 194 31 / 0.09);
+  text-shadow: none;
+  pointer-events: none;
+}
+.deck-groove {
+  background: url('./assets/grunge/scratch-fine.svg') 0 0 / 120px, #0a090c;
+}
+/* Permukaan pemutar (bilah bawah, panel Sedang Diputar): plastik gelap satu warna, aus tipis & retak rambut. */
+.deck-worn {
+  background-color: #161518;
+  background-image: url('./assets/grunge/scratch-fine.svg'), url('./assets/grunge/grain-fine.svg'), var(--wear-crack-wide);
+  background-size: 180px, 160px, 1600px 120px;
+  background-repeat: repeat, repeat, repeat-x;
+}
+.shell-panel.deck-worn--panel,
+.deck-worn--panel {
+  background-color: #161518;
+  background-image: url('./assets/grunge/scratch-fine.svg'), url('./assets/grunge/grain-fine.svg'), var(--wear-crack);
+  background-size: 180px, 160px, 600px;
+  background-repeat: repeat;
+}
+
+/*
+ * Tombol bulat tape deck (lirik/karaoke, panel Sedang Diputar, antrean, mute): kenop plastik gelap cembung
+ * dengan kilau di kiri-atas, bibir gelap, bayangan jatuh. Ditekan/aktif → cekung, ikon mustard menyala.
+ * Ikon diberi emboss (bayangan tanpa blur) agar timbul tetapi tetap tajam.
+ */
+.deck-round {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  color: #cfcbd6;
+  background:
+    radial-gradient(circle at 34% 28%, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.04) 38%, transparent 60%),
+    url('./assets/grunge/grain-fine.svg') 0 0 / 160px,
+    radial-gradient(circle at 50% 40%, #3a3840, #222126 70%, #17161a);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    inset 0 -2px 3px rgb(0 0 0 / 0.5),
+    0 0 0 1px #050506,
+    0 2px 0 #0b0a0d,
+    0 3px 5px rgb(0 0 0 / 0.55);
+  transition: transform 0.08s, box-shadow 0.08s, color 0.15s;
+}
+.deck-round:hover {
+  color: #fff;
+}
+.deck-round > svg {
+  filter: drop-shadow(0 -1px 0 rgb(0 0 0 / 0.75)) drop-shadow(0 1px 0 rgb(255 255 255 / 0.14));
+}
+.deck-round:active,
+.deck-round[aria-pressed='true'] {
+  color: #f4c21f;
+  transform: translateY(1px);
+  background:
+    url('./assets/grunge/grain-fine.svg') 0 0 / 160px,
+    radial-gradient(circle at 50% 60%, #1d1c20, #141316 70%, #0e0d10);
+  box-shadow:
+    inset 0 2px 4px rgb(0 0 0 / 0.75),
+    inset 0 -1px 0 rgb(255 255 255 / 0.08),
+    0 0 0 1px #050506,
+    0 1px 0 rgb(255 255 255 / 0.05);
+}
+.deck-round[aria-pressed='true'] > svg {
+  filter: drop-shadow(0 0 3px rgb(244 194 31 / 0.45)) drop-shadow(0 1px 0 rgb(0 0 0 / 0.8));
+}
+/* Titik penanda panel terbuka: tidak perlu di tombol bulat (ikon menyala sudah jadi penanda). */
+.deck-round.shell-toggle[aria-pressed='true']::after {
+  display: none;
+}
+/* Tombol bulat kecil (mis. tutup panel). */
+.deck-round--sm {
+  width: 28px;
+  height: 28px;
+}
+
+/*
+ * Fader volume tape deck: celah tertanam dalam pada pelat, garis skala, level mustard redup, dan tutup fader
+ * plastik 3D bergerigi yang menonjol (gradasi, bayangan jatuh).
+ */
+.deck-fader .deck-groove {
+  height: 6px;
+  padding: 1px;
+  border-radius: 1px;
+  background: #050506;
+  box-shadow:
+    inset 0 2px 3px rgb(0 0 0 / 0.9),
+    inset 0 -1px 0 rgb(255 255 255 / 0.06),
+    0 1px 0 rgb(255 255 255 / 0.07);
+}
+.deck-fader .deck-groove > .deck-level {
+  background: linear-gradient(180deg, #c99a10, #8a6505);
+  box-shadow: 0 0 4px rgb(244 194 31 / 0.35);
+}
+.deck-fader::before {
+  /* garis skala di bawah celah */
+  content: '';
+  position: absolute;
+  inset: auto 0 calc(50% - 10px) 0;
+  height: 3px;
+  background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.22) 0 1px, transparent 1px 10%);
+  pointer-events: none;
+}
+/* Timeline: tanpa garis skala (label waktu ada di bawah ujung alur). */
+.deck-fader--timeline::before {
+  display: none;
+}
+.deck-fader .deck-thumb {
+  /* tutup fader mendatar: gerigi tegak, kilau di atas */
+  width: 20px;
+  height: 12px;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(90deg, rgb(0 0 0 / 0.35) 0 1px, transparent 1px 3px) center / 12px 6px no-repeat,
+    linear-gradient(180deg, #5a5762 0%, #4a4752 45%, #2b2a2f 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 -1px 0 rgb(0 0 0 / 0.6),
+    0 0 0 1px #050506,
+    0 3px 4px rgb(0 0 0 / 0.6);
+}
+.deck-fader .deck-thumb::after {
+  /* garis tanda tengah mustard (tegak) di tutup fader */
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: calc(50% - 0.5px);
+  width: 1px;
+  background: #f4c21f;
+  box-shadow: 0 0 3px rgb(244 194 31 / 0.6);
+}
+/* Pelat deck untuk header panel: plastik gelap satu warna, aus tipis, bevel bawah — menutup latar ambient sampul. */
+.deck-plate {
+  background:
+    url('./assets/grunge/scratch-fine.svg') 0 0 / 180px,
+    url('./assets/grunge/grain-fine.svg') 0 0 / 160px,
+    #161518;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), inset 0 -1px 0 #050506, 0 1px 0 rgb(255 255 255 / 0.05), 0 4px 8px -4px rgb(0 0 0 / 0.7);
+}
+/* Tab panel = tombol deck berlabel; tab aktif tertekan, teks mustard, LED menyala. */
+.deck-tab {
+  height: 24px;
+  padding: 0 10px 0 16px;
+  font-family: var(--font-label);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.6);
+}
+.deck-tab .deck-led {
+  top: 50%;
+  left: 6px;
+  width: 4px;
+  height: 4px;
+  translate: 0 -50%;
+}
+.deck-key.deck-tab[aria-selected='true'] {
+  color: #f4c21f;
+  background:
+    url('./assets/grunge/scratch-fine.svg') 0 0 / 180px,
+    url('./assets/grunge/grain-fine.svg') 0 0 / 160px,
+    linear-gradient(180deg, #34323a, #3e3c45);
+  box-shadow: inset 1px 1px 0 #16151a, inset -1px -1px 0 #6d6977, 0 0 0 1px #0b0a0d;
+}
+.deck-tab[aria-selected='true'] .deck-led {
+  background: #ffd650;
+  box-shadow: 0 0 5px 1px rgb(244 194 31 / 0.75);
+}
+/* Layar sentuh: area sentuh tetap ≥44px. */
+@media (max-width: 767px) {
+  .deck-round { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-round { transition: none; }
+}
+
+/*
  * Latar loader: overlay hitam transparan + raster titik rapi + vignette (gelap di tepi, terbuka di tengah).
  * Dipakai PageLoader (dalam aplikasi) — loader boot di index.html memakai nilai yang sama.
  */
@@ -1374,7 +1657,8 @@ h2 {
   overflow: hidden;
   background: var(--disc-label, var(--color-rave-purple));
   box-shadow: 0 0 0 1.5px #0b0908, inset 0 0 12px rgb(40 20 5 / 0.45);
-  animation: rave-spin 2.4s linear infinite;
+  /* Putaran santai (±12 RPM) — lebih tenang dari 33⅓ RPM asli agar tidak mengganggu mata. */
+  animation: rave-spin 5s linear infinite;
   animation-play-state: paused;
 }
 /* kertas label menguning, foxing & bekas spindle — di atas cover, tidak menutupinya */
@@ -1428,7 +1712,8 @@ h2 {
   position: relative;
   width: 180px;
   height: 116px;
-  background: var(--color-rave-purple);
+  /* Kaset lusuh: butir, baret & retak rambut tipis di atas plastik ungu. */
+  background: url('./assets/grunge/scratch-fine.svg') 0 0 / 180px, url('./assets/grunge/grain-fine.svg') 0 0 / 160px, var(--wear-crack) -210px -140px / 420px, var(--color-rave-purple);
   border: 3px solid var(--color-rave-ink);
   box-shadow: 6px 6px 0 #0b0a0c;
   rotate: -3deg;
@@ -1437,7 +1722,7 @@ h2 {
   content: '';
   position: absolute;
   inset: 14px 16px 44px;
-  background: var(--color-rave-paper);
+  background: radial-gradient(90% 120% at 100% 100%, rgb(184 137 46 / 0.32), rgb(196 154 69 / 0.12) 45%, transparent 70%), url('./assets/grunge/grain-fine.svg') 0 0 / 160px, var(--color-rave-paper);
   border: 2px solid var(--color-rave-ink);
 }
 .shell-cassette::after {
@@ -2048,7 +2333,6 @@ h2 {
 /* Pulau gelap: token gelap dipulihkan untuk seluruh isinya. */
 :root[data-fan-theme='light'] :is(
   .fan-dark-island,
-  [data-fan-shell] > footer,
   .bg-rave-purple, .bg-rave-berry, .bg-rave-teal, .bg-rave-plum, .bg-rave-ink, .bg-rave-pink, .bg-rave-blue,
   .bg-red-500, .bg-red-600, .bg-\[\#dc2626\],
   [class*='from-rave-purple'], [class*='from-\[\#5B2A6E\]'], [class*='from-\[\#5b2a6e\]'], [class*='from-\[\#1F5C52\]'],
@@ -2110,6 +2394,7 @@ h2 {
 
 /* Panel Side A / Side B & kanvas tengah */
 :root[data-fan-theme='light'] .shell-panel { background: #fffdf8; border-color: rgb(24 24 24 / 0.12); box-shadow: 4px 4px 0 rgb(24 24 24 / 0.9); }
+:root[data-fan-theme='light'] .shell-panel.deck-worn--panel { background-color: #fffdf8; background-image: url('./assets/grunge/grain-fine.svg'), linear-gradient(rgb(255 253 248 / 0.55), rgb(255 253 248 / 0.55)), var(--wear-crack); background-size: 160px, auto, 600px; }
 :root[data-fan-theme='light'] .shell-main { border-color: rgb(24 24 24 / 0.14); box-shadow: 4px 4px 0 rgb(24 24 24 / 0.9); }
 :root[data-fan-theme='light'] .shell-side-label { color: #5b2a6e; }
 :root[data-fan-theme='light'] .shell-icon-btn:hover { background: rgb(24 24 24 / 0.07); color: var(--fan-fg); }
@@ -2122,6 +2407,106 @@ h2 {
 :root[data-fan-theme='light'] .shell-card { background: rgb(255 253 248 / 0.88); border-color: rgb(24 24 24 / 0.12); }
 :root[data-fan-theme='light'] .shell-channel { box-shadow: 3px 3px 0 #181818; }
 :root[data-fan-theme='light'] .shell-cassette { box-shadow: 6px 6px 0 #181818; }
+
+/*
+ * Pemutar mode terang = deck vintage berbodi plastik krem (bilah bawah, panel Sedang Diputar, sheet pemutar).
+ * Aus tetap tipis (butir mikro + retak rambut; baret putih tak tampak di krem sehingga tidak dipakai), LCD tetap
+ * kaca gelap, PLAY tetap mustard. Warna aktif mengikuti tema terang: ungu (mustard tak terbaca di atas krem).
+ */
+:root[data-fan-theme='light'] [data-fan-shell] {
+  --deck-cream: #ece5d6;
+  --deck-edge: #8f8676;
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-worn {
+  background-color: var(--deck-cream);
+  /* lapisan krem tipis meredam retak (garis gelap lebih kontras di atas krem) */
+  background-image: url('./assets/grunge/grain-fine.svg'), linear-gradient(rgb(236 229 214 / 0.55), rgb(236 229 214 / 0.55)), var(--wear-crack-wide);
+  background-size: 160px, auto, 1600px 120px;
+  background-repeat: repeat, no-repeat, repeat-x;
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-plate {
+  background: url('./assets/grunge/grain-fine.svg') 0 0 / 160px, var(--deck-cream);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), inset 0 -1px 0 #cfc6b4, 0 4px 8px -5px rgb(60 45 20 / 0.35);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-tray {
+  background: url('./assets/grunge/grain-fine.svg') 0 0 / 160px, #d6cebd;
+  box-shadow: inset 1px 1px 2px rgb(60 45 20 / 0.35), inset -1px -1px 0 rgb(255 255 255 / 0.6), 0 0 0 1px var(--deck-edge);
+}
+:root[data-fan-theme='light'] [data-fan-shell] :is(.deck-tray, .deck-key)::after {
+  box-shadow: inset 0 0 3px rgb(60 45 20 / 0.18);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-key:not(.deck-key--play) {
+  color: #2a262e;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.5) 0, rgb(255 255 255 / 0.12) 30%, transparent 50%, rgb(60 45 20 / 0.06) 100%),
+    url('./assets/grunge/key-cracks.svg') var(--wear-x, 0) var(--wear-y, 0) / 240px,
+    url('./assets/grunge/grain-fine.svg') var(--wear-x, 0) var(--wear-y, 0) / 160px,
+    linear-gradient(180deg, #f4f0e8 0%, #e2dbcd 55%, #d3cbbb 100%);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-key:not(.deck-key--play):not(:active):not([aria-pressed='true']):not([aria-selected='true']) {
+  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 3px rgb(60 45 20 / 0.18), 0 0 0 1px var(--deck-edge);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-key:not(.deck-key--play) svg {
+  /* simbol terukir: tepi terang di bawah, tetap tajam */
+  filter: drop-shadow(0 1px 0 rgb(255 255 255 / 0.85));
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-key:not(.deck-key--play):is(:active, [aria-pressed='true'], [aria-selected='true']) {
+  color: #5b2a6e;
+  background:
+    url('./assets/grunge/key-cracks.svg') var(--wear-x, 0) var(--wear-y, 0) / 240px,
+    url('./assets/grunge/grain-fine.svg') var(--wear-x, 0) var(--wear-y, 0) / 160px,
+    linear-gradient(180deg, #cfc7b7, #dcd5c7);
+  box-shadow: inset 1px 1px 2px rgb(60 45 20 / 0.4), inset -1px -1px 0 rgb(255 255 255 / 0.55), 0 0 0 1px var(--deck-edge);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-key--play:not(:active) {
+  box-shadow: inset 0 1px 0 rgb(255 248 210 / 0.8), inset 0 -2px 3px rgb(120 80 0 / 0.3), 0 0 0 1px #6b5005;
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-led {
+  background: #bdb197;
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-tab {
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.7);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-round {
+  color: #3a3540;
+  background:
+    radial-gradient(circle at 34% 28%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.2) 38%, transparent 60%),
+    url('./assets/grunge/grain-fine.svg') 0 0 / 160px,
+    radial-gradient(circle at 50% 40%, #f3eee5, #ddd5c5 70%, #c9c0ae);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 3px rgb(60 45 20 / 0.22),
+    0 0 0 1px var(--deck-edge),
+    0 2px 0 #b5ab98,
+    0 3px 5px rgb(60 45 20 / 0.25);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-round:hover {
+  color: #181818;
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-round > svg {
+  filter: drop-shadow(0 1px 0 rgb(255 255 255 / 0.85));
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-round:is(:active, [aria-pressed='true']) {
+  color: #5b2a6e;
+  background: url('./assets/grunge/grain-fine.svg') 0 0 / 160px, radial-gradient(circle at 50% 60%, #d3cbbb, #ddd6c8 70%, #e4ddd0);
+  box-shadow: inset 0 2px 4px rgb(60 45 20 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.6), 0 0 0 1px var(--deck-edge);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-fader .deck-groove {
+  box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.9), 0 1px 0 rgb(255 255 255 / 0.8);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-fader::before {
+  background: repeating-linear-gradient(90deg, rgb(24 24 24 / 0.3) 0 1px, transparent 1px 10%);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-fader .deck-thumb {
+  background:
+    repeating-linear-gradient(90deg, rgb(60 45 20 / 0.28) 0 1px, transparent 1px 3px) center / 12px 6px no-repeat,
+    linear-gradient(180deg, #f4f0e8 0%, #e2dbcd 45%, #b9b09f 100%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgb(60 45 20 / 0.35), 0 0 0 1px #6f6758, 0 3px 4px rgb(60 45 20 / 0.35);
+}
+:root[data-fan-theme='light'] [data-fan-shell] .deck-fader .deck-thumb::after {
+  background: #2a262e;
+  box-shadow: none;
+}
 
 /* Kartu, rak, chip, kontrol */
 :root[data-fan-theme='light'] .media-card {

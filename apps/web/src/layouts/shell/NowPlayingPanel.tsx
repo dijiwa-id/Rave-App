@@ -132,10 +132,11 @@ function Tabs({ view }: { view: RightView }) {
   const d = useDict('common').shell;
   const toggleRight = useLayout((s) => s.toggleRight);
   return (
-    <div role="tablist" className="flex gap-1">
+    <div role="tablist" className="deck-tray">
       {(['now', 'queue'] as RightView[]).map((v) => (
-        <button key={v} role="tab" aria-selected={view === v} onClick={() => view !== v && toggleRight(v)} className={cx('shell-chip !py-1', view === v && 'shell-chip--on')}>
+        <button key={v} role="tab" aria-selected={view === v} onClick={() => view !== v && toggleRight(v)} className="deck-key deck-key--sm deck-tab">
           {v === 'now' ? d.tabNow : d.tabQueue}
+          <span className="deck-led" aria-hidden />
         </button>
       ))}
     </div>
@@ -157,18 +158,18 @@ export function NowPlayingPanel() {
   const heading = ad ? s.sponsored : (p.current?.subtitle ?? d.player.nowPlaying);
 
   return (
-    <aside aria-label={d.player.nowPlaying} className="shell-panel relative flex h-full w-full min-w-0 flex-col overflow-hidden">
+    <aside aria-label={d.player.nowPlaying} className="shell-panel deck-worn--panel relative flex h-full w-full min-w-0 flex-col overflow-hidden">
       {/* Latar ambient mengikuti warna sampul */}
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[520px] transition-[background] duration-1000" style={{ background: `linear-gradient(180deg, ${color} 0%, color-mix(in srgb, ${color} 35%, transparent) 45%, transparent 100%)` }} />
       <div aria-hidden className="rave-dots pointer-events-none absolute inset-x-0 top-0 h-[520px] opacity-60 [mask-image:linear-gradient(180deg,black,transparent)]" />
 
-      <header className="relative flex items-center gap-2 px-4 pt-3 pb-2">
+      <header className="deck-plate relative flex items-center gap-2 px-4 pt-3 pb-2.5">
         <div className="min-w-0 flex-1">
           <p className="shell-side-label">{s.sideB}</p>
           <p className="truncate text-[15px] font-bold text-white">{view === 'queue' ? d.player.queue : heading}</p>
         </div>
         <Tabs view={view} />
-        <button onClick={close} title={s.closePanel} aria-label={s.closePanel} className="shell-icon-btn !size-8">
+        <button onClick={close} title={s.closePanel} aria-label={s.closePanel} className="deck-round deck-round--sm grid shrink-0 place-items-center">
           <X className="size-4" />
         </button>
       </header>
@@ -206,8 +207,13 @@ export function NowPlayingPanel() {
                   <p className="mt-1 truncate text-sm text-white/75">{p.current?.subtitle}</p>
                 )}
               </div>
-              {!ad && p.current?.kind === 'track' && <ShareButton trackId={p.current.id} trackTitle={p.current.title} className="mt-1" iconClassName="size-[22px]" />}
-              {!ad && p.current?.kind === 'track' && <LikeButton trackId={p.current.id} className="mt-1 [&>svg]:size-6" />}
+              {!ad && p.current?.kind === 'track' && (
+                // Bagikan & suka: ikon 22px sejajar di satu poros; kotak Share 32px dirapatkan ke ukuran ikonnya (area klik tetap).
+                <div className="flex shrink-0 items-center gap-3 pt-1">
+                  <ShareButton trackId={p.current.id} trackTitle={p.current.title} className="-m-[5px]" iconClassName="size-[22px]" />
+                  <LikeButton trackId={p.current.id} className="[&>svg]:size-[22px]" />
+                </div>
+              )}
             </div>
 
             <PlayerLcd className="w-full" />

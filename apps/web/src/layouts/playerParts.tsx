@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps } from 'react';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Heart, Lock, Pause, Play } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -87,7 +87,7 @@ export function Range({
   return (
     <div className={cx('group relative flex items-center', big ? 'h-8' : 'h-8 md:h-3.5', className)}>
       <div className={cx('deck-groove w-full p-px', big ? 'h-2' : 'h-1.5')}>
-        <div className={cx('h-full bg-rave-primary/80 group-hover:bg-rave-primary', drag != null && 'bg-rave-primary')} style={{ width: `${pct}%` }} />
+        <div className={cx('deck-level h-full bg-rave-primary/80 group-hover:bg-rave-primary', drag != null && 'bg-rave-primary')} style={{ width: `${pct}%` }} />
       </div>
       <div
         className={cx('deck-thumb pointer-events-none absolute -translate-x-1/2', big ? 'h-4 w-6' : 'h-3 w-4')}
@@ -159,8 +159,42 @@ export function DeckKey({ toggle, active, locked, size = 'md', className, childr
   );
 }
 
+/**
+ * Baris waktu di bawah alur progres. `flush` (bilah desktop): alur membentang penuh selebar baris LCD + tombol,
+ * waktu berjalan & durasi kecil di bawah kedua ujungnya. Tanpa `flush`: waktu di kiri & kanan alur.
+ */
+function TimeRow({ flush, left, right, title, children }: { flush?: boolean; left: ReactNode; right: ReactNode; title?: string; children: ReactNode }) {
+  if (flush) {
+    return (
+      <div className="relative w-full pb-3 text-[10px] leading-none text-rave-muted tabular-nums" title={title}>
+        {children}
+        <span className="absolute bottom-0 left-0">{left}</span>
+        <span className="absolute right-0 bottom-0 flex items-center gap-1">{right}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex w-full items-center gap-2 text-xs text-rave-muted tabular-nums" title={title}>
+      <span className="w-10 text-right">{left}</span>
+      {children}
+      <span className="flex w-10 items-center gap-1">{right}</span>
+    </div>
+  );
+}
+
+/** Alur fader tanpa geser (Gratis / iklan): sama dengan fader 3D, tanpa tutup. */
+function StaticTrack({ pct, fill, ...p }: { pct: number; fill?: string } & ComponentProps<'div'>) {
+  return (
+    <div {...p} className={cx('deck-fader relative flex h-3.5 flex-1 items-center', p.className)}>
+      <div className="deck-groove w-full p-px">
+        <div className={cx('h-full', fill ?? 'deck-level')} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 /** Baris progres: satu-satunya bagian yang berlangganan positionMs (~4×/dtk), sisa bilah tidak ikut render. */
-export function Progress({ locked, big }: { locked: boolean; big?: boolean }) {
+export function Progress({ locked, big, flush }: { locked: boolean; big?: boolean; flush?: boolean }) {
   const positionMs = usePlayer((s) => s.positionMs);
   const durationMs = usePlayer((s) => s.durationMs);
   const seek = usePlayer((s) => s.seek);
@@ -170,47 +204,54 @@ export function Progress({ locked, big }: { locked: boolean; big?: boolean }) {
     // Gratis: progres hanya tampilan (tanpa geser) + penanda Premium.
     const pct = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
     return (
-      <div className="flex w-full items-center gap-2 text-xs text-rave-muted tabular-nums" title={d.player.seekPremium}>
-        <span className="w-10 text-right">{fmt.duration(positionMs)}</span>
-        <div
+      <TimeRow
+        flush={flush}
+        title={d.player.seekPremium}
+        left={fmt.duration(positionMs)}
+        right={
+          <>
+            {fmt.duration(durationMs)}
+            <Lock className="size-3 shrink-0 opacity-60" aria-hidden />
+          </>
+        }
+      >
+        <StaticTrack
+          pct={pct}
           role="progressbar"
           aria-label={d.player.position}
           aria-valuemin={0}
           aria-valuemax={durationMs}
           aria-valuenow={positionMs}
           aria-valuetext={d.player.positionOf(fmt.duration(positionMs), fmt.duration(durationMs))}
-          className={cx('relative flex-1 bg-white/15', big ? 'h-1.5' : 'h-1')}
+          className={cx('deck-fader--timeline', flush && 'w-full')}
           onClick={() => seek(positionMs)} // ditolak store → toast "khusus Premium"
-        >
-          <div className="absolute inset-y-0 left-0 bg-rave-mustard" style={{ width: `${pct}%` }} />
-        </div>
-        <span className="flex w-10 items-center gap-1">
-          {fmt.duration(durationMs)}
-          <Lock className="size-3 shrink-0 opacity-60" aria-hidden />
-        </span>
-      </div>
+        />
+      </TimeRow>
     );
   }
   return (
-    <div className="flex w-full items-center gap-2 text-xs text-rave-muted tabular-nums" title={locked ? d.player.adLock : undefined}>
-      <span className="w-10 text-right">{fmt.duration(positionMs)}</span>
-      <Range label={d.player.position} value={positionMs} max={durationMs} onChange={seek} big={big} valueText={(v) => d.player.positionOf(fmt.duration(v), fmt.duration(durationMs))} className={cx('flex-1', locked && 'pointer-events-none opacity-50')} />
-      <span className="w-10">{fmt.duration(durationMs)}</span>
-    </div>
+    <TimeRow flush={flush} title={locked ? d.player.adLock : undefined} left={fmt.duration(positionMs)} right={fmt.duration(durationMs)}>
+      <Range label={d.player.position} value={positionMs} max={durationMs} onChange={seek} big={big} valueText={(v) => d.player.positionOf(fmt.duration(v), fmt.duration(durationMs))} className={cx('deck-fader deck-fader--timeline', flush ? 'w-full' : 'flex-1', locked && 'pointer-events-none opacity-50')} />
+    </TimeRow>
   );
 }
 
 /** Progres iklan (tanpa seek) — pengganti <Progress/> selama jeda iklan. */
-export function AdProgress({ elapsedMs, durationS, gradient }: { elapsedMs: number; durationS: number; gradient: string }) {
+export function AdProgress({ elapsedMs, durationS, gradient, flush }: { elapsedMs: number; durationS: number; gradient: string; flush?: boolean }) {
   const d = useDict('common');
   return (
-    <div className="flex w-full items-center gap-2 text-xs text-rave-muted tabular-nums" title={d.player.adLock}>
-      <span className="w-10 text-right">{fmt.duration(elapsedMs)}</span>
-      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/30" role="progressbar" aria-label={d.ads.progress} aria-valuemin={0} aria-valuemax={durationS} aria-valuenow={Math.round(elapsedMs / 1000)}>
-        <div className={cx('h-1 rounded-full', gradient)} style={{ width: `${Math.min(100, (elapsedMs / (durationS * 1000)) * 100)}%` }} />
-      </div>
-      <span className="w-10">{fmt.duration(durationS * 1000)}</span>
-    </div>
+    <TimeRow flush={flush} title={d.player.adLock} left={fmt.duration(elapsedMs)} right={fmt.duration(durationS * 1000)}>
+      <StaticTrack
+        pct={Math.min(100, (elapsedMs / (durationS * 1000)) * 100)}
+        fill={gradient}
+        role="progressbar"
+        aria-label={d.ads.progress}
+        aria-valuemin={0}
+        aria-valuemax={durationS}
+        aria-valuenow={Math.round(elapsedMs / 1000)}
+        className={cx('deck-fader--timeline', flush && 'w-full')}
+      />
+    </TimeRow>
   );
 }
 
@@ -291,7 +332,7 @@ export function PlayerLcd({ className }: { className?: string }) {
         <span>{status}</span>
         <span className={quality ? undefined : 'deck-lcd__dim'}>{quality ?? '----'}</span>
       </span>
-      <span className={cx('deck-lcd__time shrink-0', !p.current && !ad && 'deck-lcd__dim')}>{fmt.duration(ms)}</span>
+      <span className={cx('deck-lcd__time shrink-0', !p.current && !ad && 'deck-lcd__dim')} data-ghost={fmt.duration(ms).replace(/\d/g, '8')}>{fmt.duration(ms)}</span>
       <Spectrum trackId={trackId} playing={playing && !loading} idle={!p.current && !ad} />
     </div>
   );

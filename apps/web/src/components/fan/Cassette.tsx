@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { Wear } from './Wear';
 
 /**
  * Kaset pita realistis (SVG murni, proporsi kaset kompak 100,4 × 63,8 mm) untuk keadaan "belum memutar":
@@ -6,8 +7,17 @@ import { useId } from 'react';
  * ungu RAVE + sisi "A" + garis tulis, jendela kaca berisi gulungan pita cokelat (cincin lilitan halus) dan hub bergigi,
  * area head bawah dengan lubang capstan, bantalan felt & pita yang tampak. Gulungan berputar pelan saat di-hover
  * (dimatikan oleh prefers-reduced-motion). Dipakai web & desktop (salinan identik).
+ * Kesan vintage lusuh: label menguning bernoda cincin, lipatan & sudut terkelupas; cangkang bernoda, tergores,
+ * retak rambut, tepi terkikis ([Wear]).
  */
 /** Warna cangkang (3 stop atas→bawah) & pita label (3 stop kiri→kanan). `smoke` = tampilan asli. */
+/** Bintik foxing (jamur kertas tua) di label — posisi tetap agar render stabil. */
+const FOXING: [number, number, number, number][] = [
+  [44, 70, 1.1, 0.35], [61, 104, 0.7, 0.3], [88, 152, 1.4, 0.22], [312, 82, 0.8, 0.3], [349, 98, 1.2, 0.26],
+  [326, 160, 0.6, 0.4], [240, 168, 0.9, 0.25], [72, 160, 0.5, 0.4], [356, 140, 1.6, 0.18], [52, 140, 0.9, 0.28],
+];
+/** Tepi cangkang yang terkikis: terang di cangkang gelap, gelap di cangkang terang. */
+const LIGHT_TONES = new Set(['mustard', 'paper']);
 const TONES = {
   smoke: { shell: ['#35303d', '#221f28', '#141217'], band: ['#4a2259', '#5B2A6E', '#6d3584'] },
   mustard: { shell: ['#f7d35a', '#e0ab12', '#a87c05'], band: ['#2a1233', '#3d1a4a', '#5B2A6E'] },
@@ -83,6 +93,26 @@ export function Cassette({ className, label = 'RAVE', tone = 'smoke' }: { classN
         <filter id={id('shadow')} x="-10%" y="-10%" width="120%" height="135%">
           <feDropShadow dx="0" dy="10" stdDeviation="9" floodColor="#000" floodOpacity="0.55" />
         </filter>
+        <radialGradient id={id('aged')} cx="1" cy="1" r="0.95" gradientTransform="translate(0 0) scale(1 1)">
+          <stop offset="0" stopColor="#b8892e" stopOpacity="0.42" />
+          <stop offset="0.45" stopColor="#c49a45" stopOpacity="0.2" />
+          <stop offset="1" stopColor="#c9a24a" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={id('agedL')} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#b8892e" stopOpacity="0.26" />
+          <stop offset="0.12" stopColor="#c49a45" stopOpacity="0.08" />
+          <stop offset="0.3" stopColor="#c9a24a" stopOpacity="0" />
+        </linearGradient>
+        {/* Kekuningan tidak rata: alfa gradien dimodulasi noise */}
+        <filter id={id('mottle')} x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="4" seed="12" result="n" />
+          <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.8 0 0 0 -0.35" result="na" />
+          <feComposite in="SourceGraphic" in2="na" operator="in" />
+        </filter>
+        <filter id={id('ring')} x="-20%" y="-20%" width="140%" height="140%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="4" result="t" />
+          <feDisplacementMap in="SourceGraphic" in2="t" scale="6" />
+        </filter>
         <clipPath id={id('win')}>
           <rect x="104" y="98" width="192" height="60" rx="9" />
         </clipPath>
@@ -142,7 +172,21 @@ export function Cassette({ className, label = 'RAVE', tone = 'smoke' }: { classN
           <text x="200" y="171" textAnchor="middle" fontFamily="'Space Mono', ui-monospace, monospace" fontSize="6.6" letterSpacing="1.6" fill="#5d5649">
             ROLLIEMONKIE · AUDIO VISUAL · EXPERIMENT
           </text>
+          {/* Stiker menguning sebagian: pekat di sudut kanan-bawah & tepi kiri, tidak rata (berbintik), memudar ke tengah */}
+          <rect x="30" y="20" width="340" height="156" fill={`url(#${id('aged')})`} filter={`url(#${id('mottle')})`} />
+          <rect x="30" y="20" width="340" height="156" fill={`url(#${id('agedL')})`} filter={`url(#${id('mottle')})`} />
+          {FOXING.map(([fx, fy, fr, fo]) => (
+            <circle key={`${fx}-${fy}`} cx={fx} cy={fy} r={fr} fill="#8a5a24" fillOpacity={fo * 0.75} />
+          ))}
+          <circle cx="334" cy="124" r="21" fill="none" stroke="#7a5526" strokeOpacity="0.2" strokeWidth="2" filter={`url(#${id('ring')})`} />
+          <circle cx="334" cy="124" r="19" fill="#8a6430" fillOpacity="0.05" filter={`url(#${id('ring')})`} />
+          <path d="M30 118 Q 140 112 230 121 T 370 116" fill="none" stroke="#fff" strokeOpacity="0.22" strokeWidth="1" />
+          <path d="M30 119.4 Q 140 113.4 230 122.4 T 370 117.4" fill="none" stroke="#5d5649" strokeOpacity="0.2" strokeWidth="0.6" />
         </g>
+        {/* Sudut label terkelupas */}
+        <path d="M370 20 L351 20 Q 360 30 370 37 Z" fill={pal.shell[0]} />
+        <path d="M351 20 Q 360 30 370 37 L 357 34 Q 352 27 351 20 Z" fill="#cfc6b1" />
+        <path d="M351 20 Q 360 30 370 37" fill="none" stroke="#000" strokeOpacity="0.35" strokeWidth="0.8" />
         <rect x="30" y="20" width="340" height="156" rx="7" fill="none" stroke="#000" strokeOpacity="0.35" />
 
         {/* Jendela: bingkai, gulungan pita, kaca */}
@@ -195,6 +239,9 @@ export function Cassette({ className, label = 'RAVE', tone = 'smoke' }: { classN
             <path d="M-3 0 H3 M0 -3 V3" stroke="#2a2a2e" strokeWidth="1.3" strokeLinecap="round" />
           </g>
         ))}
+
+        {/* Aus: noda, goresan, retak rambut, tepi terkikis */}
+        <Wear x={3} y={3} w={394} h={250} rx={15} seed={label.length + Object.keys(TONES).indexOf(tone) * 7} edge={LIGHT_TONES.has(tone) ? '#4a3a1c' : '#d9d2c4'} />
 
         {/* Kilau plastik menyeluruh */}
         <rect x="3" y="3" width="394" height="250" rx="15" fill={`url(#${id('sheen')})`} pointerEvents="none" />
