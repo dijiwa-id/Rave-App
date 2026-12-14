@@ -262,7 +262,7 @@ const fan: Shape<typeof id> = {
     lineup: 'Line-up',
     about: 'About the event',
     venue: 'Venue',
-    openMap: 'Open in maps →',
+    openMap: 'Open in Google Maps →',
     rules: 'Entry rules',
     tickets: 'Tickets',
     cancelled: 'This event was cancelled by the organizer. Ticket holders receive a full refund automatically.',

@@ -20,6 +20,7 @@ export function summaryOut(e: any) {
     slug: e.slug,
     title: e.title,
     poster_url: e.poster_url,
+    maps_url: e.maps_url ?? null,
     city: e.city,
     venue_name: e.venue_name,
     starts_at: e.starts_at,

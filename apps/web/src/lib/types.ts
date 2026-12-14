@@ -513,6 +513,8 @@ export interface QueueState {
 export interface EventDetail extends EventSummary {
   description: string;
   venue_address: string;
+  /** Tautan Google Maps venue (opsional, diisi promotor). */
+  maps_url?: string | null;
   ends_at: string;
   rules: string | null;
   org_id: string;
