@@ -433,7 +433,7 @@ export function EventForm({
             </span>
           </div>
           {err('artist_ids') && (
-            <p role="alert" className="mb-2 text-xs font-semibold text-red-700">
+            <p className="mb-2 text-xs font-semibold text-red-700">
               {err('artist_ids')}
             </p>
           )}
