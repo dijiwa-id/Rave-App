@@ -101,10 +101,10 @@ export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () 
 
         {VOLUME_CONTROLLABLE && (
           <div className="flex items-center gap-2">
-            <IconBtn onClick={p.toggleMute} aria-label={p.muted ? d.player.unmute : d.player.mute} aria-pressed={p.muted} className="text-rave-muted">
+            <IconBtn onClick={p.toggleMute} aria-label={p.muted ? d.player.unmute : d.player.mute} aria-pressed={p.muted} className="deck-round text-rave-muted">
               <VolIcon className="size-5" />
             </IconBtn>
-            <Range label={d.player.volume} value={p.muted ? 0 : p.volume} max={1} onChange={p.setVolume} valueText={(v) => `${Math.round(v * 100)}%`} className="flex-1" />
+            <Range label={d.player.volume} value={p.muted ? 0 : p.volume} max={1} onChange={p.setVolume} valueText={(v) => `${Math.round(v * 100)}%`} className="deck-fader flex-1" />
           </div>
         )}
 

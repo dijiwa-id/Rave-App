@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { Wear } from '@/components/fan/Wear';
 
 /**
  * Pemutar kaset portabel vintage (gaya 80-an, tanpa merek pihak ketiga) — SVG murni untuk kolase landing.
@@ -197,6 +198,8 @@ export function Walkman({ className }: { className?: string }) {
           <path d="M100 346 L110 314 L230 314 L240 346 Z" fill="#141217" />
           <circle cx="132" cy="332" r="5" fill="#050406" />
           <circle cx="208" cy="332" r="5" fill="#050406" />
+          {/* Kaset di dalam ikut lusuh */}
+          <Wear x={58} y={214} w={224} h={132} seed={5} strength={0.8} />
           {/* Kaca asap + pantulan */}
           <rect x="58" y="214" width="224" height="132" fill={`url(#${id('smoke')})`} />
           <rect x="58" y="214" width="224" height="132" fill={`url(#${id('glare')})`} />
@@ -235,6 +238,8 @@ export function Walkman({ className }: { className?: string }) {
         {/* Jack headphone */}
         <rect x="290" y="340" width="16" height="14" rx="3" fill="#1d1b20" />
         <rect x="292" y="343" width="10" height="8" rx="2" fill="#9a9ea6" />
+        {/* Badan aluminium tua: noda, goresan, retak rambut di cat, tepi terkikis */}
+        <Wear x={34} y={194} w={272} h={260} rx={16} seed={9} strength={0.75} edge="#55585f" />
       </g>
     </svg>
   );
