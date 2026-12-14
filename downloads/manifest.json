@@ -1,19 +1,13 @@
 {
-  "generated_at": "2026-11-21T17:57:27.860Z",
+  "generated_at": "2026-12-14T11:41:09.939Z",
   "desktop": {
     "platform": "windows",
-    "version": "0.4.2",
+    "version": "0.5.1",
     "installer": {
-      "file": "RAVE_0.4.2_x64-setup.exe",
-      "url": "/downloads/desktop/RAVE_0.4.2_x64-setup.exe",
-      "size": 3120227,
-      "sha256": "80b9ebe7ed9e0722fc40686ac316e98438cfc97f72e79aebc76c65b88472f371"
-    },
-    "msi": {
-      "file": "RAVE_0.4.2_x64_en-US.msi",
-      "url": "/downloads/desktop/RAVE_0.4.2_x64_en-US.msi",
-      "size": 4009984,
-      "sha256": "6ce79867413051305ed026feb955d244bff5418ddf7d3459c6d47cfb63ae5c35"
+      "file": "RAVE_0.5.1_x64-setup.exe",
+      "url": "/downloads/desktop/RAVE_0.5.1_x64-setup.exe",
+      "size": 3151890,
+      "sha256": "3706101c5c5d8a707ceda59bdc9d7400f0b842ca0edb19a76da88daa6e376536"
     }
   }
 }
