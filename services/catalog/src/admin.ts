@@ -478,6 +478,17 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
       if (!req.user.roles.includes('service') && !req.user.roles.includes('admin')) throw forbidden('Khusus service');
     });
 
+    // Metadata unggahan berdasarkan nama berkas (`<uuid>.<jpg|jpeg|png|webp>`) — dipakai service lain memverifikasi poster.
+    s.get('/internal/uploads/by-name/:name', async (req) => {
+      const { name } = req.params as { name: string };
+      const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(jpg|jpeg|png|webp)$/i.exec(name);
+      if (!m) throw notFound('Upload');
+      // Cocokkan lewat id: stored_name bisa berubah .png → .webp saat complete.
+      const u = await db.one(`SELECT stored_name, purpose, user_id, org_id, completed_at FROM uploads WHERE id = $1`, [m[1].toLowerCase()]);
+      if (!u) throw notFound('Upload');
+      return { name: u.stored_name, purpose: u.purpose, user_id: u.user_id, org_id: u.org_id, completed: !!u.completed_at };
+    });
+
     s.get('/internal/tracks/:id/media', async (req) => {
       const { id } = req.params as { id: string };
       if (!isUuid(id)) throw notFound('Lagu');

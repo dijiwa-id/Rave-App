@@ -14,6 +14,7 @@ import { localeTag, useDict } from '@/lib/i18n';
 import { returnUrl, useCheckoutInfo } from '@/lib/payment';
 import { isWaitingRoomError } from '@/lib/waitingRoom';
 import { AdmittedBanner, useWaitingRoom, WaitingRoomPanel } from '@/components/fan/WaitingRoom';
+import { mapsLink } from '@/lib/eventForm';
 
 const METHODS = ['QRIS', 'VA', 'EWALLET', 'CARD'] as const;
 
@@ -261,7 +262,7 @@ export default function EventDetail() {
             <div className="rounded-none bg-white/5 p-5">
               <p className="font-bold">{e.venue_name}</p>
               <p className="text-sm text-rave-muted">{e.venue_address}</p>
-              <a href={`https://www.google.com/maps/search/${encodeURIComponent(`${e.venue_name} ${e.venue_address} ${e.city}`)}`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-bold text-rave-primary-text hover:underline">
+              <a href={mapsLink(e)} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 items-center text-sm font-bold text-rave-primary-text hover:underline">
                 {d.event.openMap}
               </a>
             </div>

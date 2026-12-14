@@ -2632,5 +2632,42 @@ console.log('\n▶ Langganan Premium (B2C)');
   check('nama seed dipulihkan', back.status === 200 && back.data?.name === SENJA.name, back.data);
 }
 
+{
+  // Form event promotor: poster unggahan lokal (purpose=event), maps_url Google Maps, jendela penjualan.
+  console.log('\n▶ Event: poster unggahan, maps_url, jendela penjualan');
+  const org = SEED.orgs.pensiPromotor;
+  const png = pngSquare(600);
+  const init = await call(P, 'POST', '/v1/studio/uploads', { kind: 'artwork', purpose: 'event', org_id: org, filename: 'poster.png', content_type: 'image/png', size: png.length });
+  const put = await fetch(BASE + init.data?.upload_url, { method: 'PUT', headers: { authorization: `Bearer ${P}`, 'content-type': 'image/png' }, body: new Uint8Array(png) });
+  const putJ: any = await put.json().catch(() => null);
+  check('poster event: unggah 600x600 oleh promotor sukses', init.status === 201 && put.status === 200 && /^\/v1\/catalog\/media\//.test(putJ?.public_url ?? ''), [init.status, put.status, putJ]);
+  const starts = new Date(Date.now() + 30 * 86_400_000);
+  const base = { org_id: org, city: 'Bandung', venue_name: 'Aula E2E', starts_at: starts.toISOString(), ends_at: new Date(starts.getTime() + 3 * 3600_000).toISOString(), ticket_types: [{ name: 'Reguler', price: 72_500, quota: 10, max_per_account: 20 }] };
+  const MAPS = 'https://maps.app.goo.gl/e2eVenue123';
+  const okEv = await call(P, 'POST', '/v1/ticketing/events', { ...base, title: `E2E Poster ${Date.now()}`, poster_url: putJ?.public_url, maps_url: MAPS });
+  check('event: poster unggahan + maps_url sah dibuat (201), poster tersimpan', okEv.status === 201 && /^\/v1\/catalog\/media\//.test(okEv.data?.poster_url ?? '') && okEv.data?.maps_url === MAPS, [okEv.status, okEv.data?.poster_url, okEv.data?.maps_url, okEv.data?.detail]);
+  const posterName = (okEv.data?.poster_url ?? '').split('/').pop();
+  const refs = await call(null, 'GET', '/v1/ticketing/internal/media/references');
+  check('referensi internal tidak terbuka lewat gateway publik', refs.status !== 200, refs.status);
+  await call(P, 'POST', `/v1/ticketing/events/${okEv.data?.id}/publish`);
+  const pub = await call(null, 'GET', `/v1/ticketing/events/${okEv.data?.id}`);
+  check('maps_url tampil di detail event publik', pub.status === 200 && pub.data?.maps_url === MAPS, [pub.status, pub.data?.maps_url]);
+  if (posterName) {
+    const media = await fetch(`${BASE}/v1/catalog/media/${posterName}`);
+    check('poster event dapat diambil publik (200 image)', media.status === 200 && (media.headers.get('content-type') ?? '').startsWith('image/'), [media.status, media.headers.get('content-type')]);
+  }
+  const badMaps = await call(P, 'POST', '/v1/ticketing/events', { ...base, title: `E2E MapsBad ${Date.now()}`, maps_url: 'https://evil.example.com/maps/x' });
+  check('maps_url non-Google ditolak (400)', badMaps.status === 400, [badMaps.status, badMaps.data?.detail]);
+  const badMaps2 = await call(P, 'POST', '/v1/ticketing/events', { ...base, title: `E2E MapsBad2 ${Date.now()}`, maps_url: 'https://www.google.com/search?q=x' });
+  check('maps_url google.com non-/maps ditolak (400)', badMaps2.status === 400, badMaps2.status);
+  const lateSale = await call(P, 'POST', '/v1/ticketing/events', { ...base, title: `E2E SaleLate ${Date.now()}`, ticket_types: [{ name: 'Telat', price: 1000, quota: 5, sale_ends_at: new Date(starts.getTime() + 3600_000).toISOString() }] });
+  check('sale_ends_at > starts_at ditolak (422 SALE_AFTER_EVENT_START)', lateSale.status === 422 && lateSale.data?.code === 'SALE_AFTER_EVENT_START', [lateSale.status, lateSale.data]);
+  const fanPoster = await call(F, 'POST', '/v1/studio/uploads', { kind: 'artwork', purpose: 'event', org_id: org, filename: 'p.png', content_type: 'image/png', size: png.length });
+  check('fan non-anggota org tidak bisa unggah poster event (403)', fanPoster.status === 403, fanPoster.status);
+  const fakePoster = await call(P, 'POST', '/v1/ticketing/events', { ...base, title: `E2E PosterFake ${Date.now()}`, poster_url: '/v1/catalog/media/00000000-0000-0000-0000-000000000000.jpg' });
+  check('poster platform yang tidak ada ditolak (422)', fakePoster.status === 422, [fakePoster.status, fakePoster.data?.code]);
+  if (okEv.data?.id) await call(P, 'POST', `/v1/ticketing/events/${okEv.data.id}/cancel`, { reason: 'uji e2e' });
+}
+
 console.log(`\n${failed ? '\x1b[31m' : '\x1b[32m'}${passed} lulus, ${failed} gagal\x1b[0m\n`);
 process.exit(failed ? 1 : 0);

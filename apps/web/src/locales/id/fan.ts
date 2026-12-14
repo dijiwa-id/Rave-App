@@ -258,7 +258,7 @@ const fan = {
     lineup: 'Line-up',
     about: 'Tentang event',
     venue: 'Venue',
-    openMap: 'Buka di peta →',
+    openMap: 'Buka di Google Maps →',
     rules: 'Aturan masuk',
     tickets: 'Tiket',
     cancelled: 'Event ini dibatalkan penyelenggara. Pemegang tiket menerima refund penuh secara otomatis.',

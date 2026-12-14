@@ -98,6 +98,9 @@ export async function uploadWithProgress(
     onProgress?: (p: UploadProgress) => void;
     onSent?: () => void;
     signal?: AbortSignal;
+    /** Default 'release'. 'event' (poster event promotor) wajib disertai `orgId`. */
+    purpose?: 'release' | 'event';
+    orgId?: string;
   } = {},
 ): Promise<UploadResult> {
   const u = await api<{
@@ -107,7 +110,8 @@ export async function uploadWithProgress(
   }>('/v1/studio/uploads', {
     body: {
       kind,
-      purpose: 'release',
+      purpose: o.purpose ?? 'release',
+      ...(o.orgId ? { org_id: o.orgId } : {}),
       filename: file.name,
       content_type: file.type || 'application/octet-stream',
       size: file.size,

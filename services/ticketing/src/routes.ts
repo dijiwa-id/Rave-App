@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { QR_STEP_SECONDS, quoteTicketRefund, RESERVATION_MINUTES, rotatingCode, ticketGateKey, type TicketRefundReason } from '@rave/domain';
 import { checkinOne } from './checkin.js';
+import { assertPosterUsable, assertSaleWindows, mapsUrl, platformPosterName, posterUrl } from './event-fields.js';
 import { waitingRoomError, waitingRoomGate, waitingRoomRoutes } from './waiting-room.js';
 
 /** Batas tiket per paket check-in offline (ukuran respons & memori perangkat gate). */
@@ -59,7 +60,8 @@ const eventBody = z.object({
   venue_address: z.string().max(300).default(''),
   starts_at: z.string().datetime({ offset: true }),
   ends_at: z.string().datetime({ offset: true }),
-  poster_url: z.string().url().nullable().optional(),
+  poster_url: posterUrl,
+  maps_url: mapsUrl,
   artist_ids: z.array(z.string().uuid()).max(30).default([]),
   rules: z.string().max(3000).nullable().optional(),
   ticket_types: z.array(ticketTypeBody).max(20).default([]),
@@ -122,6 +124,12 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     return { data: rows.map(summaryOut), next_cursor: null };
   });
 
+  // Internal (storage platform): poster unggahan yang dipakai event mana pun (termasuk DRAFT) — bukan file yatim.
+  app.get('/internal/media/references', { preHandler: requireService }, async () => {
+    const rows = await db.query<{ u: string }>(`SELECT DISTINCT poster_url AS u FROM events WHERE poster_url LIKE '/v1/catalog/media/%'`);
+    return { files: [...new Set(rows.map((r) => platformPosterName(String(r.u))).filter((n): n is string => !!n))] };
+  });
+
   // Internal: apakah user memegang tiket aktif untuk event (akses siaran live bertiket).
   app.get('/internal/tickets/check', { preHandler: requireService }, async (req) => {
     const q = req.query as { event_id?: string; user_id?: string };
@@ -180,13 +188,15 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       if (m.type !== 'PROMOTOR' && m.type !== 'VENUE') throw forbidden('Hanya org promotor yang dapat membuat event');
       // Penjual tiket wajib KYC terverifikasi (mencegah event palsu menampung uang pembeli — audit go-live B3).
       if (!req.user!.kyc) throw forbidden('Verifikasi akun wajib sebelum membuat event bertiket. Ajukan di Pengaturan → Verifikasi akun.');
+      assertSaleWindows(b.starts_at, b.ticket_types);
+      b.poster_url = await assertPosterUsable(b.poster_url, { orgId: b.org_id, userId: req.user!.sub });
       const id = uuidv7();
       await db.tx(async (tx) => {
         const slug = await uniqueEventSlug(tx, b.title, b.city);
         await tx.query(
-          `INSERT INTO events (id, slug, org_id, booking_id, title, description, city, venue_name, venue_address, starts_at, ends_at, poster_url, artist_ids, rules, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-          [id, slug, b.org_id, b.booking_id ?? null, b.title, b.description, b.city, b.venue_name, b.venue_address, b.starts_at, b.ends_at, b.poster_url ?? null, [], b.rules ?? null, req.user!.sub],
+          `INSERT INTO events (id, slug, org_id, booking_id, title, description, city, venue_name, venue_address, starts_at, ends_at, poster_url, artist_ids, rules, created_by, maps_url)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          [id, slug, b.org_id, b.booking_id ?? null, b.title, b.description, b.city, b.venue_name, b.venue_address, b.starts_at, b.ends_at, b.poster_url ?? null, [], b.rules ?? null, req.user!.sub, b.maps_url ?? null],
         );
         // Line-up baru hanya memuat artis yang sudah menyetujui (B3b #12); sisanya menunggu persetujuan.
         await syncLineup(tx, { id, title: b.title, city: b.city, starts_at: b.starts_at, artist_ids: [] }, b.artist_ids, { id: req.user!.sub, managed: managedArtistIds(req.user, 'write') });
@@ -206,6 +216,11 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const startsAt = new Date(b.starts_at ?? e.starts_at);
       const endsAt = new Date(b.ends_at ?? e.ends_at);
       if (endsAt <= startsAt) throw badRequest('ends_at harus setelah starts_at');
+      if (b.ticket_types) assertSaleWindows(startsAt, b.ticket_types);
+      else if (e.status === 'DRAFT' && b.starts_at !== undefined)
+        assertSaleWindows(startsAt, (await db.query(`SELECT sale_ends_at FROM ticket_types WHERE event_id = $1`, [e.id])).map((t: any, i: number) => ({ sale_ends_at: t.sale_ends_at })));
+      // Hanya poster yang berubah yang diverifikasi (poster lama tetap sah walau berkasnya milik pengunggah lain).
+      if (b.poster_url && b.poster_url !== e.poster_url) b.poster_url = await assertPosterUsable(b.poster_url, { orgId: e.org_id, userId: req.user!.sub });
       // Perubahan jadwal/venue setelah publish membuka masa refund penuh bagi pemegang tiket (refund.reschedule_opt_out_days).
       const rescheduled =
         e.status === 'PUBLISHED' &&
@@ -213,7 +228,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           (b.venue_name !== undefined && b.venue_name !== e.venue_name) ||
           (b.city !== undefined && b.city !== e.city));
       await db.tx(async (tx) => {
-        const cols = ['title', 'description', 'city', 'venue_name', 'venue_address', 'starts_at', 'ends_at', 'poster_url', 'rules', 'booking_id'] as const;
+        const cols = ['title', 'description', 'city', 'venue_name', 'venue_address', 'starts_at', 'ends_at', 'poster_url', 'maps_url', 'rules', 'booking_id'] as const;
         // Satu UPDATE untuk semua kolom: constraint ends_at > starts_at diperiksa terhadap nilai akhir (memindah event ke tanggal lain).
         const set = cols.filter((c) => c in b);
         if (set.length)

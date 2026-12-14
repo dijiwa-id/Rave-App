@@ -161,6 +161,10 @@ const PLAYLIST_COVER_MAX_MB = 8;
 const PLAYLIST_COVER_MIN_PX = 300;
 /** Foto utama berita: lanskap, tampil lebar di halaman artikel. */
 const NEWS_IMAGE_MIN_PX = 600;
+/** Poster event (promotor/venue): sisi pendek minimal. */
+const EVENT_IMAGE_MIN_PX = 600;
+const EVENT_ORG_TYPES: string[] = ['PROMOTOR', 'VENUE'];
+const EVENT_ORG_ROLES: string[] = ['OWNER', 'ADMIN', 'MEMBER'];
 
 /** Batas ukuran per tujuan upload (pengaturan Upload). Sampul playlist/kategori tetap ringan. */
 function uploadMaxMb(purpose: string, kind: string): number {
@@ -788,8 +792,11 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
           /** podcast = audio episode (≤ upload.podcast_max_mb) atau sampul acara (≥ upload.cover_min_px). */
           /** ad = audio/gambar kampanye iklan (izin ads.manage) — audio lossy ringan (MP3/AAC/OGG/Opus), gambar ≥ 300 px, ≤ 8 MB. */
           /** avatar = foto profil pengguna (verifikasi akun) — gambar saja, ≤ 8 MB, ≥ 300 px. */
+          /** event = poster event oleh promotor/venue (anggota org, org_id wajib) — gambar .jpg/.jpeg/.png, ≤ 8 MB, sisi pendek ≥ 600 px. */
           /** news = foto utama artikel berita (izin news.publish) — gambar saja, ≤ 8 MB, sisi pendek ≥ 600 px, disarankan 16:9. */
-          purpose: z.enum(['release', 'playlist', 'category', 'podcast', 'ad', 'avatar', 'news']).default('release'),
+          purpose: z.enum(['release', 'playlist', 'category', 'podcast', 'ad', 'avatar', 'news', 'event']).default('release'),
+          /** WAJIB untuk purpose 'event': org (PROMOTOR/VENUE) pemilik poster; pengunggah harus anggotanya. */
+          org_id: z.string().uuid().optional(),
           filename: z.string().min(1).max(200),
           // Boleh kosong: browser sering tidak mengenali .flac/.aiff → MIME ditentukan dari ekstensi di bawah.
           content_type: z.string().max(100),
@@ -810,6 +817,17 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       }
       if (b.purpose === 'category' && !hasPermission(req.user, 'catalog.curate')) throw forbidden('Gambar kategori memerlukan izin Kurasi katalog');
       if (b.purpose === 'news' && !hasPermission(req.user, 'news.publish')) throw forbidden('Foto berita memerlukan izin Ruang berita');
+      let eventOrgId: string | null = null;
+      if (b.purpose === 'event') {
+        if (!b.org_id) throw badRequest('org_id wajib untuk poster event');
+        // Hak minimum: hanya Super Admin yang boleh mengunggah atas nama org lain; admin lain harus anggota org seperti pengguna biasa.
+        if (!isSuperAdmin(req.user)) {
+          const m = req.user!.orgs.find((o) => o.id === b.org_id && EVENT_ORG_ROLES.includes(o.role));
+          if (!m) throw forbidden('Bukan anggota organisasi ini');
+          if (!EVENT_ORG_TYPES.includes(m.type)) throw forbidden('Poster event hanya untuk organisasi promotor atau venue');
+        }
+        eventOrgId = b.org_id;
+      }
       // Kebijakan upload dari pengaturan platform (Super Admin → Storage & Retensi). Sampul playlist dibatasi lebih kecil.
       const maxMb = uploadMaxMb(b.purpose, b.kind);
       if (b.size > maxMb * 1024 * 1024) throw unprocessable(`Ukuran file melebihi batas ${maxMb} MB`);
@@ -817,7 +835,8 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       if (!allowed.includes(b.content_type.toLowerCase())) throw unprocessable(`Tipe file ${b.content_type} tidak diizinkan untuk ${b.kind} (diizinkan: ${allowed.join(', ')})`);
       if ((await uploadsBytes(db)) + b.size > settings.num('storage.quota_uploads_gb') * 1024 ** 3) throw unprocessable('Kuota penyimpanan upload platform penuh. Hubungi admin RAVE.');
       // Kebijakan per akun (Super Admin → Pengaturan → Upload). Admin tidak dibatasi (kurasi/penggantian artwork).
-      if (!req.user!.roles.includes('admin')) {
+      // Poster event selalu tunduk kuota akun (termasuk admin).
+      if (!req.user!.roles.includes('admin') || b.purpose === 'event') {
         const quotaGb = settings.num('upload.user_quota_gb');
         const daily = settings.num('upload.daily_limit');
         if (quotaGb > 0 || daily > 0) {
@@ -839,7 +858,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       if (b.kind === 'artwork' && !['.jpg', '.jpeg', '.png'].includes(ext)) throw unprocessable('Gambar harus berekstensi .jpg, .jpeg, atau .png');
       // Audio iklan publik (lihat isPublicMediaFile) → penanda `.ad` di nama berkas; master lain tetap bertanda tangan.
       const stored = b.purpose === 'ad' && b.kind === 'audio' ? `${id}.ad${ext}` : `${id}${ext}`;
-      await db.query(`INSERT INTO uploads (id, user_id, kind, filename, content_type, size, stored_name, purpose) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [
+      await db.query(`INSERT INTO uploads (id, user_id, kind, filename, content_type, size, stored_name, purpose, org_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [
         id,
         req.user!.sub,
         b.kind,
@@ -848,6 +867,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         b.size,
         stored,
         b.purpose,
+        eventOrgId,
       ]);
       reply.status(201);
       return { upload_id: id, upload_url: `/v1/studio/uploads/${id}`, public_url: `/v1/catalog/media/${stored}` };
@@ -917,6 +937,8 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
                   if (Math.min(dim.width, dim.height) < NEWS_IMAGE_MIN_PX) throw unprocessable(`Foto berita minimal ${NEWS_IMAGE_MIN_PX} px di sisi pendek (diterima ${dim.width}×${dim.height})`);
                   if (Math.abs(dim.width / dim.height - 16 / 9) > 0.1) warnings.push('Foto berita sebaiknya lanskap 16:9 — ditampilkan terpotong di tengah');
                   if (dim.width < 1600) warnings.push(`Lebar ${dim.width} px: disarankan ≥ 1600 px agar tajam di layar lebar`);
+                } else if (u.purpose === 'event') {
+                  if (Math.min(dim.width, dim.height) < EVENT_IMAGE_MIN_PX) throw unprocessable(`Poster event minimal ${EVENT_IMAGE_MIN_PX} px di sisi pendek (diterima ${dim.width}×${dim.height})`);
                 } else if (u.purpose === 'podcast') {
                   const min = settings.num('upload.cover_min_px');
                   if (Math.min(dim.width, dim.height) < min) throw unprocessable(`Sampul acara minimal ${min}×${min} px (diterima ${dim.width}×${dim.height})`);
