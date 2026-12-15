@@ -1682,6 +1682,9 @@ const b2b: Shape<typeof id> = {
       status: 'Status',
       kind: { NEW: 'New subscription', RENEWAL: 'Renewal', UPGRADE: 'Upgrade', COMPLIMENTARY: 'Complimentary' },
       orderStatus: { PENDING: 'Pending', PAID: 'Paid', EXPIRED: 'Expired', VOID: 'Cancelled' },
+      invoice: 'Invoice',
+      invoicePdf: 'PDF',
+      invoicePdfLabel: (date: string) => `Download PDF invoice for the ${date} bill`,
     },
     faq: {
       title: 'Frequently asked questions',

@@ -10,6 +10,7 @@ import { bookingRoutes } from './routes-bookings.js';
 import { contractRoutes } from './routes-contracts.js';
 import { proRoutes } from './routes-pro.js';
 import { reportRoutes } from './reports.js';
+import { renderRoutes } from './routes-render.js';
 import { seed } from './seed.js';
 
 const svc = createService({
@@ -23,6 +24,7 @@ const svc = createService({
     await contractRoutes(app, ctx);
     await reportRoutes(app, ctx);
     await proRoutes(app, ctx);
+    await renderRoutes(app);
     // bookingRoutes memasang preHandler requireAuth → daftarkan di scope terpisah.
     await app.register(async (s) => bookingRoutes(s, ctx));
   },

@@ -2,7 +2,7 @@
  * Kelas rate limit dari path + method (tanpa query string) dengan pola ber-anchor — query seperti `?x=/ingest/`
  * tidak boleh memindahkan permintaan ke bucket longgar. Dipisah dari index.ts agar teruji.
  */
-export type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | '';
+export type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | 'pdf' | '';
 
 export function rateClass(path: string, method = 'GET'): RateClass {
   // Penerbitan OTP dan penukaran kode/refresh token sama-sama ketat (tebakan kode OTP, penyalahgunaan biaya kirim).
@@ -15,6 +15,8 @@ export function rateClass(path: string, method = 'GET'): RateClass {
   // Gabung antrean ruang tunggu (POST .../events/:id/queue) memakai bucket yang sama; polling status (GET) → bucket umum.
   if (method.toUpperCase() === 'POST' && /^\/v1\/ticketing\/(orders(\/[^/]+\/refund)?|events\/[^/]+\/queue)\/?$/.test(path)) return 'tix';
   if (/^\/v1\/webhooks\/saweria\/[^/]+$/.test(path)) return 'saweria';
+  // Unduhan invoice PDF: tiap permintaan memakai Chromium (booking) → bucket ketat terpisah.
+  if (/^\/v1\/(admin\/)?(premium|pro)\/.+\/invoice\.pdf$/.test(path)) return 'pdf';
   return '';
 }
 
@@ -25,5 +27,6 @@ export function rateMax(cls: RateClass, num: (key: string) => number): number {
   if (cls === 'hls' || cls === 'ingest') return 6000;
   if (cls === 'tix') return num('security.rate_limit_ticket_orders_per_minute');
   if (cls === 'saweria') return 120; // per webhook_token (lihat keyGenerator)
+  if (cls === 'pdf') return 20; // per pengguna; render Chromium ±0,5–3 dtk
   return num('security.rate_limit_per_minute');
 }

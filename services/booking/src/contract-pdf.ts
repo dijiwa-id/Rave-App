@@ -216,16 +216,35 @@ export function headerFooter(f: PdfFooter): { headerTemplate: string; footerTemp
   return { headerTemplate, footerTemplate };
 }
 
+/** Opsi render dokumen umum (kontrak, invoice): header/footer Puppeteer, margin, tanggal metadata tetap. */
+export interface DocumentPdfOptions {
+  headerTemplate?: string;
+  footerTemplate?: string;
+  margin?: { top: string; bottom: string; left: string; right: string };
+  /** Tanggal tetap untuk metadata PDF (hash deterministik). */
+  fixedDate?: Date | string;
+}
+
+const CONTRACT_MARGIN = { top: '27mm', bottom: '27mm', left: '25mm', right: '25mm' };
+
 /**
  * HTML → PDF. Tanpa JavaScript, tanpa akses jaringan (setiap request non-`data:` dibatalkan + proxy mati + CSP di dokumen).
  * Header tiap halaman: logo + nomor kontrak; footer: QR verifikasi, nomor kontrak, versi, SHA-256 ringkas, "Halaman x dari y".
  */
 export async function renderPdf(html: string, footer: PdfFooter): Promise<{ pdf: Buffer; blocked: string[] }> {
+  return renderDocumentPdf(html, { ...headerFooter(footer), margin: CONTRACT_MARGIN, fixedDate: footer.fixedDate });
+}
+
+/**
+ * Render HTML apa pun lewat pool Chromium yang sama (semaphore, recycle, idle-close) — dipakai juga oleh
+ * POST /internal/pdf/render (invoice finance) agar hanya service booking yang membawa Chromium di image-nya.
+ */
+export async function renderDocumentPdf(html: string, opts: DocumentPdfOptions = {}): Promise<{ pdf: Buffer; blocked: string[] }> {
   await acquireRenderSlot();
   try {
     const slot = leaseBrowser(); // bisa melempar (Chromium tidak ditemukan) → slot semaphore tetap dilepas
     try {
-      return await renderOnPage(await (await slot.browser).newPage(), html, footer);
+      return await renderOnPage(await (await slot.browser).newPage(), html, opts);
     } finally {
       releaseBrowser(slot);
     }
@@ -234,7 +253,7 @@ export async function renderPdf(html: string, footer: PdfFooter): Promise<{ pdf:
   }
 }
 
-async function renderOnPage(page: Page, html: string, footer: PdfFooter): Promise<{ pdf: Buffer; blocked: string[] }> {
+async function renderOnPage(page: Page, html: string, opts: DocumentPdfOptions): Promise<{ pdf: Buffer; blocked: string[] }> {
   const blocked: string[] = [];
   try {
     await page.setJavaScriptEnabled(false);
@@ -246,15 +265,16 @@ async function renderOnPage(page: Page, html: string, footer: PdfFooter): Promis
       void r.abort('blockedbyclient');
     });
     await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
+    const withHf = !!(opts.headerTemplate || opts.footerTemplate);
     const raw = await page.pdf({
       format: 'A4',
       printBackground: true,
-      displayHeaderFooter: true,
-      ...headerFooter(footer),
-      margin: { top: '27mm', bottom: '27mm', left: '25mm', right: '25mm' },
+      displayHeaderFooter: withHf,
+      ...(withHf ? { headerTemplate: opts.headerTemplate ?? '<span></span>', footerTemplate: opts.footerTemplate ?? '<span></span>' } : {}),
+      margin: opts.margin ?? CONTRACT_MARGIN,
     });
     const pdf = Buffer.from(raw);
-    return { pdf: footer.fixedDate ? normalizePdfDates(pdf, footer.fixedDate) : pdf, blocked };
+    return { pdf: opts.fixedDate ? normalizePdfDates(pdf, opts.fixedDate) : pdf, blocked };
   } finally {
     await page.close().catch(() => undefined);
   }
