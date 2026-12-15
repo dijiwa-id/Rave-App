@@ -236,6 +236,7 @@ export async function buildMe(q: Q, userId: string) {
   const u = (await q.query(`SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL`, [userId])).rows[0];
   if (!u) return null;
   const orgs = await loadOrgs(q, userId);
+  const termsAccepted = await acceptedTermsVersion(q, userId);
   return {
     id: u.id,
     email: u.email,
@@ -278,8 +279,32 @@ export async function buildMe(q: Q, userId: string) {
     admin_permissions: adminPermissions(u.admin_role ?? (u.is_admin ? 'OPS' : null), (k) => settings.get(k)),
     suspended_at: u.suspended_at as string | null,
     created_at: u.created_at,
+    /** Versi S&K aktif & yang terakhir disetujui pengguna; `terms_reaccept_required` true bila versi aktif belum disetujui. Klien lama boleh mengabaikan (tidak diblokir). */
+    terms_version: activeTermsVersion() || null,
+    terms_accepted_version: termsAccepted,
+    terms_reaccept_required: !!activeTermsVersion() && termsAccepted !== activeTermsVersion(),
   };
 }
+/** Versi S&K aktif (pengaturan `legal.terms_version`); kosong = belum diwajibkan. */
+export const activeTermsVersion = (): string => String(settings.get('legal.terms_version') ?? '').trim();
+
+/** Versi S&K terakhir yang disetujui pengguna (peristiwa `terms` terbaru yang granted), null bila belum pernah. */
+export async function acceptedTermsVersion(q: Q, userId: string): Promise<string | null> {
+  const r = (await q.query(`SELECT policy_version FROM consent_events WHERE user_id = $1 AND purpose = 'terms' AND granted ORDER BY id DESC LIMIT 1`, [userId])).rows[0];
+  return (r?.policy_version as string | undefined) ?? null;
+}
+
+/**
+ * Catat persetujuan S&K versi `version` (append-only; tidak mencatat ganda bila versi terakhir yang disetujui sama).
+ * Mengembalikan true bila peristiwa baru tercatat.
+ */
+export async function recordTermsAcceptance(tx: Client, userId: string, version: string, channel = 'app'): Promise<boolean> {
+  await tx.query(`SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, [userId]); // serialkan klik ganda/paralel per pengguna
+  if ((await acceptedTermsVersion(tx, userId)) === version) return false;
+  await tx.query(`INSERT INTO consent_events (user_id, purpose, policy_version, granted, channel) VALUES ($1,'terms',$2,true,$3)`, [userId, version, channel]);
+  return true;
+}
+
 export type Me = NonNullable<Awaited<ReturnType<typeof buildMe>>>;
 
 /**
