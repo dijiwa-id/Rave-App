@@ -361,8 +361,10 @@ Satu aturan pusat (`canActForArtist` / `assertActForArtist` / `managedArtistIds(
 | `POST /v1/finance/invoices/:id/simulate-pay` | pemilik (**dev sandbox**) **Idempotency-Key** | `{ method: "VA"\|"QRIS"\|"EWALLET"\|"CARD" }` | `Invoice` (memanggil webhook PG bertanda tangan HMAC) |
 | `POST /v1/webhooks/pg/:provider` | PG (HMAC `x-pg-signature`) | `{ event_id, intent_id, status: "PAID"\|"FAILED", amount, paid_at }` | `{ ok }` idempoten per `event_id` |
 | `GET /v1/finance/escrow/:referenceId` | pihak terkait | | `EscrowStatus` |
-| `GET /v1/finance/wallets/:partyId` | anggota org/user | | `Wallet` |
-| `POST /v1/finance/payouts` | OWNER/FINANCE **Idempotency-Key** | `{ party_id, amount, bank_account: { bank, number, holder } }` | `Payout` |
+| `GET /v1/finance/wallets/:partyId` | anggota org/user | | `Wallet` (+`bank_account?: { bank, number_masked, holder, review_status, review_reason, reviewed_at }`; `payouts[].bank_review`) |
+| `POST /v1/finance/payouts` | OWNER/FINANCE **Idempotency-Key** | `{ party_id, amount, bank_account: { bank, number, holder } }` | `Payout` (+`bank_review`: `matched`\|`approved`\|`legacy`\|`needs_review` ⇒ payout dibuat tetapi **ditahan**: approve/reveal/complete → 409, job melewati). Rekening `rejected` → **422**. Nama pemilik rekening dicocokkan dengan nama KYC (gelar di ujung nama, tanda baca & urutan diabaikan); rekening org selalu `needs_review` |
+| `GET /v1/admin/finance/bank-accounts` | izin `finance.view`\|`finance.payout` | `status?` (`needs_review` bawaan) | `{ data: { party_id, bank, number (tersamar), holder, version, review_status, review_reason: "name_mismatch"\|"organization"\|"kyc_name_unavailable", kyc_name (hanya `finance.payout`; tiap daftar dicatat di audit), open_payouts, ... }[] }` |
+| `POST /v1/admin/finance/bank-accounts/:partyId/decision` | izin `finance.payout` (tidak boleh rekening milik sendiri/orgnya) | `{ decision: "approve"\|"reject", version, note? }` (`note` ≥5 karakter bila reject) | `{ party_id, review_status, payouts_affected }`; `version` basi / sudah diputus → 409. Payout tertahan untuk rekening yang ditolak dibatalkan manual lewat `/payouts/:id/reject` |
 | `GET /v1/admin/finance/ledger` | admin | `account?` | `{ data: LedgerTxn[] }` |
 | `GET /v1/admin/finance/reconciliation` | admin | | `{ balanced: bool, total_debit, total_credit, accounts: { account, balance }[], last_run_at }` |
 
