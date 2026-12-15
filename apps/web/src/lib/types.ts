@@ -458,7 +458,10 @@ export interface Wallet {
   balances: { royalty: number; offair: number; ticket: number; merch: number; tip: number; total: number };
   transactions: { id: string; source: string; amount: number; description: string; created_at: string }[];
   payouts: Payout[];
+  /** Rekening tujuan terakhir + status pencocokan nama pemilik dengan nama KYC (#10). */
+  bank_account?: { bank: string; number_masked: string; holder: string; review_status: BankReviewStatus; review_reason: string | null; reviewed_at: string | null } | null;
 }
+export type BankReviewStatus = 'matched' | 'needs_review' | 'approved' | 'rejected' | 'legacy';
 export type PayoutStatus = 'PENDING_APPROVAL' | 'REQUESTED' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'REJECTED';
 /** Penarikan dana. PENDING_APPROVAL = menunggu dual control; REQUESTED + hold_until = tertahan masa tunggu rekening baru. */
 export interface Payout {
@@ -472,6 +475,7 @@ export interface Payout {
   created_at: string;
   decided_at: string | null;
   completed_at: string | null;
+  bank_review?: BankReviewStatus | null;
 }
 /** Baris antrean persetujuan payout di back office. */
 export interface AdminPayoutRow {
@@ -484,6 +488,7 @@ export interface AdminPayoutRow {
   approval_required: boolean;
   hold_until: string | null;
   bank_changed_at: string | null;
+  bank_review?: BankReviewStatus | null;
   decided_by: string | null;
   decided_at: string | null;
   decision_note: string | null;
@@ -491,6 +496,24 @@ export interface AdminPayoutRow {
   account_stored?: boolean;
   created_at: string;
   completed_at: string | null;
+}
+
+/** Baris antrean tinjauan rekening (#10): nama pemilik rekening vs nama KYC. */
+export interface AdminBankAccountRow {
+  party_id: string;
+  bank: string;
+  number: string;
+  holder: string;
+  /** Versi rekening yang dilihat admin; dikirim balik saat memutus (409 bila rekening berubah). */
+  version: string;
+  review_status: BankReviewStatus;
+  review_reason: 'name_mismatch' | 'organization' | 'kyc_name_unavailable' | null;
+  kyc_name: string | null;
+  open_payouts: number;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  updated_at: string;
 }
 
 // ---- Ticketing ----

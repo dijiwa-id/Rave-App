@@ -77,6 +77,11 @@ export function WalletPanel({ parties, title: titleProp }: { parties: { id: stri
       <QueryState q={q}>
         {b && (
           <div className="space-y-6">
+            {(q.data?.bank_account?.review_status === 'needs_review' || q.data?.bank_account?.review_status === 'rejected') && (
+              <div role="status" className="border border-amber-500 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+                {q.data.bank_account.review_status === 'rejected' ? t.bankRejected : q.data.bank_account.review_reason === 'organization' ? t.bankPendingOrg : t.bankPending}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
               <Stat label={t.total} value={fmt.idrShort(b.total)} />
               {Object.entries(SOURCE).map(([k, l]) => (
@@ -96,7 +101,7 @@ export function WalletPanel({ parties, title: titleProp }: { parties: { id: stri
                           <Badge tone={PAYOUT_TONE[p.status]}>{t.payoutStatus[p.status]}</Badge>
                         </td>
                         <td className="px-4 py-2.5 text-xs text-b2b-muted">
-                          {held ? t.heldUntil(fmt.dateTime(p.hold_until!)) : p.status === 'REJECTED' ? p.decision_note : p.status === 'COMPLETED' && p.completed_at ? fmt.dateTime(p.completed_at) : ''}
+                          {p.status === 'REQUESTED' && (p.bank_review === 'needs_review' || p.bank_review === 'rejected') ? t.heldReview : held ? t.heldUntil(fmt.dateTime(p.hold_until!)) : p.status === 'REJECTED' ? p.decision_note : p.status === 'COMPLETED' && p.completed_at ? fmt.dateTime(p.completed_at) : ''}
                         </td>
                       </tr>
                     );

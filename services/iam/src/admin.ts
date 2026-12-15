@@ -103,6 +103,17 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
     };
   });
 
+  // Internal (#10): nama KYC terverifikasi untuk mencocokkan nama pemilik rekening bank (finance). Hanya nama; tidak ada NIK.
+  app.get('/internal/users/:id/kyc-name', { preHandler: requireService }, async (req) => {
+    const { id } = req.params as { id: string };
+    if (!isUuid(id)) throw notFound('Pengguna');
+    const u = await db.one(`SELECT full_name, verified_at, deleted_at FROM users WHERE id = $1`, [id]);
+    if (!u || u.deleted_at) throw notFound('Pengguna');
+    const k = await db.one(`SELECT full_name FROM kyc_submissions WHERE user_id = $1 AND status = 'VERIFIED' ORDER BY created_at DESC LIMIT 1`, [id]);
+    const name: string | null = (u.verified_at && u.full_name) || k?.full_name || null;
+    return { verified: !!name, full_name: name };
+  });
+
   // Internal: persetujuan pengguna (service iklan memeriksa consent `ads` untuk penargetan — UU PDP).
   app.get('/internal/users/:id/consents', { preHandler: requireService }, async (req) => {
     const { id } = req.params as { id: string };
