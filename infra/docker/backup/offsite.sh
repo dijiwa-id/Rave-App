@@ -24,6 +24,22 @@
 #   BACKUP_OFFSITE_KEEP_DAYS    retensi off-site dalam hari (default 30; 0 = jangan pernah hapus)
 #   BACKUP_OFFSITE_INTERVAL_HOURS  jeda antar-sinkron mode loop (default 6)
 #   BACKUP_MAX_AGE_HOURS        dump terbaru lebih tua dari ini = GAGAL (default 30; jadwal platform default 24 jam)
+#   BACKUP_OFFSITE_STORAGE      1 = sinkronkan juga berkas volume storage (upload audio, PDF kontrak, branding);
+#                               default 0 → perilaku lama (hanya dump DB). Diabaikan bila BACKUP_OFFSITE=none.
+#   BACKUP_STORAGE_TRANSFERS    rclone --transfers (default 2)   — batasi RAM/IO di VPS 2 GB
+#   BACKUP_STORAGE_CHECKERS     rclone --checkers  (default 4)
+#   BACKUP_STORAGE_BWLIMIT      rclone --bwlimit, mis. 2M atau "08:00,512k 23:00,off" (default kosong = tanpa batas)
+#   BACKUP_STORAGE_SRC_DIR      akar volume storage di container (default /data)
+#
+# Sinkron storage (BACKUP_OFFSITE_STORAGE=1):
+#   <tujuan>/storage/current/…         cermin volume storage (tanpa backups/ — sudah ada sebagai dump — dan live/ — HLS sementara)
+#   <tujuan>/storage/_trash/<stempel>/ berkas yang DIHAPUS atau DITIMPA di sumber dipindah ke sini (rclone --backup-dir),
+#                                      bukan dibuang; dibersihkan setelah BACKUP_OFFSITE_KEEP_DAYS hari (0 = selamanya).
+#   Penjaga: sumber kosong padahal tujuan berisi → ditolak (volume belum terpasang?), tidak menghapus apa pun.
+# Pemulihan (di dalam container / dengan env RCLONE_* sama):
+#   offsite.sh list-trash                         daftar stempel berkas terhapus/tertimpa
+#   offsite.sh restore-storage <dir>              salin seluruh storage/current ke <dir>
+#   offsite.sh restore-trash <stempel> <dir>      salin satu batch berkas terhapus/tertimpa ke <dir>
 set -u
 
 SRC="${BACKUP_SRC_DIR:-/data/backups}"
@@ -32,6 +48,11 @@ KEEP_DAYS="${BACKUP_OFFSITE_KEEP_DAYS:-30}"
 INTERVAL_H="${BACKUP_OFFSITE_INTERVAL_HOURS:-6}"
 MAX_AGE_H="${BACKUP_MAX_AGE_HOURS:-30}"
 WORK="${TMPDIR:-/tmp}/rave-offsite"
+STORAGE_ON="${BACKUP_OFFSITE_STORAGE:-0}"
+STORAGE_SRC="${BACKUP_STORAGE_SRC_DIR:-/data}"
+TRANSFERS="${BACKUP_STORAGE_TRANSFERS:-2}"
+CHECKERS="${BACKUP_STORAGE_CHECKERS:-4}"
+BWLIMIT="${BACKUP_STORAGE_BWLIMIT:-}"
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [backup-offsite] $*"; }
 
@@ -60,7 +81,7 @@ check_config() {
 # Sudah ada di tujuan? (nama file unik per backup, jadi cukup cek keberadaan + .sha256)
 exists_remote() {
   if [ "$MODE" = dir ]; then [ -f "/offsite/$1" ] && [ -f "/offsite/$1.sha256" ]
-  else rclone lsf "$(dest)" --include "$1.sha256" 2>/dev/null | grep -qx "$1.sha256"; fi
+  else rclone lsf "$(dest)" --max-depth 1 --include "$1.sha256" 2>/dev/null | grep -qx "$1.sha256"; fi
 }
 
 push() { # $1 = path lokal → tujuan
@@ -79,12 +100,12 @@ prune() {
     find /offsite -maxdepth 1 -type f -name 'rave-*.sql.gz*' -mtime +"$KEEP_DAYS" -delete || return 1
     log "retensi: $n file > $KEEP_DAYS hari dihapus dari tujuan"
   else
-    rclone delete "$(dest)" --min-age "${KEEP_DAYS}d" --include 'rave-*.sql.gz' --include 'rave-*.sql.gz.sha256' || return 1
+    rclone delete "$(dest)" --max-depth 1 --min-age "${KEEP_DAYS}d" --include 'rave-*.sql.gz' --include 'rave-*.sql.gz.sha256' || return 1
     log "retensi: file > $KEEP_DAYS hari dihapus dari tujuan"
   fi
 }
 
-sync_once() {
+sync_db() {
   if [ "$MODE" = none ]; then
     log "PERINGATAN: BACKUP_OFFSITE=none — dump hanya ada di volume lokal (go-live P0 #5). Set dir|s3|rclone."
     return 0
@@ -131,12 +152,95 @@ sync_once() {
   log "OK: sinkron $MODE (terkirim=$sent sudah-ada=$skipped, terbaru=$newest ${age_h} jam)"
 }
 
+# ---------- Sinkron volume storage (BACKUP_OFFSITE_STORAGE=1) ----------
+st_current() { echo "$(dest)/storage/current"; }
+st_trash() { echo "$(dest)/storage/_trash"; }
+
+# rclone dengan batas sumber daya + berkas yang tidak ikut (dump sudah dikirim terpisah; live/ = HLS sementara).
+# Argumen disusun lewat "$@" (tanpa word-splitting) agar pola glob tidak ter-expand shell.
+st_rclone() {
+  cmd=$1; shift
+  set -- "$cmd" "$@" --exclude '/backups/**' --exclude '/live/**' --exclude '/.demo-*' --exclude '*.part' --exclude '*.tmp' \
+    --min-age 2m --transfers "$TRANSFERS" --checkers "$CHECKERS" --retries 3 --low-level-retries 10
+  [ -z "$BWLIMIT" ] || set -- "$@" --bwlimit "$BWLIMIT"
+  rclone "$@"
+}
+
+prune_trash() {
+  [ "$KEEP_DAYS" -gt 0 ] 2>/dev/null || { log "retensi _trash nonaktif (BACKUP_OFFSITE_KEEP_DAYS=$KEEP_DAYS)"; return 0; }
+  cutoff=$(date -u -d "@$(( $(date +%s) - KEEP_DAYS * 86400 ))" +%Y%m%dT%H%M%SZ) || return 1
+  removed=0
+  for d in $(rclone lsf "$(st_trash)" --dirs-only 2>/dev/null | tr -d /); do
+    # Stempel batch = waktu penghapusan (bukan mtime berkas), jadi berkas lama yang baru dihapus tetap bertahan KEEP_DAYS.
+    case "$d" in [0-9]*T[0-9]*Z) ;; *) continue ;; esac
+    if [ "$d" \< "$cutoff" ]; then rclone purge "$(st_trash)/$d" || return 1; removed=$((removed + 1)); fi
+  done
+  log "retensi _trash: $removed batch > $KEEP_DAYS hari dihapus"
+}
+
+sync_storage() {
+  check_config || return 1
+  [ -d "$STORAGE_SRC" ] || { log "GAGAL: $STORAGE_SRC tidak ada (volume storage terpasang?)"; return 1; }
+  src_n=$(find "$STORAGE_SRC" -type f ! -path "$STORAGE_SRC/backups/*" ! -path "$STORAGE_SRC/live/*" 2>/dev/null | head -1 | wc -l)
+  dst_n=$(rclone lsf "$(st_current)" -R --files-only 2>/dev/null | head -1 | wc -l)
+  if [ "$src_n" -eq 0 ] && [ "$dst_n" -gt 0 ]; then
+    log "GAGAL: storage sumber kosong tetapi salinan off-site berisi — ditolak (volume salah pasang?), tidak ada yang dihapus"
+    return 1
+  fi
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  t0=$(date +%s)
+  if ! st_rclone sync "$STORAGE_SRC" "$(st_current)" --backup-dir "$(st_trash)/$stamp" --stats-one-line --stats 0 -v 2>"$WORK/storage.log"; then
+    tail -n 5 "$WORK/storage.log" | sed 's/^/    /'
+    log "GAGAL: rclone sync storage ke $MODE"
+    return 1
+  fi
+  # Verifikasi: setiap berkas sumber ada di tujuan dengan ukuran sama (hash penuh = mahal untuk audio besar tiap interval).
+  if ! st_rclone check "$STORAGE_SRC" "$(st_current)" --one-way --size-only 2>"$WORK/storage-check.log"; then
+    tail -n 5 "$WORK/storage-check.log" | sed 's/^/    /'
+    log "GAGAL: verifikasi storage off-site (ukuran) tidak cocok"
+    return 1
+  fi
+  files=$(rclone size "$(st_current)" --json 2>/dev/null | sed -n 's/.*"count":\([0-9]*\).*/\1/p')
+  bytes=$(rclone size "$(st_current)" --json 2>/dev/null | sed -n 's/.*"bytes":\([0-9]*\).*/\1/p')
+  vers=$(rclone size "$(st_trash)/$stamp" --json 2>/dev/null | sed -n 's/.*"count":\([0-9]*\).*/\1/p')
+  prune_trash || { log "GAGAL: retensi _trash"; return 1; }
+  log "OK: storage $MODE (${files:-?} berkas, ${bytes:-?} byte di tujuan; batch=$stamp berkas-versi-lama=${vers:-0}; $(( $(date +%s) - t0 )) dtk)"
+}
+
+sync_once() {
+  rc=0
+  sync_db || rc=1
+  if [ "$STORAGE_ON" = 1 ]; then
+    if [ "$MODE" = none ]; then
+      log "PERINGATAN: BACKUP_OFFSITE_STORAGE=1 diabaikan karena BACKUP_OFFSITE=none"
+    else
+      mkdir -p "$WORK" || return 1
+      sync_storage || rc=1
+    fi
+  fi
+  return $rc
+}
+
+restore_cmds() {
+  check_config || return 1
+  case "$1" in
+    list-trash) rclone lsf "$(st_trash)" --dirs-only | tr -d / ;;
+    restore-storage)
+      [ -n "${2:-}" ] || { echo "usage: $0 restore-storage <dir>" >&2; return 2; }
+      mkdir -p "$2" && rclone copy "$(st_current)" "$2" --transfers "$TRANSFERS" --checkers "$CHECKERS" --retries 3 -v --stats-one-line --stats 0 ;;
+    restore-trash)
+      [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "usage: $0 restore-trash <stempel> <dir>" >&2; return 2; }
+      mkdir -p "$3" && rclone copy "$(st_trash)/$2" "$3" --transfers "$TRANSFERS" --checkers "$CHECKERS" --retries 3 -v --stats-one-line --stats 0 ;;
+  esac
+}
+
 case "${1:-loop}" in
   once) sync_once; exit $? ;;
+  list-trash|restore-storage|restore-trash) restore_cmds "$@"; exit $? ;;
   loop)
     log "mulai: mode=$MODE interval=${INTERVAL_H} jam retensi=${KEEP_DAYS} hari maks-umur=${MAX_AGE_H} jam"
     while :; do
       if sync_once; then sleep $((INTERVAL_H * 3600)); else sleep 1800; fi # gagal → coba lagi 30 menit
     done ;;
-  *) echo "usage: $0 once|loop" >&2; exit 2 ;;
+  *) echo "usage: $0 once|loop|list-trash|restore-storage <dir>|restore-trash <stempel> <dir>" >&2; exit 2 ;;
 esac
