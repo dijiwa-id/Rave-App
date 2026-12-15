@@ -524,7 +524,7 @@ perlu mengubah compose. Perubahan env = `sudo rave-deploy` / restart service (bu
 | Saklar | Efek |
 |---|---|
 | `SENTRY_DSN` | Laporan error 5xx, `unhandledRejection`, `uncaughtException` dikirim via klien envelope ringan (Sentry SaaS atau GlitchTip). 4xx tidak dilaporkan. Tag: `service`, `request_id`, `status`; `release` = versi build, `dist` = commit. |
-| `METRICS_ENABLED=1` | `GET /metrics` (format Prometheus) di port tiap service. `METRICS_TOKEN` bila diset wajib sebagai Bearer. Tanpa token hanya peer socket privat/loopback (`req.socket.remoteAddress`, bukan XFF), kecuali `NODE_ENV=production`: tanpa `METRICS_TOKEN` endpoint ditolak (404) dan service mencatat peringatan. Respons `Cache-Control: no-store`. |
+| `METRICS_ENABLED=1` | `GET /metrics` (format Prometheus) di port tiap service. `METRICS_TOKEN` bila diset wajib dikirim di header `X-Metrics-Token: <token>` (pakai header ini untuk scraper; `Authorization: Bearer` hanya berlaku di service, di gateway Bearer diurai sebagai JWT dan ditolak 401). Tanpa token hanya peer socket privat/loopback (`req.socket.remoteAddress`, bukan XFF), kecuali `NODE_ENV=production`: tanpa `METRICS_TOKEN` endpoint ditolak (404) dan service mencatat peringatan. Respons `Cache-Control: no-store`. |
 | `SENTRY_SEND_BODY=1` | Ikut mengirim body request (ter-scrub). Bawaan: body TIDAK dikirim. |
 | `SENTRY_SCRUB_SALT` | Salt HMAC untuk hash email di laporan. Kosong = acak per proses (aman, tapi hash tidak bisa dikorelasikan antar restart/service). Isi nilai rahasia tetap bila ingin korelasi; jangan dibagikan ke vendor. |
 
@@ -544,7 +544,7 @@ kunci/teks berisi email → `email:<hmac10>` (salt per proses, atau `SENTRY_SCRU
 Ambil dari host/VPS: `docker compose exec <svc> wget -qO- http://127.0.0.1:<port>/metrics` (port 4001-4011, gateway 8080), atau scraper di jaringan compose.
 Bila memakai scraper luar jaringan privat, wajib set `METRICS_TOKEN`. Tidak ada port metrik yang dipublikasikan ke host.
 
-**request_id:** setiap log JSON memuat `reqId` dan `request_id`; id dari gateway/nginx (`X-Request-Id`) dipakai ulang dan diteruskan oleh `callService`
+**request_id:** log JSON memuat `reqId`, dan sejak hook `onRequest` juga `request_id` (baris awal "incoming request" hanya `reqId`, nilainya sama); id dari gateway/nginx (`X-Request-Id`) dipakai ulang dan diteruskan oleh `callService`
 ke service hilir, sehingga satu permintaan bisa dilacak lintas service: `docker compose logs | grep <request_id>`.
 
 **Runbook singkat:** error 5xx bertambah → cari `request_id` di tag event / log; lonjakan `rave_db_pool_waiting` → naikkan `DB_POOL_MAX` atau cari query lambat;

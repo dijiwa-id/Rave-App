@@ -19,7 +19,7 @@ let dsn: Dsn | null = null;
 let serviceName = 'unknown';
 let environment = 'production';
 let sent: number[] = []; // cap laju: jendela geser 60 dtk
-const RATE_PER_MIN = Number(process.env.SENTRY_MAX_PER_MIN ?? 30);
+const RATE_PER_MIN = Number(process.env.SENTRY_MAX_PER_MIN) || 30; // NaN/0/kosong → bawaan, agar batas tetap berlaku
 const recent = new Map<string, number>(); // dedupe pesan identik 60 dtk
 
 /** Parse DSN `https://<key>@host[:port][/path]/<projectId>`. Tidak valid → null (pelapor nonaktif, tidak melempar). */
