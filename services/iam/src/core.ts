@@ -142,6 +142,10 @@ export const VERIFY_MIN_AGE = 13;
 export const BIO_MIN = 20;
 export const VERIFY_KEYS = ['full_name', 'birth_date', 'id_number', 'gender', 'bio', 'socials', 'avatar', 'city', 'email', 'phone'] as const;
 export type VerifyKey = (typeof VERIFY_KEYS)[number];
+/** Kunci yang wajib untuk KYC. `phone` hanya wajib bila `kyc.require_phone` menyala (bawaan mati: penyedia WhatsApp belum ada). */
+export const requiredVerifyKeys = (): VerifyKey[] => (settings.get('kyc.require_phone') === true ? [...VERIFY_KEYS] : VERIFY_KEYS.filter((k) => k !== 'phone'));
+/** Kunci wajib yang belum terpenuhi pada `checklist`. */
+export const missingVerifyKeys = (checklist: Record<VerifyKey, boolean>): VerifyKey[] => requiredVerifyKeys().filter((k) => !checklist[k]);
 export type VerificationStatus = 'NONE' | 'PENDING' | 'VERIFIED' | 'REJECTED';
 
 /** Umur (tahun penuh) dari tanggal lahir YYYY-MM-DD. */

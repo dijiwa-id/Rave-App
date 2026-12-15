@@ -519,6 +519,7 @@ const fan: Shape<typeof id> = {
       contactTitle: 'Verified contacts',
       email: 'Email',
       whatsapp: 'WhatsApp',
+      optional: 'Optional',
       verifiedTag: 'Verified',
       notVerified: 'Not verified',
       waPh: '08xxxxxxxxxx',

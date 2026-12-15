@@ -516,6 +516,7 @@ const fan = {
       contactTitle: 'Kontak terverifikasi',
       email: 'Email',
       whatsapp: 'WhatsApp',
+      optional: 'Opsional',
       verifiedTag: 'Terverifikasi',
       notVerified: 'Belum diverifikasi',
       waPh: '08xxxxxxxxxx',

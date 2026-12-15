@@ -11,12 +11,14 @@ import {
   requirePermission,
   requireRole,
   requireService,
+  settings,
   unauthorized,
+  whatsappProvider,
   uuidv7,
   z,
   type ServiceContext,
 } from '@rave/service-kit';
-import { buildMe, identityVerified, isoDate, normalizeDestination, OTP_MAX_ATTEMPTS, OTP_TTL_SEC, sha256, VERIFY_KEYS, verificationChecklist, verificationStatus, type Q } from './core.js';
+import { buildMe, identityVerified, isoDate, normalizeDestination, OTP_MAX_ATTEMPTS, OTP_TTL_SEC, sha256, missingVerifyKeys, requiredVerifyKeys, verificationChecklist, verificationStatus, type Q } from './core.js';
 import { issueOtp } from './otp.js';
 
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -49,6 +51,12 @@ function requestOut(r: any) {
  */
 export async function verificationRoutes(app: FastifyInstance, { db }: ServiceContext) {
   const pool = db.pool as unknown as Q;
+
+  // Peringatan (tidak memblokir): WhatsApp wajib di KYC tetapi penyedia masih 'log' → OTP WhatsApp tidak terkirim.
+  app.addHook('onReady', async () => {
+    if (config.nodeEnv === 'production' && settings.get('kyc.require_phone') === true && whatsappProvider() === 'log')
+      app.log.warn({ setting: 'kyc.require_phone', provider: 'log' }, 'kyc.require_phone aktif tetapi WHATSAPP_PROVIDER=log: OTP WhatsApp tidak terkirim, pengguna tidak bisa menuntaskan KYC');
+  });
 
   // Internal: foto profil yang dipakai (bucket uploads catalog) — agar panel Storage tidak menganggapnya file yatim.
   app.get('/internal/media/references', { preHandler: requireService }, async () => {
@@ -114,7 +122,8 @@ export async function verificationRoutes(app: FastifyInstance, { db }: ServiceCo
         status: await verificationStatus(pool, u),
         verified_at: u.verified_at ?? null,
         checklist,
-        complete: VERIFY_KEYS.every((k) => checklist[k]),
+        required: requiredVerifyKeys(),
+        complete: missingVerifyKeys(checklist).length === 0,
         request: last ? requestOut(last) : null,
       };
     });
@@ -128,7 +137,7 @@ export async function verificationRoutes(app: FastifyInstance, { db }: ServiceCo
         const pending = (await tx.query(`SELECT id FROM verification_requests WHERE user_id = $1 AND status = 'PENDING'`, [uid])).rows[0];
         if (pending) throw conflict('Pengajuan verifikasi masih menunggu review');
         const checklist = await verificationChecklist(tx, u);
-        const missing = VERIFY_KEYS.filter((k) => !checklist[k]);
+        const missing = missingVerifyKeys(checklist);
         if (missing.length) throw badRequest(`Data belum lengkap: ${missing.join(', ')}`);
         const id = uuidv7();
         // Identitas sudah terverifikasi lewat KYC lama → tanpa review ulang: badge langsung aktif setelah data lengkap.
@@ -194,7 +203,7 @@ export async function verificationRoutes(app: FastifyInstance, { db }: ServiceCo
         if (b.approve) {
           // Data bisa berubah sejak diajukan → periksa ulang kelengkapan saat ini.
           const checklist = await verificationChecklist(tx, u);
-          const missing = VERIFY_KEYS.filter((k) => !checklist[k]);
+          const missing = missingVerifyKeys(checklist);
           if (missing.length) throw conflict(`Data pengguna kini tidak lengkap (${missing.join(', ')}) — tolak dengan alasan agar pengguna melengkapi.`);
           await tx.query(`UPDATE users SET verified_at = now(), verified_by = $2, updated_at = now() WHERE id = $1`, [u.id, req.user!.sub]);
           // Satu verifikasi: persetujuan ini sekaligus KYC identitas (syarat tarik dana, booking & event bertiket).

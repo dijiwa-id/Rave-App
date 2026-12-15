@@ -1944,6 +1944,31 @@ console.log('\n▶ Akses per peran (fan, artis, manajer, promotor, admin, Super 
   const vRevoke = await call(S, 'POST', `/v1/admin/iam/users/${vu.user.id}/verification/revoke`, { reason: 'Uji e2e pencabutan' });
   check('verifikasi: admin mencabut verifikasi → badge & KYC identitas ikut dicabut', vRevoke.status === 200 && vRevoke.data?.verified === false && vRevoke.data?.kyc_status !== 'VERIFIED' && vRevoke.data?.verification_status !== 'VERIFIED', [vRevoke.status, vRevoke.data?.verified, vRevoke.data?.kyc_status]);
 
+  // KYC: WhatsApp opsional (`kyc.require_phone` bawaan mati) — tanpa nomor tetap bisa diajukan & disetujui; dinyalakan → wajib lagi
+  const np = await login(`e2e-nophone-${Date.now()}@rave.test`);
+  await call(np.access_token, 'PATCH', '/v1/me', {
+    full_name: 'Uji Tanpa WhatsApp', birth_date: '1997-03-02', gender: 'undisclosed', bio: 'Pendengar setia skena indie lokal sejak SMA.',
+    socials: ['https://instagram.com/e2e.nophone'], avatar_url: '/v1/catalog/media/e2e-avatar.jpg', city: 'Bandung', id_number: '3273 0120 0797 0002',
+  });
+  const npState = await call(np.access_token, 'GET', '/v1/me/verification');
+  check('KYC opsional: tanpa WhatsApp daftar periksa lengkap & required tanpa phone', npState.data?.complete === true && npState.data?.checklist?.phone === false && Array.isArray(npState.data?.required) && !npState.data.required.includes('phone') && npState.data.required.includes('email'), npState.data);
+  const npReq = await call(np.access_token, 'POST', '/v1/me/verification', {});
+  check('KYC opsional: pengajuan tanpa WhatsApp diterima (PENDING)', npReq.status === 200 && npReq.data?.status === 'PENDING', [npReq.status, npReq.data?.status]);
+  const npOk = await call(OPS, 'POST', `/v1/admin/iam/verifications/${npReq.data?.id}/decision`, { approve: true });
+  const npMe = await call(np.access_token, 'GET', '/v1/me');
+  check('KYC opsional: admin menyetujui tanpa WhatsApp → VERIFIED', npOk.status === 200 && npMe.data?.verification_status === 'VERIFIED', [npOk.status, npMe.data?.verification_status]);
+  const reqPhoneOn = await call(S, 'PUT', '/v1/admin/platform/settings', { changes: { 'kyc.require_phone': true }, reason: 'uji e2e WhatsApp wajib' });
+  await new Promise((r) => setTimeout(r, 2000));
+  const np2 = await login(`e2e-nophone2-${Date.now()}@rave.test`);
+  await call(np2.access_token, 'PATCH', '/v1/me', {
+    full_name: 'Uji Wajib WhatsApp', birth_date: '1997-03-02', gender: 'undisclosed', bio: 'Pendengar setia skena indie lokal sejak SMA.',
+    socials: ['https://instagram.com/e2e.nophone2'], avatar_url: '/v1/catalog/media/e2e-avatar.jpg', city: 'Bandung', id_number: '3273 0120 0797 0003',
+  });
+  const np2Req = await call(np2.access_token, 'POST', '/v1/me/verification', {});
+  const np2State = await call(np2.access_token, 'GET', '/v1/me/verification');
+  await call(S, 'POST', '/v1/admin/platform/settings/reset', { keys: ['kyc.require_phone'], reason: 'selesai uji e2e WhatsApp wajib' });
+  check('KYC: require_phone=true → tanpa WhatsApp ditolak (400) & phone ada di required', reqPhoneOn.status === 200 && np2Req.status === 400 && np2State.data?.required?.includes('phone') && np2State.data?.complete === false, [reqPhoneOn.status, np2Req.status, np2State.data?.required]);
+
   // Detail & hapus pengguna dari back office
   const ud = await call(OPS, 'GET', `/v1/admin/iam/users/${vu.user.id}`);
   check('detail pengguna: OPS (users.view) melihat profil, metode masuk & aktivitas', ud.status === 200 && ud.data?.user?.full_name === 'Uji Verifikasi E2E' && ud.data?.identities?.length === 2 && ud.data?.activity?.some((a: any) => a.action === 'verification.approved' && a.actor_name), [ud.status, ud.data?.identities?.length]);
