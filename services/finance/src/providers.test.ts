@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidateIntegration, setIntegrationLoader } from '@rave/service-kit';
-import { mapMidtransStatus, midtransProvider, paymentSettings, PermanentRefundError, testMidtrans, verifyMidtransSignature } from './providers.js';
+import { mapMidtransStatus, midtransProvider, paymentSettings, PermanentRefundError, ProviderError, testMidtrans, verifyMidtransSignature } from './providers.js';
 
 const SK = 'SB-Mid-server-unit';
 const m = midtransProvider({ serverKey: SK, production: false });
@@ -70,12 +70,120 @@ describe('Midtrans', () => {
     ).rejects.toBeInstanceOf(PermanentRefundError);
   });
 
-  it('uji koneksi: 404 order acak = kunci valid; 401 = ditolak', async () => {
-    fetchMock.mockResolvedValueOnce(reply(200, { status_code: '404', status_message: "Transaction doesn't exist." }));
-    expect((await testMidtrans({ serverKey: SK, production: false })).ok).toBe(true);
-    fetchMock.mockResolvedValueOnce(reply(200, { status_code: '401', status_message: 'Unauthorized' }));
-    expect((await testMidtrans({ serverKey: SK, production: true })).ok).toBe(false);
-    expect(fetchMock.mock.calls[1]![0]).toMatch(/^https:\/\/api\.midtrans\.com\/v2\//);
+  describe('uji koneksi: Core API + Snap terpisah', () => {
+    const core = (status: number, body: any = {}) => reply(status, body);
+    const run = async (c: Response, sn: Response, over: Partial<{ production: boolean; clientKey: string }> = {}) => {
+      fetchMock.mockResolvedValueOnce(c).mockResolvedValueOnce(sn);
+      return testMidtrans({ serverKey: SK, production: false, clientKey: 'SB-Mid-client-abc', ...over });
+    };
+
+    it('Core 404 + Snap 400 → ok, POST body kosong ke Snap', async () => {
+      const r = await run(core(200, { status_code: '404' }), core(400, { error_messages: ['transaction_details.order_id is required'] }));
+      expect(r.ok).toBe(true);
+      expect(r.message).toContain('Core API: OK');
+      expect(r.message).toContain('Snap: OK');
+      expect(fetchMock.mock.calls[1]![0]).toBe('https://app.sandbox.midtrans.com/snap/v1/transactions');
+      expect(fetchMock.mock.calls[1]![1].method).toBe('POST');
+      expect(fetchMock.mock.calls[1]![1].body).toBe('{}');
+    });
+
+    it('Core OK + Snap 403 → gagal, pesan Midtrans + saran tindakan, ok=false', async () => {
+      const r = await run(core(200, { status_code: '404' }), core(403, { error: 'Access denied' }));
+      expect(r.ok).toBe(false);
+      expect(r.message).toContain('Core API: OK');
+      expect(r.message).toContain('Snap: 403 "Access denied"');
+      expect(r.message).toContain('Snap Preferences');
+    });
+
+    it('401 di keduanya (HTTP 401 dan status_code 401 di badan)', async () => {
+      const r = await run(core(200, { status_code: '401', status_message: 'Unauthorized' }), core(401, { error: 'Unauthorized' }));
+      expect(r.ok).toBe(false);
+      expect(r.message).toContain('Core API: 401');
+      expect(r.message).toContain('Snap: 401');
+      const r2 = await run(core(401, { error: 'Unauthorized' }), core(401, { error: 'Unauthorized' }), { production: true });
+      expect(r2.message).toContain('Core API: 401');
+      expect(r2.message).toMatch(/PRODUKSI/);
+      expect(fetchMock.mock.calls.at(-2)![0]).toMatch(/^https:\/\/api\.midtrans\.com\/v2\//);
+    });
+
+    it('Core 403, 5xx, dan jaringan putus dilaporkan per bagian tanpa melempar', async () => {
+      const r = await run(core(403, { error: 'Access denied' }), core(503, {}));
+      expect(r.ok).toBe(false);
+      expect(r.message).toContain('Core API: 403');
+      expect(r.message).toContain('Snap: gagal — Midtrans HTTP 503');
+      fetchMock.mockRejectedValueOnce(new Error('ECONNRESET')).mockResolvedValueOnce(core(400, {}));
+      const r2 = await testMidtrans({ serverKey: SK, production: false, clientKey: 'SB-Mid-client-abc' });
+      expect(r2.ok).toBe(false);
+      expect(r2.message).toContain('Core API: gagal');
+      expect(r2.message).toContain('Snap: OK');
+    });
+
+    it('respons 2xx tak terduga dari Snap bukan "OK"', async () => {
+      const r = await run(core(200, { status_code: '404' }), core(201, { token: 't' }));
+      expect(r.ok).toBe(false);
+      expect(r.message).toContain('Snap: respons tak terduga');
+    });
+
+    it('peringatan client key: placeholder/kosong/mode salah; tidak memengaruhi ok; kunci tidak bocor', async () => {
+      const okc = core(200, { status_code: '404' });
+      const r = await run(okc, core(400, {}), { clientKey: 'placeholder' });
+      expect(r.ok).toBe(true);
+      expect(r.message).toContain('Catatan: format Client key tidak lazim');
+      expect(r.message).toContain('"SB-Mid-client-"');
+      expect(r.message).not.toContain('placeholder');
+      expect((await run(core(200, { status_code: '404' }), core(400, {}), { production: true, clientKey: 'SB-Mid-client-x' })).message).toContain('"Mid-client-"');
+      expect((await run(core(200, { status_code: '404' }), core(400, {}))).message).not.toContain('Catatan:');
+      expect((await run(core(200, { status_code: '404' }), core(400, {}), { production: true, clientKey: 'Mid-client-x' })).message).not.toContain('Catatan:');
+    });
+  });
+
+  describe('createCheckout: galat Snap', () => {
+    const co = () => m.createCheckout!({ invoiceId: 'x', amount: 1, description: 'd', dueAt: new Date(Date.now() + 3600_000) });
+    it('403 {"error":"Access denied"} → ProviderError non-retryable, httpStatus & pesan Midtrans, tanpa kunci/Authorization', async () => {
+      fetchMock.mockResolvedValueOnce(reply(403, { error: 'Access denied' }));
+      const e = await co().catch((x) => x);
+      expect(e).toBeInstanceOf(ProviderError);
+      expect(e).toMatchObject({ retryable: false, httpStatus: 403 });
+      expect(e.message).toContain('Access denied');
+      expect(e.message).not.toContain(SK);
+      expect(e.message.toLowerCase()).not.toContain('authorization');
+    });
+    it('401 memuat pesan; kunci yang dipantulkan disamarkan; pesan dipotong ≤300', async () => {
+      fetchMock.mockResolvedValueOnce(reply(401, { error: `bad ${SK} ` + 'x'.repeat(500) }));
+      const e = await co().catch((x) => x);
+      expect(e).toMatchObject({ retryable: false, httpStatus: 401 });
+      expect(e.message).not.toContain(SK);
+      expect(e.message.length).toBeLessThan(500);
+    });
+    it('penyamaran: base64 Authorization, token kunci lain, dan body HTML WAF diringkas', async () => {
+      const b64 = Buffer.from(`${SK}:`).toString('base64');
+      fetchMock.mockResolvedValueOnce(reply(403, { error: `hdr Basic ${b64} k=SB-Mid-server-AbC_123 c=Mid-client-xyz` }));
+      const e = await co().catch((x) => x);
+      expect(e.message).not.toContain(b64);
+      expect(e.message).not.toContain('AbC_123');
+      expect(e.message).not.toContain('Mid-client-xyz');
+      expect(e.message).toContain('***');
+      fetchMock.mockResolvedValueOnce(new Response('<html><body>' + 'blocked '.repeat(100) + SK + '</body></html>', { status: 403 }));
+      const w = await co().catch((x) => x);
+      expect(w.message).toContain('(body non-JSON)');
+      expect(w.message).not.toContain('<html>');
+      expect(w.message).not.toContain(SK);
+      expect(w.message.length).toBeLessThan(300);
+    });
+    it('400 → pesan error_messages + HTTP 400 non-retryable; 5xx & 429 → retryable', async () => {
+      fetchMock.mockResolvedValueOnce(reply(400, { error_messages: ['a', 'b'] }));
+      const e = await co().catch((x) => x);
+      expect(e).toMatchObject({ retryable: false, httpStatus: 400 });
+      expect(e.message).toContain('a; b');
+      fetchMock.mockResolvedValueOnce(reply(502, {}));
+      expect(await co().catch((x) => x)).toMatchObject({ retryable: true });
+      fetchMock.mockResolvedValueOnce(reply(429, {}));
+      expect(await co().catch((x) => x)).toMatchObject({ retryable: true });
+    });
+    it('200 → token & redirect (jalur sukses tetap)', async () => {
+      fetchMock.mockResolvedValueOnce(reply(201, { token: 'tk', redirect_url: 'https://x/y' }));
+      expect(await co()).toMatchObject({ token: 'tk', redirectUrl: 'https://x/y' });
+    });
   });
 
   it('konfigurasi dasbor menentukan penyedia aktif & mode', async () => {

@@ -142,11 +142,11 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
   // ---------- Internal (platform): uji kredensial payment gateway sebelum/ sesudah disimpan ----------
   app.post('/internal/payment/test', { preHandler: requireRole('service') }, async (req) => {
     const b = z
-      .object({ provider: z.enum(['sandbox', 'midtrans']), server_key: z.string().optional(), mode: z.enum(['sandbox', 'production']).optional() })
+      .object({ provider: z.enum(['sandbox', 'midtrans']), server_key: z.string().optional(), client_key: z.string().optional(), mode: z.enum(['sandbox', 'production']).optional() })
       .parse(req.body);
     if (b.provider === 'sandbox') return { ok: true, message: 'Sandbox aktif — tidak ada uang yang berpindah (simulasi pembayaran hanya di development).' };
     if (!b.server_key) return { ok: false, message: 'Server key Midtrans belum diisi' };
-    return testMidtrans({ serverKey: b.server_key, production: b.mode === 'production' });
+    return testMidtrans({ serverKey: b.server_key, clientKey: b.client_key, production: b.mode === 'production' });
   });
 
   // ---------- Internal (ticketing) ----------
@@ -241,7 +241,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       try {
         sess = await provider.createCheckout!({ invoiceId: inv.id, amount: Number(inv.amount), description: inv.description, dueAt: new Date(inv.due_at), finishUrl: safeFinishUrl(b.finish_url) });
       } catch (e) {
-        req.log.error({ invoice: inv.id, err: (e as Error).message }, 'checkout payment gateway gagal');
+        req.log.error({ invoice: inv.id, httpStatus: (e as ProviderError).httpStatus, err: (e as Error).message }, 'checkout payment gateway gagal');
         throw new HttpError(e instanceof ProviderError && e.retryable ? 503 : 502, 'Bad Gateway', 'Halaman pembayaran belum dapat dibuat. Coba lagi sebentar lagi.');
       }
       const up = (

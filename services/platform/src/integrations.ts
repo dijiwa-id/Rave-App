@@ -208,10 +208,10 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
       } else {
         result = await callService<{ ok: boolean; message: string }>('platform', 'finance', '/internal/payment/test', {
           method: 'POST',
-          body: { provider: cfg.provider, server_key: cfg.secrets.MIDTRANS_SERVER_KEY, mode: cfg.config.MIDTRANS_MODE },
+          body: { provider: cfg.provider, server_key: cfg.secrets.MIDTRANS_SERVER_KEY, client_key: cfg.secrets.MIDTRANS_CLIENT_KEY || cfg.config.MIDTRANS_CLIENT_KEY, mode: cfg.config.MIDTRANS_MODE },
         }).catch((e: any) => ({ ok: false, message: `Service finance tidak terjangkau: ${e?.message ?? e}` }));
       }
-      await db.query(`UPDATE integrations SET last_test_at = now(), last_test_ok = $2, last_test_message = $3 WHERE kind = $1`, [kind, result.ok, result.message.slice(0, 500)]);
+      await db.query(`UPDATE integrations SET last_test_at = now(), last_test_ok = $2, last_test_message = $3 WHERE kind = $1`, [kind, result.ok, result.message.slice(0, 1200)]);
       await audit(db, { actorId: req.user!.sub, action: 'integration.test', entity: 'integration', entityId: kind, data: { provider: cfg.provider, ok: result.ok }, ip: req.ip });
       return result;
     });
