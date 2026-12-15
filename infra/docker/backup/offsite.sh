@@ -181,7 +181,9 @@ prune_trash() {
 sync_storage() {
   check_config || return 1
   [ -d "$STORAGE_SRC" ] || { log "GAGAL: $STORAGE_SRC tidak ada (volume storage terpasang?)"; return 1; }
-  src_n=$(find "$STORAGE_SRC" -type f ! -path "$STORAGE_SRC/backups/*" ! -path "$STORAGE_SRC/live/*" 2>/dev/null | head -1 | wc -l)
+  # Hitung dengan filter yang SAMA dengan sync (bukan find): sumber yang hanya berisi berkas terkecualikan (*.tmp, .demo-*) atau
+  # berkas < 2 menit tetap dianggap kosong, sehingga sync tidak bisa mengosongkan current/ lewat celah itu.
+  src_n=$(st_rclone lsf "$STORAGE_SRC" -R --files-only 2>/dev/null | head -1 | wc -l)
   dst_n=$(rclone lsf "$(st_current)" -R --files-only 2>/dev/null | head -1 | wc -l)
   if [ "$src_n" -eq 0 ] && [ "$dst_n" -gt 0 ]; then
     log "GAGAL: storage sumber kosong tetapi salinan off-site berisi — ditolak (volume salah pasang?), tidak ada yang dihapus"

@@ -123,6 +123,10 @@ step "3. Penjaga: volume sumber kosong tidak boleh menghapus salinan"
 mkdir -p "$W/empty"
 if env BACKUP_SRC_DIR="$S/backups" BACKUP_STORAGE_SRC_DIR="$W/empty" TMPDIR="$W" "${S3ENV[@]}" sh "$OFF" once >"$W/guard.log" 2>&1; then bad "sumber kosong TIDAK ditolak"; else grep -q 'ditolak' "$W/guard.log" && ok "ditolak (keluar ≠ 0, pesan 'ditolak')" || bad "keluar ≠ 0 tetapi bukan karena penjaga"; fi
 [ "$(rcl lsf "$Rr/storage/current" -R --files-only | wc -l)" -ge 3 ] && ok "salinan off-site utuh" || bad "salinan off-site rusak"
+# sumber yang hanya berisi berkas terkecualikan (*.tmp) juga dianggap kosong
+mkdir -p "$W/empty2" && printf 'x' > "$W/empty2/partial.tmp"
+if env BACKUP_SRC_DIR="$S/backups" BACKUP_STORAGE_SRC_DIR="$W/empty2" TMPDIR="$W" "${S3ENV[@]}" sh "$OFF" once >"$W/guard2.log" 2>&1; then bad "sumber hanya-berkas-terkecualikan TIDAK ditolak"; else grep -q 'ditolak' "$W/guard2.log" && ok "sumber berisi hanya *.tmp ditolak" || bad "ditolak bukan karena penjaga"; fi
+[ "$(rcl lsf "$Rr/storage/current" -R --files-only | wc -l)" -ge 3 ] && ok "salinan off-site tetap utuh" || bad "salinan off-site rusak (celah penjaga)"
 
 # ---------- 4. mode none ----------
 step "4. Mode none aman (BACKUP_OFFSITE_STORAGE=1 diabaikan)"
