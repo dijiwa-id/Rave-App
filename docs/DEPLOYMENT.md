@@ -76,6 +76,17 @@ variable repo `RAVE_STATUS_URL`. Setelah `npm ci` dihapus/`git clean -x`, monito
    Compose hanya membuat ulang container yang image-nya berubah; migrasi berjalan otomatis saat service start.
 3. `npm run prod:smoke` harus lolos (tanpa `version_drift`).
 
+### Finance: tinjauan nama rekening bank (migrasi 016, issue #10)
+
+- **Rolling deploy:** selama migrasi 016 berjalan, instance finance LAMA belum mengenal `bank_review` sehingga TIDAK menahan payout
+  ke rekening `needs_review`. Hentikan/drain instance finance lama sebelum membuka traffic ke versi baru (jangan jalankan dua versi
+  finance berdampingan); pastikan tidak ada payout diminta pada jendela itu atau tinjau payout yang dibuat saat itu secara manual.
+- **Rekening lama = `legacy`:** tidak dicocokkan ulang dan tidak memblokir payout; pencocokan baru berjalan saat nomor/bank/nama pemilik
+  berubah. Skrip tinjauan massal untuk rekening legacy masuk backlog.
+- **Batas kontrol:** nama pemilik rekening diketik pengguna; kontrol ini menangkap salah ketik dan ketidakcocokan jujur, bukan rekening
+  penampung yang disengaja. Kontrol kuat (inquiry nama rekening dari bank/penyedia disbursement) ada di backlog.
+- Payout tertahan untuk rekening yang DITOLAK dibatalkan manual oleh admin (endpoint reject payout); tidak ada auto-reverse.
+
 ### Rotasi kunci JWT (RS256 + JWKS, issue #39)
 
 Token akses (15 mnt) dapat bertanda tangan **HS256** (bawaan, `JWT_SECRET`) atau **RS256**. Semua service **selalu menerima keduanya**;

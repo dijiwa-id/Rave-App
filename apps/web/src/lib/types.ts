@@ -504,6 +504,8 @@ export interface AdminBankAccountRow {
   bank: string;
   number: string;
   holder: string;
+  /** Versi rekening yang dilihat admin; dikirim balik saat memutus (409 bila rekening berubah). */
+  version: string;
   review_status: BankReviewStatus;
   review_reason: 'name_mismatch' | 'organization' | 'kyc_name_unavailable' | null;
   kyc_name: string | null;

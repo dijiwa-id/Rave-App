@@ -1079,13 +1079,15 @@ function BankReviewQueue() {
     if (!acting) return;
     setBusy(true);
     try {
-      await api(`/v1/admin/finance/bank-accounts/${acting.row.party_id}/decision`, { body: { decision: acting.kind, note: text.trim() || undefined } });
+      await api(`/v1/admin/finance/bank-accounts/${acting.row.party_id}/decision`, { body: { decision: acting.kind, version: acting.row.version, note: text.trim() || undefined } });
       toast.success(acting.kind === 'approve' ? t.toastApproved : t.toastRejected);
       qc.invalidateQueries({ queryKey: ['admin-bank-review'] });
       qc.invalidateQueries({ queryKey: ['admin-payouts'] });
       setActing(null);
     } catch (e) {
       toast.error(e);
+      qc.invalidateQueries({ queryKey: ['admin-bank-review'] }); // rekening mungkin berubah (409) — muat ulang
+      setActing(null);
     } finally {
       setBusy(false);
     }

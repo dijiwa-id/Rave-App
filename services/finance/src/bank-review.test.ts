@@ -17,6 +17,21 @@ describe('nama pemilik rekening vs nama KYC', () => {
   it('urutan token boleh beda bila himpunan sama', () => {
     expect(namesMatch('Santoso Budi', 'Budi Santoso')).toBe(true);
   });
+  it('multiset: token ganda dihitung ("Budi Budi" ≠ "Budi")', () => {
+    expect(namesMatch('Budi Budi', 'Budi')).toBe(false);
+    expect(namesMatch('Budi Budi', 'budi  BUDI')).toBe(true);
+  });
+  it('token ambigu hanya dibuang di ujung yang tepat, tidak di tengah / tidak sebagai token pertama', () => {
+    expect(namesMatch('Mas Ahmad', 'Ahmad')).toBe(false); // "Mas" bagian nama
+    expect(namesMatch('Siti Sant', 'Siti')).toBe(false);
+    expect(namesMatch('Ahmad Ma Rif', 'Ahmad Rif')).toBe(false); // di tengah
+    expect(namesMatch('St Budi', 'Budi')).toBe(false); // gelar belakang di depan = bukan gelar
+    expect(namesMatch('Budi Santoso S.E. M.M.', 'Budi Santoso')).toBe(true); // gelar belakang di ujung
+    expect(namesMatch('Ir. Budi Santoso', 'Budi Santoso')).toBe(true); // awalan Ir
+    expect(namesMatch('Budi Se', 'Budi')).toBe(true);
+    expect(namesMatch('Tn Budi', 'Budi')).toBe(true);
+    expect(namesMatch('Ny', 'Ny')).toBe(true); // nama tunggal tidak dikosongkan
+  });
   it('nama tunggal', () => {
     expect(namesMatch('Madonna', 'MADONNA')).toBe(true);
     expect(namesMatch('Madonna', 'Madonna Ciccone')).toBe(false);

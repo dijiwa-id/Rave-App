@@ -3,7 +3,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, type Db } from '@rave/service-kit';
 import { completePayout } from './jobs.js';
-import { decideBankAccount, upsertBankAccount } from './bank-review.js';
+import { accountVersion, decideBankAccount, upsertBankAccount } from './bank-review.js';
 
 const PG_URL = process.env.RAVE_PG_TEST_URL;
 const U = '0190a000-0000-7000-8000-00000000c001';
@@ -39,7 +39,7 @@ describe.skipIf(!PG_URL)('finance: tinjauan rekening (Postgres asli)', () => {
     await migrate(db, new URL('../migrations/', import.meta.url), () => {});
     for (const [party, hash] of [[U, 'h1'], [ORG, 'h2']]) {
       await pool.query(`INSERT INTO bank_accounts (party_id, bank, number_masked, number_hash, holder, review_status, review_reason) VALUES ($1,'BCA','****1234',$2,'Andi','needs_review','name_mismatch')`, [party, hash]);
-      await pool.query(`INSERT INTO payouts (id, party_id, amount, bank_snapshot, requested_by, bank_hash, bank_review) VALUES (gen_random_uuid(),$1,100000,'{}',$1,$2,'needs_review')`, [party, hash]);
+      await pool.query(`INSERT INTO payouts (id, party_id, amount, bank_snapshot, requested_by, bank_hash, bank_review) VALUES (gen_random_uuid(),$1,100000,'{}',$1,$2,'needs_review')`, [party, accountVersion('BCA', hash, 'Andi')]);
     }
   }, 60_000);
   afterAll(async () => {
@@ -47,8 +47,12 @@ describe.skipIf(!PG_URL)('finance: tinjauan rekening (Postgres asli)', () => {
     await pool?.end();
   });
 
-  const decide = (partyId: string, decision: 'approve' | 'reject', actorId = ADMIN, actorOrgIds: string[] = []) =>
-    tx((c) => decideBankAccount(c, { partyId, decision, note: 'ok sesuai bukti', actorId, actorOrgIds }));
+  const currentVersion = async (partyId: string) => {
+    const r = (await pool.query(`SELECT bank, number_hash, holder FROM bank_accounts WHERE party_id=$1`, [partyId])).rows[0];
+    return accountVersion(r.bank, r.number_hash, r.holder);
+  };
+  const decide = async (partyId: string, decision: 'approve' | 'reject', actorId = ADMIN, actorOrgIds: string[] = [], version?: string) =>
+    tx(async (c) => decideBankAccount(c, { partyId, decision, note: 'ok sesuai bukti', version: version ?? (await currentVersion(partyId)), actorId, actorOrgIds }));
 
   it('admin tidak boleh memutus rekening miliknya sendiri / org-nya (403), status tidak berubah', async () => {
     await expect(decide(U, 'approve', U)).rejects.toMatchObject({ status: 403 });
@@ -73,6 +77,39 @@ describe.skipIf(!PG_URL)('finance: tinjauan rekening (Postgres asli)', () => {
     expect(r.review_status).toBe('rejected');
     expect((await pool.query(`SELECT bank_review FROM payouts WHERE party_id=$1`, [ORG])).rows[0].bank_review).toBe('rejected');
     await expect(decide(ORG, 'approve')).rejects.toMatchObject({ status: 409 });
+  });
+
+  describe('TOCTOU keputusan admin & pengikatan payout ke versi rekening', () => {
+    const X = '0190a000-0000-7000-8000-00000000a101';
+    const base = { partyId: X, bank: 'BCA', hash: 'hx1', masked: '****1111', numberEnc: null, isOrg: false, actorId: X, kycName: 'Budi Santoso' };
+    const reg = (o: Partial<Parameters<typeof upsertBankAccount>[1]>) => tx((c) => upsertBankAccount(c, { ...base, holder: 'Andi Wijaya', ...o }));
+    const payoutFor = async (version: string) =>
+      (await pool.query(`INSERT INTO payouts (id, party_id, amount, bank_snapshot, requested_by, bank_hash, bank_review) VALUES (gen_random_uuid(),$1,70000,'{}',$1,$2,'needs_review') RETURNING id`, [X, version])).rows[0].id as string;
+
+    it('admin melihat versi lama, pemilik mengganti nomor → approve 409, status & payout tidak berubah', async () => {
+      await reg({});
+      const seen = await currentVersion(X);
+      const pid = await payoutFor(seen);
+      await reg({ hash: 'hx2', masked: '****2222', holder: 'Rekening Penampung' }); // pemilik ganti rekening setelah admin melihat
+      await expect(decide(X, 'approve', ADMIN, [], seen)).rejects.toMatchObject({ status: 409 });
+      expect((await pool.query(`SELECT review_status FROM bank_accounts WHERE party_id=$1`, [X])).rows[0].review_status).toBe('needs_review');
+      expect((await pool.query(`SELECT bank_review FROM payouts WHERE id=$1`, [pid])).rows[0].bank_review).toBe('needs_review');
+    });
+    it('hanya holder diganti (nomor sama) juga mengubah versi → 409', async () => {
+      await reg({ hash: 'hx3', masked: '****3333', holder: 'Andi A' });
+      const seen = await currentVersion(X);
+      await reg({ hash: 'hx3', masked: '****3333', holder: 'Andi B' });
+      await expect(decide(X, 'reject', ADMIN, [], seen)).rejects.toMatchObject({ status: 409 });
+    });
+    it('versi benar → disetujui; payout dengan versi lain (bank/nomor/holder berbeda) tetap tertahan', async () => {
+      const cur = await currentVersion(X);
+      const same = await payoutFor(cur);
+      const other = await payoutFor(accountVersion('BCA', 'hx-lama', 'Andi A'));
+      const r = await decide(X, 'approve', ADMIN, [], cur);
+      expect(r.review_status).toBe('approved');
+      expect((await pool.query(`SELECT bank_review FROM payouts WHERE id=$1`, [same])).rows[0].bank_review).toBe('approved');
+      expect((await pool.query(`SELECT bank_review FROM payouts WHERE id=$1`, [other])).rows[0].bank_review).toBe('needs_review');
+    });
   });
 
   describe('upsertBankAccount & payout tertahan', () => {
@@ -100,7 +137,7 @@ describe.skipIf(!PG_URL)('finance: tinjauan rekening (Postgres asli)', () => {
       expect((await pool.query(`SELECT count(*)::int n FROM audit_logs WHERE entity='party' AND entity_id=$1`, [P])).rows[0].n).toBe(2);
     });
     it('rekening ditolak lalu nama diperbaiki → dievaluasi ulang menjadi matched', async () => {
-      await tx((c) => decideBankAccount(c, { partyId: P, decision: 'reject', note: 'nama tak sesuai', actorId: ADMIN, actorOrgIds: [] }));
+      await decide(P, 'reject');
       expect((await status()).review_status).toBe('rejected');
       expect((await reg({ holder: 'Andi Wijaya' })).reviewStatus).toBe('rejected'); // tidak berubah → tetap ditolak
       expect((await reg({ holder: 'budi santoso' })).reviewStatus).toBe('matched');

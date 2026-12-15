@@ -34,7 +34,7 @@ import {
 import { createInvoice, invoiceView, processPgEvent, processRefundEvent, settleRefund, signPayload, verifySignature, type PgEvent } from './escrow.js';
 import { C, D, SOURCES, payableAccount, post, serial, walletBalances } from './ledger.js';
 import { AUTO_PAYOUT, completePayout } from './jobs.js';
-import { BANK_HELD_MESSAGE, decideBankAccount, fetchKycName, payoutHeld, upsertBankAccount } from './bank-review.js';
+import { BANK_HELD_MESSAGE, accountVersion, decideBankAccount, fetchKycName, payoutHeld, upsertBankAccount } from './bank-review.js';
 import { activePaymentProvider, mapMidtransStatus, paymentSettings, providerByName, ProviderError, testMidtrans, verifyMidtransSignature, type ProviderPaymentStatus } from './providers.js';
 
 /** Status penyedia → event PG internal (jalur pemrosesan yang sama dengan webhook sandbox). */
@@ -399,7 +399,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         const r = await c.query(
           `INSERT INTO payouts (id, party_id, amount, bank_snapshot, requested_by, status, approval_required, hold_until, bank_number_enc, bank_hash, bank_review) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
            RETURNING ${PAYOUT_COLS}`,
-          [id, p.party_id, p.amount, JSON.stringify({ bank: p.bank_account.bank, number: masked, holder: p.bank_account.holder }), u.sub, approvalRequired ? 'PENDING_APPROVAL' : 'REQUESTED', approvalRequired, hold, encryptField(p.bank_account.number), hash, reviewStatus],
+          [id, p.party_id, p.amount, JSON.stringify({ bank: p.bank_account.bank, number: masked, holder: p.bank_account.holder }), u.sub, approvalRequired ? 'PENDING_APPROVAL' : 'REQUESTED', approvalRequired, hold, encryptField(p.bank_account.number), accountVersion(p.bank_account.bank, hash, p.bank_account.holder), reviewStatus],
         );
         await audit(c, { actorId: u.sub, action: 'payout.request', entity: 'payout', entityId: id, data: { amount: p.amount, approval_required: approvalRequired, hold_until: hold, bank_review: reviewStatus }, ip: req.ip });
         return { status: 201, body: r.rows[0] };
@@ -542,28 +542,43 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
   app.get('/v1/admin/finance/bank-accounts', { preHandler: requirePermission(['finance.view', 'finance.payout']) }, async (req) => {
     const q = z.object({ status: z.enum(['needs_review', 'approved', 'rejected', 'matched', 'legacy']).default('needs_review') }).parse(req.query);
     const rows = await db.query(
-      `SELECT b.party_id, b.bank, b.number_masked, b.holder, b.review_status, b.review_reason, b.reviewed_by, b.reviewed_at, b.review_note, b.updated_at,
-              (SELECT count(*)::int FROM payouts p WHERE p.party_id = b.party_id AND p.bank_hash = b.number_hash AND p.status IN ('PENDING_APPROVAL','REQUESTED')) AS open_payouts
+      `SELECT b.party_id, b.bank, b.number_masked, b.number_hash, b.holder, b.review_status, b.review_reason, b.reviewed_by, b.reviewed_at, b.review_note, b.updated_at
        FROM bank_accounts b WHERE b.review_status = $1 ORDER BY b.updated_at DESC LIMIT 200`,
       [q.status],
     );
-    // Pembanding untuk admin: nama KYC dibaca langsung dari IAM (tidak disalin ke finance). Org: tidak ada (KYB belum ada).
-    const data = await Promise.all(
-      rows.map(async (r: any) => ({
+    // Hitung payout terbuka per rekening (terikat versi rekening, bukan sekadar wallet).
+    const open = new Map<string, number>(
+      (await db.query<{ party_id: string; bank_hash: string; n: number }>(
+        `SELECT party_id, bank_hash, count(*)::int AS n FROM payouts WHERE status IN ('PENDING_APPROVAL','REQUESTED') AND bank_hash IS NOT NULL GROUP BY party_id, bank_hash`,
+      )).map((r) => [`${r.party_id}|${r.bank_hash}`, r.n]),
+    );
+    // Nama KYC (pembanding) hanya untuk pemegang izin finance.payout — pemutus. finance.view hanya melihat daftar.
+    const withKyc = hasPermission(req.user, 'finance.payout');
+    const kyc = new Map<string, string | null>();
+    if (withKyc) {
+      const ids = rows.filter((r: any) => r.review_reason !== 'organization').map((r: any) => r.party_id as string);
+      // Konkurensi dibatasi 5 panggilan IAM sekaligus.
+      for (let i = 0; i < ids.length; i += 5) await Promise.all(ids.slice(i, i + 5).map(async (id) => kyc.set(id, await fetchKycName('finance', id))));
+      await audit(db, { actorId: req.user!.sub, action: 'bank_account.review_list', entity: 'bank_account', data: { status: q.status, rows: rows.length, kyc_names_read: ids.length }, ip: req.ip });
+    }
+    const data = rows.map((r: any) => {
+      const version = accountVersion(r.bank, r.number_hash, r.holder);
+      return {
         party_id: r.party_id,
         bank: r.bank,
         number: r.number_masked,
         holder: r.holder,
+        version,
         review_status: r.review_status,
         review_reason: r.review_reason,
-        kyc_name: r.review_reason === 'organization' ? null : await fetchKycName('finance', r.party_id),
-        open_payouts: r.open_payouts,
+        kyc_name: kyc.get(r.party_id) ?? null,
+        open_payouts: open.get(`${r.party_id}|${version}`) ?? 0,
         reviewed_by: r.reviewed_by,
         reviewed_at: r.reviewed_at,
         review_note: r.review_note,
         updated_at: r.updated_at,
-      })),
-    );
+      };
+    });
     return { data };
   });
 
@@ -571,11 +586,12 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     const { partyId } = req.params as { partyId: string };
     if (!isUuid(partyId)) throw notFound('Rekening');
     const b = z
-      .object({ decision: z.enum(['approve', 'reject']), note: z.string().trim().max(500).optional() })
+      .object({ decision: z.enum(['approve', 'reject']), version: z.string().regex(/^[0-9a-f]{64}$/, 'version tidak valid'), note: z.string().trim().max(500).optional() })
       .refine((v) => v.decision === 'approve' || (v.note && v.note.length >= 5), { message: 'Alasan penolakan minimal 5 karakter', path: ['note'] })
       .parse(req.body);
-    const u = req.user!;
-    return db.tx((c) => decideBankAccount(c, { partyId, decision: b.decision, note: b.note || null, actorId: u.sub, actorOrgIds: orgIds(u), ip: req.ip }));
+    // Keanggotaan org dibaca ulang dari IAM (#74), bukan dari token yang bisa basi: larangan memutus rekening milik sendiri harus akurat.
+    const u = await freshAuthUser('finance', req.user!);
+    return db.tx((c) => decideBankAccount(c, { partyId, decision: b.decision, note: b.note || null, version: b.version, actorId: u.sub, actorOrgIds: orgIds(u), ip: req.ip }));
   });
 
   // ---------- Refund (back office) ----------

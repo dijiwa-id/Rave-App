@@ -1693,18 +1693,22 @@ console.log('\n▶ Akses per peran (fan, artis, manajer, promotor, admin, Super 
     await new Promise((r) => setTimeout(r, 5000)); // beri kesempatan job payout (auto-complete dev) — harus melewati payout tertahan
     const stillReq = (await call(ART, 'GET', `/v1/finance/wallets/${party}`)).data?.payouts?.find((x: any) => x.id === small.data?.id);
     check('#10: job payout tidak menyelesaikan payout tertahan tinjauan rekening', stillReq?.status === 'REQUESTED', stillReq?.status);
-    const noReasonReject = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'reject' });
+    const ver = rq.data?.data?.find((r: any) => r.party_id === party)?.version;
+    check('#10: daftar tinjauan memuat version rekening', /^[0-9a-f]{64}$/.test(ver ?? ''), ver);
+    const staleApprove = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'approve', version: '0'.repeat(64) });
+    check('#10: keputusan dengan version basi → 409 (TOCTOU)', staleApprove.status === 409, [staleApprove.status, staleApprove.data?.detail]);
+    const noReasonReject = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'reject', version: ver });
     check('#10: menolak rekening wajib beralasan (400)', noReasonReject.status === 400, noReasonReject.status);
-    const artDecide = await call(ART, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'approve' });
+    const artDecide = await call(ART, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'approve', version: ver });
     check('#10: non-admin tidak bisa memutus tinjauan rekening (403)', artDecide.status === 403, artDecide.status);
-    const approveAcct = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'approve', note: 'e2e: rekening org diverifikasi manual' });
+    const approveAcct = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'approve', version: ver, note: 'e2e: rekening org diverifikasi manual' });
     check('#10: admin menyetujui rekening → approved, payout tertahan terbuka', approveAcct.status === 200 && approveAcct.data?.review_status === 'approved' && approveAcct.data?.payouts_affected >= 1, [approveAcct.status, approveAcct.data]);
-    const approveAgain = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'approve' });
+    const approveAgain = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${party}/decision`, { decision: 'approve', version: ver });
     check('#10: keputusan ulang atas rekening yang sama → 409', approveAgain.status === 409, approveAgain.status);
-    const selfDecide = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${sa.user.id}/decision`, { decision: 'approve' });
+    const selfDecide = await call(S, 'POST', `/v1/admin/finance/bank-accounts/${sa.user.id}/decision`, { decision: 'approve', version: '0'.repeat(64) });
     check('#10: admin tidak boleh memutus rekening miliknya sendiri (403)', selfDecide.status === 403, selfDecide.status);
     const auditAcct = await call(S, 'GET', '/v1/admin/iam/audit-logs/all?limit=200');
-    check('#10: keputusan tinjauan rekening tercatat di audit log', JSON.stringify(auditAcct.data ?? '').includes('bank_account.review_approved'), auditAcct.status);
+    check('#10: keputusan tinjauan rekening tercatat di audit log', JSON.stringify(auditAcct.data ?? '').includes('bank_account.review_approved') && JSON.stringify(auditAcct.data ?? '').includes('bank_account.review_list'), auditAcct.status);
     const big = await call(ART, 'POST', '/v1/finance/payouts', { party_id: party, amount: 150_000, bank_account: bankA }, true);
     check('payout di atas ambang → PENDING_APPROVAL (dual control)', big.status === 201 && big.data?.status === 'PENDING_APPROVAL' && big.data?.approval_required === true, [big.status, big.data]);
     const selfApprove = await call(ART, 'POST', `/v1/admin/finance/payouts/${big.data?.id}/approve`, {});
