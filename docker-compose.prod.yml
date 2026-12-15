@@ -187,7 +187,7 @@ services:
     ports: ['${WEB_BIND:-80}:8080']
 
   # Salinan off-site dump DB (dibuat service platform di storage:/data/backups) — docs/DEPLOYMENT.md §Backup.
-  # Hanya membaca volume storage. BACKUP_OFFSITE=none → container tetap jalan dan mencatat peringatan.
+  # Hanya membaca volume storage (dump DB; + berkas storage bila BACKUP_OFFSITE_STORAGE=1). BACKUP_OFFSITE=none → container tetap jalan dan mencatat peringatan.
   # Sekali jalan (keluar ≠ 0 bila gagal): scripts/prod.sh backup
   backup-offsite:
     image: rclone/rclone:1.68.2
@@ -207,6 +207,13 @@ services:
       BACKUP_OFFSITE_KEEP_DAYS: ${BACKUP_OFFSITE_KEEP_DAYS:-30}
       BACKUP_OFFSITE_INTERVAL_HOURS: ${BACKUP_OFFSITE_INTERVAL_HOURS:-6}
       BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-30}
+      # Sinkron volume storage (audio/PDF/branding) — 0 = hanya dump DB. Batas transfer menjaga RAM ≤ mem_limit.
+      BACKUP_OFFSITE_STORAGE: ${BACKUP_OFFSITE_STORAGE:-0}
+      BACKUP_STORAGE_TRANSFERS: ${BACKUP_STORAGE_TRANSFERS:-2}
+      BACKUP_STORAGE_CHECKERS: ${BACKUP_STORAGE_CHECKERS:-4}
+      BACKUP_STORAGE_BWLIMIT: ${BACKUP_STORAGE_BWLIMIT:-}
+      BACKUP_STORAGE_MAX_DELETE: ${BACKUP_STORAGE_MAX_DELETE:-500}
+      GOMEMLIMIT: 200MiB
     entrypoint: ['/bin/sh', '/offsite.sh']
     command: ['loop']
     volumes:

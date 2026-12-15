@@ -123,7 +123,14 @@ RPO granular (≤ 1 jam umum / ≤ 5 menit ledger, WAL archiving/PITR) belum dic
    `BACKUP_OFFSITE_INTERVAL_HOURS` jam menyalin dump yang belum ada di tujuan, masing-masing dengan `<file>.sha256`
    (diuji `gzip -t` sebelum dikirim; mode `dir` memverifikasi ulang checksum di tujuan). Lalu retensi off-site.
    Gagal → baris log `[backup-offsite] GAGAL: …` dan coba lagi 30 menit kemudian. Skrip: `infra/docker/backup/offsite.sh`.
-3. `npm run prod:backup-verify` memulihkan dump ke database sementara dan memeriksa isinya (lihat *Uji pemulihan*).
+3. **Storage (opsional, `BACKUP_OFFSITE_STORAGE=1`)** — sidecar yang sama juga mencerminkan isi volume `storage` (upload audio/master,
+   PDF kontrak, branding) ke `<tujuan>/storage/current/`, kecuali `backups/` (sudah dikirim sebagai dump) dan `live/` (HLS sementara).
+   Berkas yang **dihapus atau ditimpa** di sumber tidak dibuang: dipindah ke `<tujuan>/storage/_trash/<stempel-UTC>/`
+   (`rclone --backup-dir`, jalan di semua backend — tidak bergantung versioning bucket) dan baru dibersihkan setelah
+   `BACKUP_OFFSITE_KEEP_DAYS` hari sejak penghapusan. Penjaga: sumber kosong padahal salinan off-site berisi → ditolak (keluar ≠ 0,
+   tidak ada yang dihapus). Setelah sinkron, ukuran tiap berkas diverifikasi (`rclone check --one-way --size-only`).
+   Mode `none` tidak berubah: flag diabaikan dengan peringatan. Berkas < 2 menit dilewati (masih ditulis).
+4. `npm run prod:backup-verify` memulihkan dump ke database sementara dan memeriksa isinya (lihat *Uji pemulihan*).
 
 **Konfigurasi** (`.env.production`; contoh lengkap di `.env.production.example`)
 
@@ -136,6 +143,10 @@ RPO granular (≤ 1 jam umum / ≤ 5 menit ledger, WAL archiving/PITR) belum dic
 | `BACKUP_OFFSITE_KEEP_DAYS` | `30` | hapus salinan off-site lebih tua dari N hari (`0` = tidak pernah). Hanya dijalankan bila sinkron sukses & dump segar |
 | `BACKUP_OFFSITE_INTERVAL_HOURS` | `6` | jeda antar-sinkron (hanya menyalin file baru, jadi murah) |
 | `BACKUP_MAX_AGE_HOURS` | `30` | dump terbaru lebih tua dari ini = GAGAL (jadwal platform macet) |
+| `BACKUP_OFFSITE_STORAGE` | `0` | `1` = sinkronkan juga volume `storage` (lihat alur no. 3). Default 0 → hanya dump DB (perilaku lama) |
+| `BACKUP_STORAGE_TRANSFERS` / `BACKUP_STORAGE_CHECKERS` | `2` / `4` | batas paralelisme rclone agar RAM tetap di bawah `mem_limit` 256m (`GOMEMLIMIT=200MiB` di compose) |
+| `BACKUP_STORAGE_BWLIMIT` | — | batas bandwidth rclone, mis. `2M` atau jadwal `08:00,512k 23:00,off` |
+| `BACKUP_STORAGE_MAX_DELETE` | `500` | batas berkas yang boleh dihapus/dipindah ke `_trash` per sinkron; bila terlampaui sinkron GAGAL (volume salah pasang). Penghapusan besar yang disengaja: naikkan sementara, atau `-1` |
 
 Saran bucket: aktifkan *object lock*/versioning dan buat kunci akses khusus yang hanya boleh `PutObject/GetObject/List/Delete`
 pada prefix backup — server yang dibobol tidak boleh bisa menghapus semua salinan. Bila retensi diserahkan ke
@@ -187,9 +198,37 @@ Restore uji butuh ruang disk ± ukuran DB di server target; untuk DB besar arahk
    ```
 4. `npm run prod:up` (migrasi yang lebih baru dari dump dijalankan otomatis saat service start) → `npm run prod:smoke`.
 
-Catatan: backup-offsite hanya menyalin **dump database**. File di volume `storage` (upload audio, kontrak PDF,
-branding) tidak ikut tersalin off-site — cadangkan terpisah (mis. `rclone sync` volume `storage` kecuali `live/` dan
-`backups/`) atau pindahkan bucket ke object storage dengan replikasi.
+**Pemulihan storage** (butuh `BACKUP_OFFSITE_STORAGE=1` sebelumnya; kredensial = env sidecar)
+
+```bash
+dc() { docker compose -f docker-compose.prod.yml --env-file .env.production "$@"; }
+dc run --rm --no-deps -T backup-offsite list-trash                          # stempel batch berkas terhapus/tertimpa
+dc run --rm --no-deps -T -v /srv/restore:/restore backup-offsite restore-trash 20261215T030102Z /restore/trash   # 1 batch
+dc run --rm --no-deps -T -v /srv/restore:/restore backup-offsite restore-storage /restore/storage               # seluruh cermin
+```
+
+Hasilnya ditulis ke direktori yang diberikan (bukan menimpa volume). Setelah diperiksa, salin ke volume `storage`
+(mis. `docker run --rm -v rave_storage:/data -v /srv/restore/storage:/src alpine cp -a /src/. /data/`; ganti nama volume sesuai `docker volume ls`)
+lalu `chown` sesuai uid service. Berkas kasus tunggal (kontrak yang terhapus) cukup diambil dari `restore-trash`.
+
+**Drill otomatis lokal** (`scripts/backup-drill.sh`) — membuktikan seluruh rantai tanpa menyentuh produksi: sinkron DB+storage ke
+target S3 sementara, hapus/timpa berkas lalu pulihkan dari `_trash`, penjaga sumber kosong, mode `none`, lalu restore penuh dari off-site
+(sha256 → `backup-verify.sh` → storage identik) dengan waktu tercatat.
+
+```bash
+source ~/.rave/env.sh
+DRILL_PG_URL=postgres://rave@127.0.0.1:55439/postgres bash scripts/backup-drill.sh     # rclone di PATH / RCLONE_BIN=…; target `rclone serve s3` lokal
+# MinIO sungguhan (container sementara, bucket rave-drill sudah dibuat):
+DRILL_S3_ENDPOINT=http://127.0.0.1:9000 DRILL_S3_KEY=… DRILL_S3_SECRET=… DRILL_PG_URL=… bash scripts/backup-drill.sh
+```
+
+Catatan hasil drill (mesin dev, data contoh 4,4 MB): DB dump 6 KB + 3–4 berkas storage; **RTO lokal** unduh dump + verifikasi/restore DB ≈ 1,7 dtk,
+restore storage ≈ 0,8 dtk, total ≈ 2,5 dtk. RTO produksi dominan oleh volume data dan bandwidth ke bucket: perkiraan ≈ ukuran total ÷ bandwidth unduh
+(mis. 20 GB pada 50 Mbit/s ≈ 55 menit) + waktu restore DB; ukur ulang dengan data nyata saat bucket final dipilih dan catat di sini.
+RPO: dump harian (≤ 24 jam + interval sinkron 6 jam) dan storage ≤ interval sinkron (6 jam); berkas yang dihapus bisa dipulihkan selama `KEEP_DAYS`.
+
+Catatan: tanpa `BACKUP_OFFSITE_STORAGE=1`, backup-offsite hanya menyalin **dump database**; file di volume `storage` (upload audio,
+kontrak PDF, branding) harus diaktifkan lewat flag itu (atau dicadangkan terpisah). Volume `storage/live` (HLS) memang tidak dicadangkan.
 
 ### Skala
 
