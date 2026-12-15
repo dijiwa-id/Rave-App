@@ -923,6 +923,35 @@ const reset = await call(S, 'POST', '/v1/admin/platform/settings/reset', { keys:
 check('reset ke default', reset.data?.values?.['maintenance.enabled'] === false, reset.data?.values?.['maintenance.enabled']);
 const setHist = await call(S, 'GET', '/v1/admin/platform/settings/history?key=maintenance.enabled');
 check('riwayat perubahan tercatat', setHist.data?.data?.length >= 2, setHist.data?.data?.length);
+
+console.log('\n▶ S&K berversi: registrasi wajib setuju, setuju ulang saat versi naik');
+{
+  const setTerms = (v: string) => call(S, 'PUT', '/v1/admin/platform/settings', { changes: { 'legal.terms_version': v }, reason: 'uji e2e S&K berversi' });
+  const ts = await setTerms('1.0');
+  check('pengaturan versi S&K aktif diset (1.0)', ts.status === 200, [ts.status, ts.data?.detail]);
+  await new Promise((r) => setTimeout(r, 2000)); // propagasi pengaturan (LISTEN/NOTIFY) ke iam
+  const nu = `sk-${Date.now()}@rave.test`;
+  const o1 = await callOtpClass('POST', '/v1/auth/otp', { channel: 'email', destination: nu });
+  const noTerms = await callOtpClass('POST', '/v1/auth/token', { grant_type: 'otp', destination: nu, code: o1.data?.dev_code });
+  const wrongTerms = await callOtpClass('POST', '/v1/auth/token', { grant_type: 'otp', destination: nu, code: o1.data?.dev_code, accept_terms_version: '0.9' });
+  check('registrasi tanpa/versi S&K salah → 400', noTerms.status === 400 && wrongTerms.status === 400, [noTerms.status, wrongTerms.status]);
+  const okTerms = await callOtpClass('POST', '/v1/auth/token', { grant_type: 'otp', destination: nu, code: o1.data?.dev_code, accept_terms_version: '1.0' });
+  check('registrasi dengan versi benar → sesi; kode OTP tidak hangus oleh penolakan', okTerms.status === 200 && okTerms.data?.user?.terms_accepted_version === '1.0' && okTerms.data?.user?.terms_reaccept_required === false, [okTerms.status, okTerms.data?.user]);
+  const U = okTerms.data?.access_token as string;
+  await setTerms('1.1');
+  await new Promise((r) => setTimeout(r, 2000));
+  const stale = await call(U, 'GET', '/v1/me');
+  check('versi naik → /v1/me meminta setuju ulang', stale.data?.terms_reaccept_required === true && stale.data?.terms_version === '1.1', stale.data);
+  const wrongAcc = await call(U, 'POST', '/v1/me/terms/accept', { version: '1.0' });
+  const acc = await call(U, 'POST', '/v1/me/terms/accept', { version: '1.1' });
+  const acc2 = await call(U, 'POST', '/v1/me/terms/accept', { version: '1.1' });
+  check('setuju ulang: versi usang 400, versi aktif tercatat, pengulangan idempoten', wrongAcc.status === 400 && acc.status === 200 && acc.data?.recorded === true && acc2.data?.recorded === false && acc.data?.terms_reaccept_required === false, [wrongAcc.status, acc.data, acc2.data]);
+  const hist = await call(U, 'GET', '/v1/me/consents/history');
+  const termsEv = (hist.data?.data ?? []).filter((e: any) => e.purpose === 'terms').map((e: any) => e.policy_version).sort();
+  check('riwayat consent mencatat kedua versi S&K (append-only)', termsEv.length === 2 && termsEv[0] === '1.0' && termsEv[1] === '1.1', hist.data?.data);
+  await call(S, 'POST', '/v1/admin/platform/settings/reset', { keys: ['legal.terms_version'], reason: 'selesai uji e2e S&K' });
+  await new Promise((r) => setTimeout(r, 1500));
+}
 const stor = await call(S, 'GET', '/v1/admin/platform/storage');
 check('storage: disk, bucket, ukuran DB per schema', stor.data?.disk?.total_bytes > 0 && ['uploads', 'backups', 'branding'].every((n) => stor.data.buckets.some((b: any) => b.name === n)) && stor.data.database.schemas.some((x: any) => x.schema === 'catalog'), stor.data?.disk);
 const scan = await call(S, 'POST', '/v1/admin/platform/storage/buckets/uploads/orphans/scan');

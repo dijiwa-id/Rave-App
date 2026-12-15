@@ -525,6 +525,13 @@ Agar Ketentuan menjadi **landasan yang kuat dan dapat dibuktikan** (beban pembuk
    atas Pasal 9–11 (centang terpisah, dicatat dengan versi).
 8. **Akun lama:** semua akun yang ada wajib menyetujui versi 1.0 pada login berikutnya setelah terbit.
 
+**Status implementasi (butir 1, 3, 5, 8; tahap pertama):** versi aktif = pengaturan platform `legal.terms_version` (kosong = belum
+diwajibkan; Super Admin mengisinya, mis. `1.0`, hanya setelah naskah disahkan advokat). Akun baru wajib mengirim
+`accept_terms_version` yang sama; persetujuan dicatat di `consent_events` (`purpose='terms'`, `policy_version` = versi, tanpa IP/UA
+agar tidak menambah PII; `sha256`/`locale`/IP/UA menyusul bila diputuskan). `GET /v1/me` mengembalikan
+`terms_reaccept_required`; web menampilkan dialog setuju ulang (`POST /v1/me/terms/accept`). Klien desktop/mobile lama tidak
+diblokir di API. Belum: tabel `legal_documents`, layar blokir pada aksi berbayar/payout, desktop/mobile, butir 2, 4, 6, 7.
+
 ---
 
 ## BAGIAN D: ISU HUKUM YANG HARUS DIPUTUSKAN SEBELUM TERBIT (internal)

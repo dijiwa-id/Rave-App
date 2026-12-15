@@ -52,6 +52,10 @@ export interface Me {
   /** Izin back office efektif ("Peran & Akses"); Super Admin = semua. */
   admin_permissions?: AdminPermission[];
   created_at: string;
+  /** S&K berversi: versi aktif (null = belum diwajibkan), versi yang terakhir disetujui, dan flag perlu setuju ulang. */
+  terms_version?: string | null;
+  terms_accepted_version?: string | null;
+  terms_reaccept_required?: boolean;
 }
 export type MemberType = 'FREE' | 'INDIVIDUAL' | 'STUDENT' | 'DUO';
 export type VerificationStatus = 'NONE' | 'PENDING' | 'VERIFIED' | 'REJECTED';

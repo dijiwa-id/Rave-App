@@ -215,7 +215,10 @@ export default function Login() {
   useApplyDashboardTheme(resolved);
   const dark = resolved === 'dark';
   // Super Admin bisa menutup pendaftaran (general.registrations_open) — IAM menolak akun baru, jadi jangan menjanjikannya.
-  const registrationsOpen = setting(usePlatformConfig(), 'general.registrations_open', true);
+  const platformCfg = usePlatformConfig();
+  const registrationsOpen = setting(platformCfg, 'general.registrations_open', true);
+  /** Versi S&K aktif (pengaturan legal.terms_version); kosong = persetujuan belum diwajibkan. */
+  const termsVersion = String(setting(platformCfg, 'legal.terms_version', '') ?? '').trim();
   const signup = params.get('signup') === '1' && registrationsOpen;
   const [intent, setIntent] = useState<Intent>(() => intentFrom(params));
   const [step, setStep] = useState<'email' | 'otp' | 'mfa'>('email');
@@ -228,6 +231,7 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [status, setStatus] = useState<CodeSlotsStatus>('idle');
   const [busy, setBusy] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [expiresAt, setExpiresAt] = useState(0);
   const [resendAt, setResendAt] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -312,6 +316,7 @@ export default function Login() {
 
   async function sendOtp(e?: FormEvent) {
     e?.preventDefault();
+    if (termsVersion && !agreed) return toast.error(d.termsRequired);
     setBusy(true);
     try {
       const r = await requestOtp(email.trim());
@@ -332,7 +337,7 @@ export default function Login() {
   async function verify(c: string) {
     setBusy(true);
     try {
-      const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: email.trim(), code: c }, auth: false });
+      const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: email.trim(), code: c, ...(termsVersion && agreed ? { accept_terms_version: termsVersion } : {}) }, auth: false });
       setStatus('success');
       setTimeout(() => finish(t), 350);
     } catch (err) {
@@ -370,7 +375,7 @@ export default function Login() {
     try {
       const r = await requestOtp(d.email);
       if (!r.dev_code) throw new Error(dict('public').login.devCodeUnavailable);
-      const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: d.email, code: r.dev_code }, auth: false });
+      const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: d.email, code: r.dev_code, ...(termsVersion ? { accept_terms_version: termsVersion } : {}) }, auth: false });
       finish(t, d.intent);
     } catch (err) {
       toast.error(err);
@@ -508,7 +513,26 @@ export default function Login() {
                       {d.weSend}{' '}
                       {registrationsOpen ? d.newHere : d.registrationsClosed}
                     </p>
-                    <button disabled={busy} className="group flex h-12 w-full items-center justify-center gap-2 rounded-none bg-b2b-ink text-sm font-bold text-b2b-on-ink transition hover:scale-[1.01] disabled:opacity-60">
+                    {termsVersion && (
+                      <label htmlFor="login-terms" className="flex min-h-11 cursor-pointer items-start gap-3 py-1 text-xs leading-relaxed text-b2b-ink">
+                        <input
+                          id="login-terms"
+                          type="checkbox"
+                          required
+                          checked={agreed}
+                          onChange={(e) => setAgreed(e.target.checked)}
+                          className="mt-0.5 size-6 shrink-0 accent-[#5B2A6E]"
+                        />
+                        <span>
+                          {d.termsCheckBefore}{' '}
+                          <Link to="/ketentuan" target="_blank" rel="noopener" className="font-semibold underline decoration-2 underline-offset-2" aria-label={`${d.termsLink} ${d.termsOpensNew}`}>
+                            {d.termsLink}
+                          </Link>{' '}
+                          {d.termsCheckAfter} {termsVersion}.
+                        </span>
+                      </label>
+                    )}
+                    <button disabled={busy || (!!termsVersion && !agreed)} className="group flex h-12 w-full items-center justify-center gap-2 rounded-none bg-b2b-ink text-sm font-bold text-b2b-on-ink transition hover:scale-[1.01] disabled:opacity-60">
                       {busy ? d.sending : d.sendCode}
                       {!busy && <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />}
                     </button>

@@ -43,6 +43,8 @@ import {
   OTP_MAX_ATTEMPTS,
   OTP_TTL_SEC,
   POLICY_VERSION,
+  activeTermsVersion,
+  recordTermsAcceptance,
   randomToken,
   sha256,
   type Q,
@@ -56,7 +58,7 @@ import { premiumOnAccountDeleted } from './premium.js';
 
 const otpBody = z.object({ channel: z.enum(['email', 'whatsapp']), destination: z.string().min(5).max(200) });
 const tokenBody = z.discriminatedUnion('grant_type', [
-  z.object({ grant_type: z.literal('otp'), destination: z.string().min(5), code: z.string().regex(/^\d{6}$/) }),
+  z.object({ grant_type: z.literal('otp'), destination: z.string().min(5), code: z.string().regex(/^\d{6}$/), accept_terms_version: z.string().trim().min(1).max(40).optional() }),
   z.object({ grant_type: z.literal('refresh_token'), refresh_token: z.string().min(20) }),
   z.object({ grant_type: z.literal('oauth_code'), code: z.string().min(20).max(200) }),
   // Langkah kedua (2FA): selesaikan challenge dari faktor pertama dengan kode authenticator ATAU kode pemulihan.
@@ -156,6 +158,11 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         const provider = dest.includes('@') ? 'email' : 'whatsapp';
         let userId: string | undefined = (await tx.query(`SELECT user_id FROM identities WHERE provider = $1 AND subject = $2`, [provider, dest])).rows[0]?.user_id;
         if (!userId) {
+          // S&K berversi: akun baru wajib menyetujui versi aktif. Dilempar SEBELUM efek apa pun → transaksi batal,
+          // kode OTP tidak hangus (pengguna cukup mencentang lalu kirim ulang), tetapi satu percobaan OTP_MAX_ATTEMPTS sudah
+          // dipesan di atas. Sengaja: cek ini butuh tahu akun baru/lama, dan itu hanya boleh terungkap setelah kode terbukti benar.
+          const terms = activeTermsVersion();
+          if (terms && b.accept_terms_version !== terms) throw badRequest('Setujui Syarat & Ketentuan versi terbaru untuk mendaftar');
           userId = uuidv7();
           const name = provider === 'email' ? dest.split('@')[0] : `Pengguna ${dest.slice(-4)}`;
           await tx.query(`INSERT INTO users (id, email, phone, display_name) VALUES ($1,$2,$3,$4)`, [
@@ -167,6 +174,10 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           await tx.query(`INSERT INTO identities (provider, subject, user_id) VALUES ($1,$2,$3)`, [provider, dest, userId]);
           await publish(tx, 'iam.user.registered', userId, { userId, email: provider === 'email' ? dest : '', displayName: name });
           await audit(tx, { actorId: userId, action: 'user.register', entity: 'user', entityId: userId, ip: ip(req) });
+          if (terms) await recordTermsAcceptance(tx, userId, terms);
+        } else if (b.accept_terms_version && b.accept_terms_version === activeTermsVersion()) {
+          // Pengguna lama yang masuk sambil mencentang versi aktif: catat juga (idempoten).
+          await recordTermsAcceptance(tx, userId, b.accept_terms_version);
         }
         const me = await buildMe(tx, userId);
         if (!me) throw forbidden('Akun telah dihapus');
@@ -297,6 +308,23 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const me = await buildMe(pool, req.user!.sub);
       if (!me) throw notFound('Pengguna');
       return me;
+    });
+
+    // Setuju ulang S&K (versi harus sama dengan versi aktif). Idempoten: versi yang sama tidak dicatat ganda.
+    authed.post('/v1/me/terms/accept', async (req) => {
+      const b = z.object({ version: z.string().trim().min(1).max(40) }).parse(req.body);
+      const active = activeTermsVersion();
+      if (!active) throw badRequest('Persetujuan Syarat & Ketentuan belum diwajibkan');
+      if (b.version !== active) throw badRequest(`Versi Syarat & Ketentuan tidak sesuai; versi aktif ${active}`);
+      const userId = req.user!.sub;
+      const recorded = await db.tx(async (tx) => {
+        const r = await recordTermsAcceptance(tx, userId, active);
+        if (r) await audit(tx, { actorId: userId, action: 'terms.accept', entity: 'user', entityId: userId, data: { version: active }, ip: ip(req) });
+        return r;
+      });
+      const me = await buildMe(pool, userId);
+      if (!me) throw notFound('Pengguna');
+      return { recorded, terms_version: me.terms_version, terms_accepted_version: me.terms_accepted_version, terms_reaccept_required: me.terms_reaccept_required };
     });
 
     authed.patch('/v1/me', async (req) => {
