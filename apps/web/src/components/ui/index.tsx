@@ -401,16 +401,20 @@ export interface DialogProps {
   alert?: boolean;
   /** Selektor elemen yang difokuskan saat dibuka (default: elemen fokusable pertama di footer/body). */
   initialFocus?: string;
+  /** false = dialog wajib diputuskan lewat tombol footer: tanpa tombol X dan tanpa tutup lewat klik latar/Escape. */
+  dismissible?: boolean;
 }
-export function Dialog({ open, onClose, title, kicker, tone = 'default', media, children, footer, size = 'md', alert, initialFocus }: DialogProps) {
+const NOOP = () => {};
+
+export function Dialog({ open, onClose, title, kicker, tone = 'default', media, children, footer, size = 'md', alert, initialFocus, dismissible = true }: DialogProps) {
   const d = useDict('common');
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useRef(`rave-dlg-${Math.random().toString(36).slice(2, 8)}`).current;
-  useDialogFocus(open, ref, onClose, initialFocus);
+  useDialogFocus(open, ref, dismissible ? onClose : NOOP, initialFocus);
   if (!open) return null;
   const danger = tone === 'danger';
   return (
-    <div className="fixed inset-0 z-[70] grid animate-[rave-fade_.16s_ease-out] place-items-center bg-[rgb(10_9_11/0.72)] p-4 backdrop-blur-[3px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[70] grid animate-[rave-fade_.16s_ease-out] place-items-center bg-[rgb(10_9_11/0.72)] p-4 backdrop-blur-[3px]" onMouseDown={(e) => dismissible && e.target === e.currentTarget && onClose()}>
       <div
         ref={ref}
         role={alert ? 'alertdialog' : 'dialog'}
@@ -430,9 +434,11 @@ export function Dialog({ open, onClose, title, kicker, tone = 'default', media, 
               {title}
             </h2>
           </div>
-          <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mt-2 -mr-2 grid size-11 shrink-0 place-items-center text-rave-muted transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-rave-primary">
-            <X className="size-5" />
-          </button>
+          {dismissible && (
+            <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mt-2 -mr-2 grid size-11 shrink-0 place-items-center text-rave-muted transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-rave-primary">
+              <X className="size-5" />
+            </button>
+          )}
         </header>
         {children != null && (
           <div data-dialog-body className="rave-scroll min-h-0 overflow-y-auto px-5 pt-3 pb-5 text-sm leading-relaxed text-white/75">

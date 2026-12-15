@@ -159,7 +159,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
         let userId: string | undefined = (await tx.query(`SELECT user_id FROM identities WHERE provider = $1 AND subject = $2`, [provider, dest])).rows[0]?.user_id;
         if (!userId) {
           // S&K berversi: akun baru wajib menyetujui versi aktif. Dilempar SEBELUM efek apa pun → transaksi batal,
-          // kode OTP tidak terpakai (pengguna cukup mencentang lalu kirim ulang).
+          // kode OTP tidak hangus (pengguna cukup mencentang lalu kirim ulang), tetapi satu percobaan OTP_MAX_ATTEMPTS sudah
+          // dipesan di atas. Sengaja: cek ini butuh tahu akun baru/lama, dan itu hanya boleh terungkap setelah kode terbukti benar.
           const terms = activeTermsVersion();
           if (terms && b.accept_terms_version !== terms) throw badRequest('Setujui Syarat & Ketentuan versi terbaru untuk mendaftar');
           userId = uuidv7();

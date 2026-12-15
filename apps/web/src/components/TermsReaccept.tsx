@@ -52,6 +52,7 @@ export function TermsReaccept() {
     <Dialog
       open
       alert
+      dismissible={false}
       onClose={() => {}}
       kicker={d.kicker}
       title={d.title}
