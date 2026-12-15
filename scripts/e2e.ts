@@ -1957,6 +1957,23 @@ console.log('\n▶ Akses per peran (fan, artis, manajer, promotor, admin, Super 
   const npOk = await call(OPS, 'POST', `/v1/admin/iam/verifications/${npReq.data?.id}/decision`, { approve: true });
   const npMe = await call(np.access_token, 'GET', '/v1/me');
   check('KYC opsional: admin menyetujui tanpa WhatsApp → VERIFIED', npOk.status === 200 && npMe.data?.verification_status === 'VERIFIED', [npOk.status, npMe.data?.verification_status]);
+  // Hilir: penarikan dana & event bertiket membaca flag KYC dari IAM → pengguna tanpa WhatsApp yang disetujui dianggap terverifikasi
+  const npTok = await login(np.user.email);
+  const npPayout = await call(npTok.access_token, 'POST', '/v1/finance/payouts', { party_id: npTok.user.id, amount: 60_000, bank_account: { bank: 'BCA', number: '1112223334', holder: 'Tanpa WA' } }, true);
+  check('KYC opsional: penarikan tidak ditolak karena KYC (bukan "Verifikasi akun wajib")', !/Verifikasi akun wajib/.test(npPayout.data?.detail ?? '') && npMe.data?.kyc_status === 'VERIFIED', [npPayout.status, npPayout.data?.detail, npMe.data?.kyc_status]);
+  const npOrg = await call(npTok.access_token, 'POST', '/v1/orgs', { type: 'PROMOTOR', name: `E2E Promotor Tanpa WA ${Date.now()}`, city: 'Jakarta' });
+  const npTok2 = await login(np.user.email);
+  const npSt = new Date(Date.now() + 50 * 86_400_000);
+  const npEvent = await call(npTok2.access_token, 'POST', '/v1/ticketing/events', {
+    org_id: npOrg.data?.id, title: 'Event Tanpa WA', city: 'Jakarta', venue_name: 'Aula Tanpa WA',
+    starts_at: npSt.toISOString(), ends_at: new Date(npSt.getTime() + 3 * 3600_000).toISOString(), ticket_types: [{ name: 'Reguler', price: 50_000, quota: 10, max_per_account: 2 }],
+  });
+  check('KYC opsional: pembuatan event bertiket oleh pengguna tanpa WhatsApp diterima (201)', npOrg.status === 201 && npEvent.status === 201, [npOrg.status, npEvent.status, npEvent.data?.detail]);
+  const npAudit = await call(S, 'GET', '/v1/admin/iam/audit-logs/all?limit=200');
+  const npApproved = (npAudit.data?.data ?? []).find((l: any) => l.action === 'verification.approved' && l.data?.userId === np.user.id);
+  check('KYC opsional: audit verification.approved memuat phone_verified=false & phone_required=false', npApproved?.data?.phone_verified === false && npApproved?.data?.phone_required === false, npApproved?.data);
+  const pubCfgNp = await call(null, 'GET', '/v1/platform/config');
+  check('kyc.require_phone tidak tampil di konfigurasi publik', pubCfgNp.status === 200 && !('kyc.require_phone' in (pubCfgNp.data?.settings ?? {})), Object.keys(pubCfgNp.data?.settings ?? {}).filter((k) => k.startsWith('kyc')));
   const reqPhoneOn = await call(S, 'PUT', '/v1/admin/platform/settings', { changes: { 'kyc.require_phone': true }, reason: 'uji e2e WhatsApp wajib' });
   await new Promise((r) => setTimeout(r, 2000));
   const np2 = await login(`e2e-nophone2-${Date.now()}@rave.test`);
