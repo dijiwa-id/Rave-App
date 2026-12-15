@@ -473,7 +473,7 @@ const fan: Shape<typeof id> = {
     },
     languageRow: ['App language', 'Applies instantly and is saved to your account.'],
     verify: {
-      intro: 'Complete your details & national ID (NIK), verify your email & WhatsApp, then apply. The RAVE team reviews within 1–3 business days. Account verification also verifies your identity (KYC) — required to withdraw funds & create ticketed events. The Verified badge shows on your profile.',
+      intro: 'Complete your details & national ID (NIK), verify your email (and WhatsApp if required), then apply. The RAVE team reviews within 1–3 business days. Account verification also verifies your identity (KYC) — required to withdraw funds & create ticketed events. The Verified badge shows on your profile.',
       statusIdentity: 'Identity verified — complete your details to show the Verified badge.',
       showBadge: 'Show badge',
       idNumber: 'National ID (NIK)',

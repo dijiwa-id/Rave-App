@@ -132,11 +132,16 @@ Selama penyedia WhatsApp belum aktif (`WHATSAPP_PROVIDER=log`), pengaturan `kyc.
 - Bila kebijakan ingin menegakkan ulang, daftar dulu pengguna terdampak (schema `iam`):
 
 ```sql
+-- Sama dengan checklist aplikasi (core.ts): WhatsApp terverifikasi = users.phone terisi DAN identitas whatsapp
+-- dengan subject = users.phone. Mencakup juga identitas terverifikasi lewat KYC individual lama (kyc_submissions).
 SELECT u.id, u.display_name, u.verified_at
   FROM iam.users u
- WHERE u.verified_at IS NOT NULL AND u.deleted_at IS NULL
-   AND NOT EXISTS (SELECT 1 FROM iam.identities i WHERE i.user_id = u.id AND i.provider = 'whatsapp')
- ORDER BY u.verified_at;
+ WHERE u.deleted_at IS NULL
+   AND (u.verified_at IS NOT NULL
+        OR EXISTS (SELECT 1 FROM iam.kyc_submissions k WHERE k.user_id = u.id AND k.level = 'INDIVIDUAL' AND k.status = 'VERIFIED'))
+   AND NOT (u.phone IS NOT NULL
+            AND EXISTS (SELECT 1 FROM iam.identities i WHERE i.user_id = u.id AND i.provider = 'whatsapp' AND i.subject = u.phone))
+ ORDER BY u.verified_at NULLS LAST;
 ```
 
 Lalu minta mereka menautkan WhatsApp (Pengaturan → Verifikasi) atau cabut verifikasinya lewat Back Office dengan alasan.
