@@ -64,6 +64,8 @@ export interface VerificationState {
   verified_at: string | null;
   checklist: Record<'full_name' | 'birth_date' | 'id_number' | 'gender' | 'bio' | 'socials' | 'avatar' | 'city' | 'email' | 'phone', boolean>;
   complete: boolean;
+  /** Kunci checklist yang wajib (phone hanya bila `kyc.require_phone` menyala). Opsional agar API lama tetap kompatibel. */
+  required?: string[];
   request: { id: string; status: string; reason: string | null; created_at: string; decided_at: string | null } | null;
 }
 export interface TokenResponse {

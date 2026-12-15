@@ -96,7 +96,8 @@ export function VerificationPanel() {
     }
   }
 
-  const missing = v ? KEYS.filter((k) => !v.checklist[k]).length : KEYS.length;
+  const isRequired = (k: (typeof KEYS)[number]) => (v?.required ? v.required.includes(k) : true);
+  const missing = v ? KEYS.filter((k) => isRequired(k) && !v.checklist[k]).length : KEYS.length;
   return (
     <div className="space-y-6">
       {/* Status */}
@@ -128,6 +129,7 @@ export function VerificationPanel() {
                   {v.checklist[k] && <Check className="size-3" strokeWidth={4} />}
                 </span>
                 {s.items[k]}
+                {!isRequired(k) && <span className="text-xs text-rave-muted">({s.optional})</span>}
               </li>
             ))}
           </ul>
@@ -233,7 +235,7 @@ export function VerificationPanel() {
         <p className={LABEL}>{s.contactTitle}</p>
         <div className="space-y-3">
           <ContactRow channel="email" value={user?.email ?? null} ok={!!v?.checklist.email} onDone={refresh} />
-          <ContactRow channel="whatsapp" value={user?.phone ?? null} ok={!!v?.checklist.phone} onDone={refresh} />
+          <ContactRow channel="whatsapp" value={user?.phone ?? null} ok={!!v?.checklist.phone} optional={!isRequired('phone')} onDone={refresh} />
         </div>
       </div>
 
@@ -311,7 +313,7 @@ function AvatarField({ onChange }: { onChange: (me: Me) => void }) {
 }
 
 /** Satu kontak (email / WhatsApp): status, lalu ganti/tautkan lewat kode OTP 6 digit. */
-function ContactRow({ channel, value, ok, onDone }: { channel: 'email' | 'whatsapp'; value: string | null; ok: boolean; onDone: (me?: Me) => void }) {
+function ContactRow({ channel, value, ok, optional = false, onDone }: { channel: 'email' | 'whatsapp'; value: string | null; ok: boolean; optional?: boolean; onDone: (me?: Me) => void }) {
   const s = useDict('fan').settings.verify;
   const [editing, setEditing] = useState(false);
   const [dest, setDest] = useState('');
@@ -361,6 +363,7 @@ function ContactRow({ channel, value, ok, onDone }: { channel: 'email' | 'whatsa
       <div className="flex flex-wrap items-center gap-3">
         <Icon className="size-4 shrink-0 text-rave-muted" />
         <span className="w-20 shrink-0 text-xs font-bold tracking-wide text-rave-muted uppercase">{channel === 'email' ? s.email : s.whatsapp}</span>
+        {optional && <span className="border border-white/20 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-rave-muted uppercase">{s.optional}</span>}
         <span className="min-w-0 flex-1 truncate font-label text-sm text-white">{value ?? '—'}</span>
         <span className={cx('inline-flex items-center gap-1 text-xs font-bold', ok ? 'text-rave-primary-text' : 'text-rave-muted')}>
           {ok ? <Check className="size-3.5" /> : <X className="size-3.5" />} {ok ? s.verifiedTag : s.notVerified}

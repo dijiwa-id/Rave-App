@@ -470,7 +470,7 @@ const fan = {
     },
     languageRow: ['Bahasa aplikasi', 'Langsung berlaku dan tersimpan di akunmu.'],
     verify: {
-      intro: 'Lengkapi data diri & NIK, verifikasi email & WhatsApp, lalu ajukan. Tim RAVE meninjau dalam 1–3 hari kerja. Verifikasi akun sekaligus memverifikasi identitasmu (KYC) — syarat menarik dana & membuat event bertiket. Badge Verified tampil di profilmu.',
+      intro: 'Lengkapi data diri & NIK, verifikasi email (WhatsApp bila diminta), lalu ajukan. Tim RAVE meninjau dalam 1–3 hari kerja. Verifikasi akun sekaligus memverifikasi identitasmu (KYC) — syarat menarik dana & membuat event bertiket. Badge Verified tampil di profilmu.',
       statusIdentity: 'Identitas terverifikasi — lengkapi data diri untuk menampilkan badge Verified.',
       showBadge: 'Tampilkan badge',
       idNumber: 'NIK (KTP)',
@@ -516,6 +516,7 @@ const fan = {
       contactTitle: 'Kontak terverifikasi',
       email: 'Email',
       whatsapp: 'WhatsApp',
+      optional: 'Opsional',
       verifiedTag: 'Terverifikasi',
       notVerified: 'Belum diverifikasi',
       waPh: '08xxxxxxxxxx',

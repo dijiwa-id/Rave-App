@@ -67,6 +67,7 @@ export const SETTING_GROUPS = {
     description:
       'Identitas badan hukum platform & tanda legalitas yang dicetak di kontrak (SPK) dan halaman verifikasi publik. Hanya kolom yang terisi yang ditampilkan — isi HANYA dengan data resmi yang sudah terbit (jangan nomor/logo contoh).',
   },
+  kyc: { label: 'Verifikasi (KYC)', description: 'Kelengkapan data verifikasi akun/KYC identitas yang menjadi syarat penarikan dana dan penjualan tiket.' },
   payout: { label: 'Payout', description: 'Penarikan saldo wallet ke rekening bank: batas, kontrol ganda, dan jadwal pemrosesan.' },
   royalty: { label: 'Royalti', description: 'Perhitungan & statement royalti bulanan dari stream qualified (model user-centric, BRD §6.3).' },
   subscription: { label: 'Langganan Premium & RAVE Pro', description: 'Harga paket, masa coba, masa tenggang Premium, serta paket, harga, take rate, dan batas roster RAVE Pro (REQ-PAY-03).' },
@@ -421,6 +422,8 @@ export const SETTINGS: SettingDef[] = [
   { key: 'contract.sign_otp_window_minutes', group: 'booking', label: 'Jendela batas OTP tanda tangan', description: '', type: 'number', default: 10, min: 1, max: 120, unit: 'menit', consumers: ['booking'] },
 
   // ---- Payout ----
+  // ---- Verifikasi (KYC) ----
+  { key: 'kyc.require_phone', group: 'kyc', label: 'Wajibkan verifikasi WhatsApp di KYC', description: 'Bila mati (bawaan), nomor WhatsApp terverifikasi tidak dihitung untuk kelengkapan KYC — tetap tampil sebagai opsional dan bisa diverifikasi. Nyalakan hanya setelah penyedia WhatsApp (WHATSAPP_PROVIDER meta/webhook) aktif di server; bila tidak, OTP tidak terkirim dan pengguna tidak bisa lolos KYC.', type: 'boolean', default: false, consumers: ['iam'], dangerous: true },
   { key: 'payout.min_amount_idr', group: 'payout', label: 'Penarikan minimum', description: 'Nominal terkecil per permintaan penarikan.', type: 'number', default: 50_000, min: 10_000, max: 10_000_000, step: 10_000, unit: 'Rp', public: true, consumers: ['finance', 'web'] },
   { key: 'payout.daily_limit_idr', group: 'payout', label: 'Batas penarikan harian', description: 'Total penarikan per wallet (artis/org) dalam satu hari kalender WIB. Membatasi kerugian bila akun diambil alih.', type: 'number', default: 100_000_000, min: 1_000_000, max: 10_000_000_000, step: 1_000_000, unit: 'Rp', consumers: ['finance'], dangerous: true },
   { key: 'payout.approval_threshold_idr', group: 'payout', label: 'Ambang persetujuan admin', description: 'Penarikan di atas nominal ini menunggu persetujuan tim finance (dual control) sebelum diproses.', type: 'number', default: 25_000_000, min: 0, max: 10_000_000_000, step: 1_000_000, unit: 'Rp', consumers: ['finance'] },
