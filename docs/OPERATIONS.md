@@ -514,3 +514,33 @@ Runbook:
 - Uji beban: `ticketing/waiting-room.pg` (lonjakan 200 pembeli, tanpa oversell) dan e2e "Ruang tunggu".
 
 **Izin `ticketing.manage`:** Super Admin selalu memilikinya; peran Operasional (OPS) mendapatkannya lewat default matriks. Tidak ada mekanisme merge untuk matriks peran yang **sudah tersimpan** (`access.role.OPS` yang pernah disimpan Super Admin menimpa default) — bila OPS tidak bisa membuka daftar/mengubah mode, beri izin "Kelola ruang tunggu penjualan tiket" di Admin → Peran & Akses. Daftar event + antrean: `GET /v1/admin/ticketing/events`.
+
+## Observabilitas backend (#37 tahap 1)
+
+Semua service (dan gateway) memakai `packages/service-kit`; fitur berikut dikendalikan env dan **mati secara bawaan**
+(tanpa env: perilaku identik, tidak ada modul/koneksi tambahan). Env dibaca dari `.env.production` (`env_file`), jadi tidak
+perlu mengubah compose. Perubahan env = `sudo rave-deploy` / restart service (butuh izin).
+
+| Saklar | Efek |
+|---|---|
+| `SENTRY_DSN` | Laporan error 5xx, `unhandledRejection`, `uncaughtException` dikirim via klien envelope ringan (Sentry SaaS atau GlitchTip). 4xx tidak dilaporkan. Tag: `service`, `request_id`, `status`; `release` = versi build, `dist` = commit. |
+| `METRICS_ENABLED=1` | `GET /metrics` (format Prometheus) di port tiap service. `METRICS_TOKEN` bila diset wajib sebagai Bearer; kosong → hanya IP privat/loopback (selain itu 404). |
+
+**Scrub (dijamin di `scrub.ts`, ada tes):** header hanya allowlist (Authorization/Cookie/Set-Cookie tidak pernah dikirim);
+URL dilaporkan sebagai pola rute (bukan path asli, mis. token `/s/t/<id>`); query & body: kunci `password/otp/code/pin/token/secret/server_key/card/signature/api_key/...` → `[redacted]`;
+kunci/teks berisi email → `email:<hmac10>` (salt per proses, atau `SENTRY_SCRUB_SALT`); JWT/Bearer di teks → redaksi; pengguna = id saja.
+
+**Metrik utama** (label `service`): `rave_http_requests_total{method,route,status}` + `rave_http_request_duration_seconds` (histogram; `route` = pola,
+404 tak terpetakan = `unmatched`, maksimum 2000 deret), `rave_eventloop_lag_{mean,p99,max}_seconds`, `rave_process_{resident_memory,heap_used,heap_total}_bytes`,
+`rave_db_pool_{total,idle,waiting}`, `rave_build_info`.
+
+**Akses /metrics:** nginx web menjawab 404 untuk `/metrics` dan `/internal`; gateway tidak merutekannya (hanya prefix di `ROUTES`).
+Ambil dari host/VPS: `docker compose exec <svc> wget -qO- http://127.0.0.1:<port>/metrics` (port 4001-4011, gateway 8080), atau scraper di jaringan compose.
+Bila memakai scraper luar jaringan privat, wajib set `METRICS_TOKEN`. Tidak ada port metrik yang dipublikasikan ke host.
+
+**request_id:** setiap log JSON memuat `reqId` dan `request_id`; id dari gateway/nginx (`X-Request-Id`) dipakai ulang dan diteruskan oleh `callService`
+ke service hilir, sehingga satu permintaan bisa dilacak lintas service: `docker compose logs | grep <request_id>`.
+
+**Runbook singkat:** error 5xx bertambah → cari `request_id` di tag event / log; lonjakan `rave_db_pool_waiting` → naikkan `DB_POOL_MAX` atau cari query lambat;
+`rave_eventloop_lag_p99_seconds` > 0,2 dtk berkelanjutan → kerja CPU sinkron (cek job/handler baru). Pelapor berlebih? turunkan `SENTRY_MAX_PER_MIN` atau kosongkan `SENTRY_DSN` lalu restart.
+Biaya memori terukur (tsx dev, 12 proses): lihat catatan PR #37.

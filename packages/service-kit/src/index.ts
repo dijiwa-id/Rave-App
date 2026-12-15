@@ -21,3 +21,6 @@ export * from './integrations.js';
 export * from './offline.js';
 export * from './user-export.js';
 export * from './authz-recheck.js';
+export { reportError, initErrorReporting, errorReportingEnabled } from './error-report.js';
+export { installObservability } from './metrics.js';
+export { currentRequestId, runWithRequestId } from './request-context.js';

@@ -1,0 +1,64 @@
+import { createHmac, randomBytes } from 'node:crypto';
+
+/**
+ * Pembersih data sebelum keluar dari proses (pelapor error). Prinsip: lebih baik kehilangan konteks daripada
+ * membocorkan rahasia/PII ke vendor luar. Murni & tanpa dependensi.
+ */
+const SALT = process.env.SENTRY_SCRUB_SALT || randomBytes(16).toString('hex');
+
+/** Kunci yang nilainya SELALU disembunyikan (cocok sebagian, tidak peka huruf besar). */
+const SENSITIVE_KEY = /pass(word|wd)?|otp|token|secret|server[_-]?key|card|authorization|cookie|cvv|cvc|signature|api[_-]?key|private|credential|^(code|pin)$|_code$|_pin$/i;
+const EMAIL_KEY = /e[-_]?mail/i;
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+const JWT_RE = /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g;
+const BEARER_RE = /\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi;
+const MAX_STR = 1000;
+const MAX_DEPTH = 6;
+const MAX_KEYS = 50;
+
+export function hashEmail(email: string): string {
+  return 'email:' + createHmac('sha256', SALT).update(email.trim().toLowerCase()).digest('hex').slice(0, 10);
+}
+
+/** Bersihkan string bebas: email → hash, JWT/Bearer → redaksi, dipotong. */
+export function scrubString(s: string): string {
+  const cut = s.length > MAX_STR ? s.slice(0, MAX_STR) + '…' : s;
+  return cut.replace(JWT_RE, '[jwt]').replace(BEARER_RE, '$1 [redacted]').replace(EMAIL_RE, (m) => hashEmail(m));
+}
+
+/** Bersihkan nilai bersarang (body/konteks). Kunci sensitif → "[redacted]"; kunci email → hash. */
+export function scrubValue(v: unknown, depth = 0): unknown {
+  if (v == null || typeof v === 'number' || typeof v === 'boolean') return v;
+  if (typeof v === 'string') return scrubString(v);
+  if (depth >= MAX_DEPTH) return '[truncated]';
+  if (Array.isArray(v)) return v.slice(0, MAX_KEYS).map((x) => scrubValue(x, depth + 1));
+  if (typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>).slice(0, MAX_KEYS)) {
+      if (EMAIL_KEY.test(k)) out[k] = typeof val === 'string' ? hashEmail(val) : '[redacted]';
+      else if (SENSITIVE_KEY.test(k)) out[k] = '[redacted]';
+      else out[k] = scrubValue(val, depth + 1);
+    }
+    return out;
+  }
+  return '[unsupported]';
+}
+
+/** Query string: parameter sensitif (token, code, …) disembunyikan; sisanya dibersihkan. */
+export function scrubQuery(rawQuery: string | undefined | null): string {
+  if (!rawQuery) return '';
+  const out = new URLSearchParams();
+  for (const [k, v] of new URLSearchParams(rawQuery)) {
+    if (EMAIL_KEY.test(k)) out.append(k, hashEmail(v));
+    else out.append(k, SENSITIVE_KEY.test(k) ? '[redacted]' : scrubString(v));
+  }
+  return out.toString();
+}
+
+/** Header yang aman dilaporkan (allowlist) — Authorization/Cookie/Set-Cookie dsb. tidak pernah ikut. */
+const SAFE_HEADERS = ['user-agent', 'content-type', 'content-length', 'accept', 'accept-language', 'x-request-id', 'origin'];
+export function safeHeaders(h: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of SAFE_HEADERS) if (typeof h[k] === 'string') out[k] = scrubString(h[k] as string);
+  return out;
+}

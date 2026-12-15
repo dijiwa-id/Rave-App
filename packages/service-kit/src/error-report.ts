@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { INSTANCE_ID } from './config.js';
+import { currentRequestId } from './request-context.js';
+import { safeHeaders, scrubQuery, scrubString, scrubValue } from './scrub.js';
+import { BUILD_INFO } from './version.js';
+
+/**
+ * Pelapor error netral vendor: klien envelope ringan (HTTP POST) yang kompatibel dengan Sentry SaaS & GlitchTip.
+ * Aktif HANYA bila SENTRY_DSN diset; tanpa DSN `reportError` adalah no-op dan tidak ada koneksi/alokasi tambahan.
+ * Sengaja tanpa @sentry/node (SDK menambah puluhan MB RSS per service pada VPS 2 GB).
+ */
+interface Dsn {
+  endpoint: string;
+  auth: string;
+}
+
+let dsn: Dsn | null = null;
+let serviceName = 'unknown';
+let environment = 'production';
+let sent: number[] = []; // cap laju: jendela geser 60 dtk
+const RATE_PER_MIN = Number(process.env.SENTRY_MAX_PER_MIN ?? 30);
+const recent = new Map<string, number>(); // dedupe pesan identik 60 dtk
+
+/** Parse DSN `https://<key>@host[:port][/path]/<projectId>`. Tidak valid → null (pelapor nonaktif, tidak melempar). */
+export function parseDsn(raw: string): Dsn | null {
+  try {
+    const u = new URL(raw);
+    const key = u.username;
+    const parts = u.pathname.split('/').filter(Boolean);
+    const project = parts.pop();
+    if (!key || !project || !/^https?:$/.test(u.protocol)) return null;
+    const base = `${u.protocol}//${u.host}${parts.length ? '/' + parts.join('/') : ''}`;
+    return {
+      endpoint: `${base}/api/${project}/envelope/`,
+      auth: `Sentry sentry_version=7, sentry_client=rave-lite/1, sentry_key=${key}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function initErrorReporting(service: string, rawDsn = process.env.SENTRY_DSN): boolean {
+  serviceName = service;
+  environment = process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'production';
+  sent = [];
+  recent.clear();
+  dsn = rawDsn ? parseDsn(rawDsn) : null;
+  return dsn !== null;
+}
+export const errorReportingEnabled = () => dsn !== null;
+
+function frames(stack: string | undefined) {
+  if (!stack) return undefined;
+  const out: { function?: string; filename: string; lineno?: number; colno?: number }[] = [];
+  for (const line of stack.split('\n').slice(1, 40)) {
+    const m = /^\s*at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/.exec(line);
+    if (m) out.push({ function: m[1], filename: m[2]!.replace(/^file:\/\//, ''), lineno: Number(m[3]), colno: Number(m[4]) });
+  }
+  return { frames: out.reverse() }; // urutan Sentry: pemanggil → pemanggilan terakhir
+}
+
+export interface ReportContext {
+  req?: FastifyRequest;
+  requestId?: string;
+  status?: number;
+  extra?: Record<string, unknown>;
+}
+
+/** Susun event ter-scrub. Diekspor untuk pengujian. */
+export function buildEvent(err: unknown, ctx: ReportContext = {}) {
+  const e = err instanceof Error ? err : new Error(typeof err === 'string' ? scrubString(err) : JSON.stringify(scrubValue(err)));
+  const req = ctx.req;
+  const requestId = ctx.requestId ?? (req?.id as string | undefined) ?? currentRequestId();
+  const route = req?.routeOptions?.url;
+  const rawUrl = req?.url ?? '';
+  const q = rawUrl.includes('?') ? rawUrl.slice(rawUrl.indexOf('?') + 1) : '';
+  return {
+    event_id: randomUUID().replaceAll('-', ''),
+    timestamp: Date.now() / 1000,
+    platform: 'node',
+    level: 'error',
+    release: BUILD_INFO.version,
+    environment,
+    server_name: INSTANCE_ID,
+    dist: BUILD_INFO.commit,
+    transaction: route ? `${req!.method} ${route}` : undefined,
+    exception: { values: [{ type: e.name || 'Error', value: scrubString(e.message || ''), stacktrace: frames(e.stack) }] },
+    request: req
+      ? {
+          method: req.method,
+          // Path asli bisa memuat token (/s/t/<id>): kirim pola rute, bukan URL mentah.
+          url: route ?? '[unmatched]',
+          query_string: scrubQuery(q),
+          headers: safeHeaders(req.headers as Record<string, unknown>),
+          data: req.body === undefined ? undefined : scrubValue(req.body),
+        }
+      : undefined,
+    user: (req as any)?.user?.sub ? { id: String((req as any).user.sub) } : undefined, // hanya id — tanpa email/IP
+    tags: { service: serviceName, request_id: requestId, status: ctx.status },
+    extra: ctx.extra ? (scrubValue(ctx.extra) as Record<string, unknown>) : undefined,
+  };
+}
+
+/** Kirim bila aktif. Tidak pernah melempar & tidak menunggu (fire-and-forget, timeout 3 dtk). */
+export function reportError(err: unknown, ctx: ReportContext = {}): void {
+  if (!dsn) return;
+  try {
+    const now = Date.now();
+    sent = sent.filter((t) => now - t < 60_000);
+    if (sent.length >= RATE_PER_MIN) return;
+    const key = `${(err as Error)?.name}:${(err as Error)?.message}`.slice(0, 200);
+    if ((recent.get(key) ?? 0) > now - 60_000) return;
+    recent.set(key, now);
+    if (recent.size > 200) for (const [k, t] of recent) if (t < now - 60_000) recent.delete(k);
+    sent.push(now);
+    const event = buildEvent(err, ctx);
+    const body =
+      JSON.stringify({ event_id: event.event_id, sent_at: new Date().toISOString() }) + '\n' + JSON.stringify({ type: 'event' }) + '\n' + JSON.stringify(event) + '\n';
+    const { endpoint, auth } = dsn;
+    fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/x-sentry-envelope', 'x-sentry-auth': auth }, body, signal: AbortSignal.timeout(3000) })
+      .then((r) => r.body?.cancel())
+      .catch(() => {});
+  } catch {
+    /* pelapor tidak boleh menjatuhkan service */
+  }
+}

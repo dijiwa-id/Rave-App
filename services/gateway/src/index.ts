@@ -19,6 +19,7 @@ import {
   startSettingsPolling,
   verifyAccessToken,
   BUILD_INFO,
+  installObservability,
   type AuthUser,
   type ServiceName,
 } from '@rave/service-kit';
@@ -198,6 +199,9 @@ await app.register(rateLimit, {
 
 const problem = (reply: any, status: number, title: string, detail?: string) =>
   reply.status(status).type('application/problem+json').send({ type: 'about:blank', title, status, ...(detail ? { detail } : {}) });
+
+// request_id async-context + /metrics (bila METRICS_ENABLED=1). /metrics tidak ada di ROUTES → tidak pernah diteruskan ke publik.
+installObservability(app, { service: 'gateway' });
 
 app.addHook('onRequest', async (req, reply) => {
   reply.header('x-request-id', req.id);
