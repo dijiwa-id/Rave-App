@@ -2,6 +2,7 @@ import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import { OFFLINE_MESSAGES_EN } from '@rave/domain/offline';
 
+import { reportError } from './error-report.js';
 /** Error HTTP yang dirender sebagai RFC 9457 Problem Details. */
 export class HttpError extends Error {
   constructor(
@@ -109,7 +110,10 @@ export function errorHandler(err: FastifyError | Error, req: FastifyRequest, rep
     body = { type: 'about:blank', title: err.message, status };
   }
 
-  if (status >= 500) req.log.error({ err }, 'unhandled error');
+  if (status >= 500) {
+    req.log.error({ err }, 'unhandled error');
+    reportError(err, { req, status }); // no-op tanpa SENTRY_DSN; 4xx tidak pernah dilaporkan
+  }
   const locale = reqLocale(req);
   if (locale === 'en') {
     if (typeof body.detail === 'string') body.detail = localizeDetail(body.detail, locale);

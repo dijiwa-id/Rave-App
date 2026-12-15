@@ -9,6 +9,9 @@ import { createDb, migrate, type Db } from './db.js';
 import { errorHandler } from './errors.js';
 import { MAX_PARAM_LENGTH } from './http-limits.js';
 import { BUILD_INFO } from './version.js';
+import { flushErrorReports, initErrorReporting, reportError } from './error-report.js';
+import { installObservability } from './metrics.js';
+import { currentRequestId, genRequestId } from './request-context.js';
 
 export interface ServiceContext {
   name: string;
@@ -104,16 +107,18 @@ export function createService(def: ServiceDefinition) {
       level: process.env.LOG_LEVEL ?? 'info',
       transport: undefined,
       base: { svc: def.name, instance: INSTANCE_ID },
+      // request_id di SETIAP baris log (juga log yang ditulis lewat ctx.log di dalam alur permintaan), selain reqId bawaan.
+      mixin: () => {
+        const id = currentRequestId();
+        return id ? { request_id: id } : {};
+      },
     },
-    // x-request-id dari klien hanya dipakai bila wajar (mencegah log injection / id raksasa).
-    genReqId: (req) => {
-      const id = req.headers['x-request-id'];
-      return typeof id === 'string' && /^[\w.:-]{1,80}$/.test(id) ? id : crypto.randomUUID();
-    },
+    genReqId: genRequestId, // x-request-id masuk hanya dipakai bila wajar (request-context.ts)
     bodyLimit: 5 * 1024 * 1024,
     // Slug berita (≤ 120) & token melebihi bawaan 100 → 414 (bug-hunt #3).
     routerOptions: { maxParamLength: MAX_PARAM_LENGTH },
   });
+  initErrorReporting(def.name); // aktif hanya bila SENTRY_DSN diset
   const db = createDb(def.schema);
   const log = app.log;
   const bus = createBus(db, def.name, (o, m) => log.warn(o, m));
@@ -125,6 +130,7 @@ export function createService(def: ServiceDefinition) {
   let stopping = false;
 
   app.decorateRequest('user', null);
+  installObservability(app, { service: def.name, pool: db.pool }); // request_id async-context; /metrics bila METRICS_ENABLED=1
   app.addHook('onRequest', attachUser);
   app.setErrorHandler(errorHandler);
   app.register(cors, { origin: true, credentials: true });
@@ -265,10 +271,15 @@ export function createService(def: ServiceDefinition) {
   process.on('SIGTERM', () => void shutdown(0));
   process.on('SIGINT', () => void shutdown(0));
   // Promise yang lupa ditangani dicatat (bukan mematikan proses diam-diam); exception fatal → shutdown rapi.
-  process.on('unhandledRejection', (e: any) => log.error({ err: e?.message ?? String(e), stack: e?.stack }, 'unhandled rejection'));
+  process.on('unhandledRejection', (e: any) => {
+    log.error({ err: e?.message ?? String(e), stack: e?.stack }, 'unhandled rejection');
+    reportError(e, { extra: { kind: 'unhandledRejection' } });
+  });
   process.on('uncaughtException', (e) => {
     log.fatal({ err: e.message, stack: e.stack }, 'uncaught exception — shutdown');
-    void shutdown(1);
+    reportError(e, { extra: { kind: 'uncaughtException' } });
+    // Beri pelapor sampai 1 dtk untuk mengirim sebelum proses keluar.
+    void flushErrorReports(1000).finally(() => void shutdown(1));
   });
 
   return { app, ctx, start };

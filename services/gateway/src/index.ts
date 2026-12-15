@@ -19,6 +19,10 @@ import {
   startSettingsPolling,
   verifyAccessToken,
   BUILD_INFO,
+  installObservability,
+  genRequestId,
+  initErrorReporting,
+  reportError,
   type AuthUser,
   type ServiceName,
 } from '@rave/service-kit';
@@ -142,7 +146,7 @@ const app = Fastify({
   // Tipe Fastify tidak memuat `number` (jumlah hop), padahal didukung runtime (proxy-addr).
   trustProxy: trustProxyOption() as boolean | string,
   logger: { level: process.env.LOG_LEVEL ?? 'info', base: { svc: 'gateway', instance: INSTANCE_ID } },
-  genReqId: (req) => (req.headers['x-request-id'] as string) ?? crypto.randomUUID(),
+  genReqId: genRequestId,
   bodyLimit: 2048 * 1024 * 1024, // upload master audio (dev; batas efektif = storage.max_upload_mb). Produksi: presigned URL langsung ke object storage.
 });
 
@@ -198,6 +202,15 @@ await app.register(rateLimit, {
 
 const problem = (reply: any, status: number, title: string, detail?: string) =>
   reply.status(status).type('application/problem+json').send({ type: 'about:blank', title, status, ...(detail ? { detail } : {}) });
+
+// request_id async-context + /metrics (bila METRICS_ENABLED=1). /metrics tidak ada di ROUTES → tidak pernah diteruskan ke publik.
+installObservability(app, { service: 'gateway' });
+initErrorReporting('gateway'); // aktif hanya bila SENTRY_DSN diset
+// Galat tak tertangani di gateway (5xx). Kegagalan upstream (502/504) ditangani upstreamError → tahap 2 bila perlu dilaporkan.
+app.addHook('onError', async (req, _reply, err) => {
+  const status = (err as { statusCode?: number }).statusCode ?? 500;
+  if (status >= 500) reportError(err, { req, status });
+});
 
 app.addHook('onRequest', async (req, reply) => {
   reply.header('x-request-id', req.id);

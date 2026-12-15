@@ -4,6 +4,7 @@ import { badRequest } from './errors.js';
 import { serviceUrl, type ServiceName } from './config.js';
 import { serviceHeaders } from './auth.js';
 import { HttpError } from './errors.js';
+import { currentRequestId } from './request-context.js';
 
 /**
  * Idempotency-Key wajib untuk POST yang membuat transaksi (TDD §11.2).
@@ -88,7 +89,7 @@ export async function callService<T = any>(
   try {
     res = await fetch(serviceUrl(to) + path, {
       method: init.method ?? 'GET',
-      headers: { ...auth, 'content-type': 'application/json' },
+      headers: { ...auth, 'content-type': 'application/json', ...(currentRequestId() ? { 'x-request-id': currentRequestId()! } : {}) },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: AbortSignal.timeout(5000),
     });
