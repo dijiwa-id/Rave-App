@@ -62,6 +62,7 @@ export class ProviderError extends Error {
   constructor(
     message: string,
     readonly retryable = false,
+    readonly httpStatus?: number,
   ) {
     super(message);
   }
@@ -92,7 +93,27 @@ const midtransBase = (m: MidtransCredentials) => ({
 });
 const basic = (key: string) => 'Basic ' + Buffer.from(`${key}:`).toString('base64');
 
-async function midtransFetch(url: string, m: MidtransCredentials, init: { method?: string; body?: unknown } = {}): Promise<any> {
+/** Pesan dari badan respons Midtrans (error / error_messages / status_message), ≤300 karakter, kunci disamarkan. */
+export function midtransMessage(json: any, m?: MidtransCredentials): string {
+  const parts: string[] = [];
+  const add = (v: unknown) => {
+    if (typeof v === 'string' && v.trim()) parts.push(v.trim());
+  };
+  add(json?.error);
+  if (Array.isArray(json?.error_messages)) json.error_messages.forEach(add);
+  else add(json?.error_messages);
+  add(json?.status_message);
+  add(json?.raw);
+  let out = [...new Set(parts)].join('; ');
+  for (const k of [m?.serverKey, m?.clientKey]) if (k) out = out.split(k).join('***');
+  return out.slice(0, 300);
+}
+
+/**
+ * `raw: true` = 401/403 dikembalikan sebagai `httpStatus` (untuk uji koneksi) alih-alih dilempar sebagai ProviderError.
+ * Header Authorization tidak pernah masuk ke pesan galat.
+ */
+async function midtransFetch(url: string, m: MidtransCredentials, init: { method?: string; body?: unknown; raw?: boolean } = {}): Promise<any> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -112,7 +133,16 @@ async function midtransFetch(url: string, m: MidtransCredentials, init: { method
     json = { raw: text.slice(0, 300) };
   }
   if (res.status >= 500 || res.status === 429) throw new ProviderError(`Midtrans HTTP ${res.status}`, true);
-  if (res.status === 401) throw new ProviderError('Server key Midtrans ditolak (401) — periksa kunci & mode sandbox/produksi');
+  if (!init.raw && (res.status === 401 || res.status === 403)) {
+    const detail = midtransMessage(json, m);
+    throw new ProviderError(
+      res.status === 401
+        ? `Server key Midtrans ditolak (401) — periksa kunci & mode sandbox/produksi${detail ? `: ${detail}` : ''}`
+        : `Midtrans menolak akses (403)${detail ? `: ${detail}` : ''} — kunci valid tetapi akun/endpoint tidak diizinkan (cek Snap Preferences di dasbor Midtrans)`,
+      false,
+      res.status,
+    );
+  }
   return { httpStatus: res.status, ...json };
 }
 
@@ -177,7 +207,7 @@ export function midtransProvider(m: MidtransCredentials): PaymentProvider {
           ...(c.finishUrl ? { callbacks: { finish: c.finishUrl } } : {}),
         },
       });
-      if (!r.token || !r.redirect_url) throw new ProviderError(`Midtrans menolak transaksi: ${(r.error_messages ?? [r.status_message ?? `HTTP ${r.httpStatus}`]).join('; ')}`);
+      if (!r.token || !r.redirect_url) throw new ProviderError(`Midtrans menolak transaksi (HTTP ${r.httpStatus}): ${midtransMessage(r, m) || '(tanpa pesan)'}`, false, r.httpStatus);
       return { token: r.token, redirectUrl: r.redirect_url, expiresAt: new Date(Date.now() + minutes * 60_000) };
     },
     async fetchStatus(invoiceId) {
@@ -209,17 +239,56 @@ export function midtransProvider(m: MidtransCredentials): PaymentProvider {
   };
 }
 
-/** Uji kredensial tanpa membuat transaksi: cek status order acak → 404 = kunci valid, 401 = ditolak. */
+/** Peringatan lunak bila client key tidak berawalan lazim sesuai mode (akun baru bisa berbeda; tidak memengaruhi ok). */
+export function midtransClientKeyWarning(m: MidtransCredentials): string | null {
+  const want = m.production ? 'Mid-client-' : 'SB-Mid-client-';
+  if (m.clientKey?.startsWith(want)) return null;
+  if (!m.clientKey) return `Catatan: Client key belum diisi (lazimnya berawalan "${want}") — halaman bayar Snap membutuhkannya.`;
+  return `Catatan: format Client key tidak lazim untuk mode ${m.production ? 'produksi' : 'sandbox'} (lazimnya berawalan "${want}") — pastikan berasal dari akun ${m.production ? 'produksi' : 'sandbox'} yang sama dengan server key.`;
+}
+
+type Probe = { ok: boolean; line: string };
+
+/** Core API: cek status order acak → 404 = kunci valid, 401/403 = ditolak. Tanpa membuat transaksi. */
+async function probeCore(m: MidtransCredentials): Promise<Probe> {
+  const r = await midtransFetch(`${midtransBase(m).api}/rave-conn-test-${Date.now()}/status`, m, { raw: true });
+  const code = String(r.status_code ?? r.httpStatus);
+  if (code === '404') return { ok: true, line: 'Core API: OK (kunci diterima)' };
+  const detail = midtransMessage(r, m);
+  if (code === '401') return { ok: false, line: 'Core API: 401 — server key ditolak; periksa kunci dan mode sandbox/produksi (kunci sandbox tidak berlaku di produksi dan sebaliknya).' };
+  if (code === '403') return { ok: false, line: `Core API: 403${detail ? ` (${detail})` : ''} — akses akun ditolak; hubungi Midtrans/cek hak akses akun.` };
+  return { ok: false, line: `Core API: respons tak terduga ${code}${detail ? ` (${detail})` : ''}` };
+}
+
+/**
+ * Snap: POST body kosong ke /transactions TIDAK membuat transaksi — kunci valid & Snap aktif → 400 (validasi),
+ * 401 = kunci salah, 403 = akses Snap ditolak untuk akun ini.
+ */
+async function probeSnap(m: MidtransCredentials): Promise<Probe> {
+  const r = await midtransFetch(`${midtransBase(m).snap}/transactions`, m, { method: 'POST', body: {}, raw: true });
+  const code = Number(r.httpStatus);
+  const detail = midtransMessage(r, m);
+  if (code === 400 || code === 422) return { ok: true, line: 'Snap: OK (kunci diterima; body kosong ditolak validasi seperti yang diharapkan)' };
+  if (code === 401) return { ok: false, line: 'Snap: 401 — server key ditolak oleh Snap; periksa kunci dan mode sandbox/produksi.' };
+  if (code === 403)
+    return { ok: false, line: `Snap: 403${detail ? ` "${detail}"` : ''} — Snap ditolak untuk akun ini; cek Snap Preferences/akses akun di dasbor Midtrans (kunci Core API bisa saja valid).` };
+  return { ok: false, line: `Snap: respons tak terduga HTTP ${code}${detail ? ` (${detail})` : ''}` };
+}
+
+/** Uji kredensial tanpa membuat transaksi: probe Core API dan Snap terpisah; ok=true hanya bila keduanya lolos. */
 export async function testMidtrans(m: MidtransCredentials): Promise<{ ok: boolean; message: string }> {
-  try {
-    const r = await midtransFetch(`${midtransBase(m).api}/rave-conn-test-${Date.now()}/status`, m);
-    const code = String(r.status_code ?? r.httpStatus);
-    if (code === '404') return { ok: true, message: `Kredensial Midtrans ${m.production ? 'PRODUKSI' : 'sandbox'} valid` };
-    if (code === '401') return { ok: false, message: 'Server key ditolak Midtrans (401) — periksa kunci & mode sandbox/produksi' };
-    return { ok: false, message: `Respons tak terduga dari Midtrans: ${code} ${r.status_message ?? ''}`.trim() };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? String(e) };
-  }
+  const run = async (name: string, f: () => Promise<Probe>): Promise<Probe> => {
+    try {
+      return await f();
+    } catch (e: any) {
+      return { ok: false, line: `${name}: gagal — ${e?.message ?? e}` };
+    }
+  };
+  const [core, snap] = [await run('Core API', () => probeCore(m)), await run('Snap', () => probeSnap(m))];
+  const ok = core.ok && snap.ok;
+  const head = ok ? `Kredensial Midtrans ${m.production ? 'PRODUKSI' : 'sandbox'} valid` : `Uji koneksi Midtrans ${m.production ? 'PRODUKSI' : 'sandbox'} GAGAL`;
+  const warn = midtransClientKeyWarning(m);
+  return { ok, message: [head, core.line, snap.line, ...(warn ? [warn] : [])].join('\n') };
 }
 
 // ---------------------------------------------------------------- Resolusi penyedia

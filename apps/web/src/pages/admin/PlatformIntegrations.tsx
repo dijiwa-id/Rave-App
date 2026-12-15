@@ -357,7 +357,7 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
         {(testResult ?? (view.last_test && !dirty ? view.last_test : null)) && (
           <p className={cx('mt-3 flex items-start gap-2 text-sm', (testResult ?? view.last_test)!.ok ? 'text-emerald-700' : 'text-red-600')}>
             {(testResult ?? view.last_test)!.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <XCircle className="mt-0.5 size-4 shrink-0" />}
-            <span>
+            <span className="whitespace-pre-line">
               {(testResult ?? view.last_test)!.message}
               {!testResult && view.last_test && <span className="ml-1 text-xs text-b2b-muted">· {fmt.dateTime(view.last_test.at)}</span>}
             </span>
