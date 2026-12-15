@@ -122,3 +122,21 @@ dokumen ini atau di bukti — samarkan sebelum dilampirkan.
    Lalu atur Platform → Pengaturan (email dukungan, modul aktif, komisi, kuota storage, jadwal backup).
 4. Matikan pendaftaran publik (`general.registrations_open`) sampai siap, atau aktifkan mode pemeliharaan untuk soft launch.
 5. Pantau `GET /v1/status` dan log 24 jam pertama; siapkan `scripts/prod.sh rollback <versi sebelumnya>`.
+
+## KYC dan WhatsApp (`kyc.require_phone`)
+
+Selama penyedia WhatsApp belum aktif (`WHATSAPP_PROVIDER=log`), pengaturan `kyc.require_phone` dibiarkan **mati** (bawaan) agar KYC bisa dituntaskan tanpa nomor WhatsApp. Saat penyedia WhatsApp sudah aktif dan `kyc.require_phone` dinyalakan (Super Admin, dengan alasan):
+
+- Hanya pengajuan baru dan persetujuan admin berikutnya yang mewajibkan WhatsApp. Akun yang **sudah VERIFIED tanpa WhatsApp tidak dicabut otomatis**.
+- Audit `verification.approved` mencatat `phone_verified` dan `phone_required` untuk tiap persetujuan.
+- Bila kebijakan ingin menegakkan ulang, daftar dulu pengguna terdampak (schema `iam`):
+
+```sql
+SELECT u.id, u.display_name, u.verified_at
+  FROM iam.users u
+ WHERE u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+   AND NOT EXISTS (SELECT 1 FROM iam.identities i WHERE i.user_id = u.id AND i.provider = 'whatsapp')
+ ORDER BY u.verified_at;
+```
+
+Lalu minta mereka menautkan WhatsApp (Pengaturan → Verifikasi) atau cabut verifikasinya lewat Back Office dengan alasan.

@@ -200,9 +200,9 @@ export async function verificationRoutes(app: FastifyInstance, { db }: ServiceCo
         if (!b.approve && (reason ?? '').length < 5) throw badRequest('Alasan penolakan wajib diisi (min. 5 karakter)');
         const u = (await tx.query(`SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [v.user_id])).rows[0];
         if (!u) throw notFound('Pengguna');
+        const checklist = await verificationChecklist(tx, u);
         if (b.approve) {
           // Data bisa berubah sejak diajukan → periksa ulang kelengkapan saat ini.
-          const checklist = await verificationChecklist(tx, u);
           const missing = missingVerifyKeys(checklist);
           if (missing.length) throw conflict(`Data pengguna kini tidak lengkap (${missing.join(', ')}) — tolak dengan alasan agar pengguna melengkapi.`);
           await tx.query(`UPDATE users SET verified_at = now(), verified_by = $2, updated_at = now() WHERE id = $1`, [u.id, req.user!.sub]);
@@ -217,7 +217,7 @@ export async function verificationRoutes(app: FastifyInstance, { db }: ServiceCo
         const status = b.approve ? 'APPROVED' : 'REJECTED';
         const r = (await tx.query(`UPDATE verification_requests SET status = $2, reason = $3, decided_by = $4, decided_at = now() WHERE id = $1 RETURNING *`, [id, status, reason, req.user!.sub])).rows[0];
         await publish(tx, 'iam.verification.decided', u.id, { userId: u.id, outcome: status, reason });
-        await audit(tx, { actorId: req.user!.sub, action: `verification.${status.toLowerCase()}`, entity: 'verification', entityId: id, data: { userId: u.id, reason } });
+        await audit(tx, { actorId: req.user!.sub, action: `verification.${status.toLowerCase()}`, entity: 'verification', entityId: id, data: { userId: u.id, reason, ...(b.approve ? { phone_verified: checklist.phone, phone_required: requiredVerifyKeys().includes('phone') } : {}) } });
         return requestOut(r);
       });
     });
