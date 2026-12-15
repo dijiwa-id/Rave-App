@@ -39,7 +39,7 @@ export const AUTO_PAYOUT = (process.env.PAYOUT_AUTO_COMPLETE ?? (config.isDev ? 
 /** Selesaikan payout: COMPLETED + jurnal kliring → kas escrow + event untuk notifikasi pemilik wallet. */
 export async function completePayout(c: Client, p: any, o: { transferRef: string; by: string | null }) {
   const r = await c.query(
-    `UPDATE payouts SET status='COMPLETED', completed_at=now(), transfer_ref=$2, completed_by=$3 WHERE id=$1 AND status='REQUESTED' RETURNING id`,
+    `UPDATE payouts SET status='COMPLETED', completed_at=now(), transfer_ref=$2, completed_by=$3 WHERE id=$1 AND status='REQUESTED' AND coalesce(bank_review,'') NOT IN ('needs_review','rejected') RETURNING id`,
     [p.id, o.transferRef, o.by],
   );
   if (!r.rowCount) return false;
@@ -60,7 +60,7 @@ export const payoutJob: Job = {
   async run({ db, log }) {
     if (!AUTO_PAYOUT) return;
     // Yang menunggu persetujuan (PENDING_APPROVAL) tidak diambil; yang tertahan masa tunggu rekening dilewati sampai hold_until.
-    const rows = await db.query(`SELECT * FROM payouts WHERE status='REQUESTED' AND (hold_until IS NULL OR hold_until <= now()) ORDER BY created_at LIMIT 20`);
+    const rows = await db.query(`SELECT * FROM payouts WHERE status='REQUESTED' AND coalesce(bank_review,'') NOT IN ('needs_review','rejected') AND (hold_until IS NULL OR hold_until <= now()) ORDER BY created_at LIMIT 20`);
     for (const p of rows) {
       await serial(db, (c) => completePayout(c, p, { transferRef: `sandbox-${String(p.id).slice(0, 8)}`, by: null })).catch((e) => log.error({ err: e?.message, id: p.id }, 'payout gagal'));
     }
