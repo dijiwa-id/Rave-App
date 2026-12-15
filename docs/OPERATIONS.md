@@ -550,3 +550,12 @@ ke service hilir, sehingga satu permintaan bisa dilacak lintas service: `docker 
 **Runbook singkat:** error 5xx bertambah → cari `request_id` di tag event / log; lonjakan `rave_db_pool_waiting` → naikkan `DB_POOL_MAX` atau cari query lambat;
 `rave_eventloop_lag_p99_seconds` > 0,2 dtk berkelanjutan → kerja CPU sinkron (cek job/handler baru). Pelapor berlebih? turunkan `SENTRY_MAX_PER_MIN` atau kosongkan `SENTRY_DSN` lalu restart.
 Biaya memori terukur (tsx dev, 12 proses): lihat catatan PR #37.
+
+## Runbook: diagnosa Midtrans & refund gagal 401/403
+
+- Dasbor Platform → Integrasi → Pembayaran → **Uji koneksi** memeriksa Core API dan Snap terpisah (Snap: POST body kosong,
+  400 = akses OK, 401 = kunci salah, 403 = Snap ditolak untuk akun — cek Snap Preferences/akses akun di dasbor Midtrans).
+  Log finance `checkout payment gateway gagal` memuat `httpStatus` dan pesan Midtrans; pembeli hanya melihat pesan umum.
+- Refund yang gagal karena 401/403 dari Midtrans berstatus **FAILED tanpa retry otomatis** (galat permanen). Setelah izin/kunci
+  Midtrans diperbaiki, admin (izin `finance.refund`) memakai `POST /v1/admin/finance/refunds/:referenceId/retry`
+  (`refund_key` sama, aman diulang; tercatat audit `refund.retry`), atau menyelesaikannya lewat jalur transfer manual.

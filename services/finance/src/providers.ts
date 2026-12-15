@@ -95,6 +95,12 @@ const basic = (key: string) => 'Basic ' + Buffer.from(`${key}:`).toString('base6
 
 /** Pesan dari badan respons Midtrans (error / error_messages / status_message), ≤300 karakter, kunci disamarkan. */
 export function midtransMessage(json: any, m?: MidtransCredentials): string {
+  const redact = (t: string): string => {
+    let out = t;
+    for (const k of [m?.serverKey, m?.clientKey, m?.serverKey && basic(m.serverKey), m?.serverKey && Buffer.from(`${m.serverKey}:`).toString('base64')])
+      if (k) out = out.split(k).join('***');
+    return out.replace(/(SB-)?Mid-(server|client)-[A-Za-z0-9_-]+/g, '***');
+  };
   const parts: string[] = [];
   const add = (v: unknown) => {
     if (typeof v === 'string' && v.trim()) parts.push(v.trim());
@@ -103,10 +109,9 @@ export function midtransMessage(json: any, m?: MidtransCredentials): string {
   if (Array.isArray(json?.error_messages)) json.error_messages.forEach(add);
   else add(json?.error_messages);
   add(json?.status_message);
-  add(json?.raw);
-  let out = [...new Set(parts)].join('; ');
-  for (const k of [m?.serverKey, m?.clientKey]) if (k) out = out.split(k).join('***');
-  return out.slice(0, 300);
+  // Badan non-JSON (mis. halaman HTML dari WAF): hanya ringkasan pendek yang sudah disamarkan.
+  if (typeof json?.raw === 'string' && !parts.length) parts.push(`(body non-JSON) ${json.raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()}`.slice(0, 120));
+  return redact([...new Set(parts)].join('; ')).slice(0, 300);
 }
 
 /**
@@ -213,7 +218,6 @@ export function midtransProvider(m: MidtransCredentials): PaymentProvider {
     async fetchStatus(invoiceId) {
       const r = await midtransFetch(`${base.api}/${encodeURIComponent(invoiceId)}/status`, m);
       if (String(r.status_code) === '404') return null; // belum ada transaksi (pengguna belum memilih metode)
-      if (String(r.status_code) === '401') throw new ProviderError('Server key Midtrans ditolak');
       return mapMidtransStatus(r);
     },
     async requestRefund(r) {

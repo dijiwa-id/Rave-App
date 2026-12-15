@@ -155,6 +155,21 @@ describe('Midtrans', () => {
       expect(e.message).not.toContain(SK);
       expect(e.message.length).toBeLessThan(500);
     });
+    it('penyamaran: base64 Authorization, token kunci lain, dan body HTML WAF diringkas', async () => {
+      const b64 = Buffer.from(`${SK}:`).toString('base64');
+      fetchMock.mockResolvedValueOnce(reply(403, { error: `hdr Basic ${b64} k=SB-Mid-server-AbC_123 c=Mid-client-xyz` }));
+      const e = await co().catch((x) => x);
+      expect(e.message).not.toContain(b64);
+      expect(e.message).not.toContain('AbC_123');
+      expect(e.message).not.toContain('Mid-client-xyz');
+      expect(e.message).toContain('***');
+      fetchMock.mockResolvedValueOnce(new Response('<html><body>' + 'blocked '.repeat(100) + SK + '</body></html>', { status: 403 }));
+      const w = await co().catch((x) => x);
+      expect(w.message).toContain('(body non-JSON)');
+      expect(w.message).not.toContain('<html>');
+      expect(w.message).not.toContain(SK);
+      expect(w.message.length).toBeLessThan(300);
+    });
     it('400 → pesan error_messages + HTTP 400 non-retryable; 5xx & 429 → retryable', async () => {
       fetchMock.mockResolvedValueOnce(reply(400, { error_messages: ['a', 'b'] }));
       const e = await co().catch((x) => x);
