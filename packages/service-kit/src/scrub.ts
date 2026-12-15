@@ -17,6 +17,8 @@ const VENDOR_KEY_RE = /\b(?:(?:SB-)?Mid-(?:server|client)-[\w-]{8,}|re_[A-Za-z0-
 const PHONE_RE = /(?<![\w])(?:\+62|0)8\d{8,12}\b/g;
 const ID16_RE = /\b\d{16}\b/g;
 const NUM_RE = /\b\d{10,}\b/g;
+// UUID (id entitas) tidak boleh dirusak oleh aturan angka/telepon: segmen 12 digit terakhir bisa berupa angka murni.
+const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b(?![@\w-])/gi;
 const MAX_STR = 1000;
 const MAX_DEPTH = 6;
 const MAX_KEYS = 50;
@@ -28,6 +30,14 @@ export function hashEmail(email: string): string {
 /** Bersihkan string bebas: email → hash, JWT/Bearer → redaksi, dipotong. */
 export function scrubString(s: string): string {
   const cut = s.length > MAX_STR ? s.slice(0, MAX_STR) + '…' : s;
+  // split dengan grup tangkap: indeks ganjil = UUID (dibiarkan utuh agar tetap bisa dipakai debugging), genap = teks yang di-scrub.
+  return cut
+    .split(new RegExp(`(${UUID_RE.source})`, 'gi'))
+    .map((part, i) => (i % 2 ? part : scrubPlain(part)))
+    .join('');
+}
+
+function scrubPlain(cut: string): string {
   return cut
     .replace(URL_CRED_RE, '://[redacted]@')
     .replace(JWT_RE, '[jwt]')

@@ -190,6 +190,11 @@ describe('scrub pola tambahan (S1)', () => {
     expect(scrubString('rek 12345678901')).toContain('[num]');
     expect(scrubString('hubungi 081234567890')).toContain('[phone]');
     expect(scrubString('order 12345 selesai')).toBe('order 12345 selesai');
+    // UUID tidak boleh dirusak aturan angka/telepon (regresi: segmen 12 digit jadi [num]/[phone]).
+    expect(scrubString('user 01900000-0000-7000-8000-000000000005 gagal')).toBe('user 01900000-0000-7000-8000-000000000005 gagal');
+    expect(scrubString('id 01900000-0000-7000-8000-081234567890')).toBe('id 01900000-0000-7000-8000-081234567890');
+    // email berlokal-UUID tetap di-hash (UUID tidak dilindungi bila diikuti @).
+    expect(scrubString('mail 01900000-0000-7000-8000-000000000005@x.id')).not.toContain('@x.id');
   });
   it('kunci PII baru', () => {
     const o = scrubValue({ phone: '1', whatsapp: '1', nik: '1', ktp: '1', npwp: '1', address: 'x', alamat: 'x', account_no: '1', rekening: '1', bank_name: 'x', holder: 'x', kyc_doc: 'x', birth_date: 'x', dob: 'x', selfie_url: 'x', title: 'ok' }) as Record<string, unknown>;
