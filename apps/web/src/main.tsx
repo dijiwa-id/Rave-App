@@ -12,6 +12,7 @@ import { queryClient } from '@/lib/queryClient';
 import { useAuth } from '@/stores/auth';
 import type { Me } from '@/lib/types';
 import { setting, useBranding, usePlatformConfig } from '@/lib/platform';
+import { TermsReaccept } from '@/components/TermsReaccept';
 import { applyPlatformDefault, initLocale, setLocale, useDict, useLocale } from '@/lib/i18n';
 
 /*
@@ -99,6 +100,7 @@ function Root() {
     <>
       <ScrollRestoration />
       <Outlet />
+      <TermsReaccept />
     </>
   );
 }
