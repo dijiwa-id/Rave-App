@@ -7,11 +7,16 @@ import { createHmac, randomBytes } from 'node:crypto';
 const SALT = process.env.SENTRY_SCRUB_SALT || randomBytes(16).toString('hex');
 
 /** Kunci yang nilainya SELALU disembunyikan (cocok sebagian, tidak peka huruf besar). */
-const SENSITIVE_KEY = /pass(word|wd)?|otp|token|secret|server[_-]?key|card|authorization|cookie|cvv|cvc|signature|api[_-]?key|private|credential|^(code|pin)$|_code$|_pin$/i;
+const SENSITIVE_KEY = /phone|whatsapp|(^|[_-])wa($|[_-])|nik|ktp|npwp|address|alamat|account|rekening|bank|holder|kyc|birth|dob|selfie|pass(word|wd)?|otp|token|secret|server[_-]?key|card|authorization|cookie|cvv|cvc|signature|api[_-]?key|private|credential|^(code|pin)$|_code$|_pin$/i;
 const EMAIL_KEY = /e[-_]?mail/i;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 const JWT_RE = /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g;
 const BEARER_RE = /\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi;
+const URL_CRED_RE = /:\/\/[^\s/@:]+:[^\s/@]+@/g;
+const VENDOR_KEY_RE = /\b(?:(?:SB-)?Mid-(?:server|client)-[\w-]{8,}|re_[A-Za-z0-9_]{16,}|GOCSPX-[\w-]{8,}|ya29\.[\w.-]{8,}|AKIA[0-9A-Z]{16}|(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{8,})/g;
+const PHONE_RE = /(?<![\w])(?:\+62|0)8\d{8,12}\b/g;
+const ID16_RE = /\b\d{16}\b/g;
+const NUM_RE = /\b\d{10,}\b/g;
 const MAX_STR = 1000;
 const MAX_DEPTH = 6;
 const MAX_KEYS = 50;
@@ -23,7 +28,13 @@ export function hashEmail(email: string): string {
 /** Bersihkan string bebas: email → hash, JWT/Bearer → redaksi, dipotong. */
 export function scrubString(s: string): string {
   const cut = s.length > MAX_STR ? s.slice(0, MAX_STR) + '…' : s;
-  return cut.replace(JWT_RE, '[jwt]').replace(BEARER_RE, '$1 [redacted]').replace(EMAIL_RE, (m) => hashEmail(m));
+  return cut
+    .replace(URL_CRED_RE, '://[redacted]@')
+    .replace(JWT_RE, '[jwt]')
+    .replace(VENDOR_KEY_RE, '[key]').replace(BEARER_RE, '$1 [redacted]').replace(EMAIL_RE, (m) => hashEmail(m))
+    .replace(PHONE_RE, '[phone]')
+    .replace(ID16_RE, '[id16]')
+    .replace(NUM_RE, '[num]');
 }
 
 /** Bersihkan nilai bersarang (body/konteks). Kunci sensitif → "[redacted]"; kunci email → hash. */

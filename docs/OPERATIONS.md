@@ -524,15 +524,21 @@ perlu mengubah compose. Perubahan env = `sudo rave-deploy` / restart service (bu
 | Saklar | Efek |
 |---|---|
 | `SENTRY_DSN` | Laporan error 5xx, `unhandledRejection`, `uncaughtException` dikirim via klien envelope ringan (Sentry SaaS atau GlitchTip). 4xx tidak dilaporkan. Tag: `service`, `request_id`, `status`; `release` = versi build, `dist` = commit. |
-| `METRICS_ENABLED=1` | `GET /metrics` (format Prometheus) di port tiap service. `METRICS_TOKEN` bila diset wajib sebagai Bearer; kosong → hanya IP privat/loopback (selain itu 404). |
+| `METRICS_ENABLED=1` | `GET /metrics` (format Prometheus) di port tiap service. `METRICS_TOKEN` bila diset wajib sebagai Bearer. Tanpa token hanya peer socket privat/loopback (`req.socket.remoteAddress`, bukan XFF), kecuali `NODE_ENV=production`: tanpa `METRICS_TOKEN` endpoint ditolak (404) dan service mencatat peringatan. Respons `Cache-Control: no-store`. |
+| `SENTRY_SEND_BODY=1` | Ikut mengirim body request (ter-scrub). Bawaan: body TIDAK dikirim. |
+| `SENTRY_SCRUB_SALT` | Salt HMAC untuk hash email di laporan. Kosong = acak per proses (aman, tapi hash tidak bisa dikorelasikan antar restart/service). Isi nilai rahasia tetap bila ingin korelasi; jangan dibagikan ke vendor. |
+
+> **Syarat aktivasi `SENTRY_DSN`:** jangan diaktifkan sebelum DPA dan region vendor ditetapkan. Catatan UU PDP: pengiriman ke
+> vendor luar negeri = transfer lintas batas (perlu dasar hukum/perlindungan setara), masuk RoPA, tetapkan retensi event 30-90 hari,
+> dan siapkan jalur hapus data. Alternatif: GlitchTip self-host (data tetap di server sendiri; perhatikan RAM VPS).
 
 **Scrub (dijamin di `scrub.ts`, ada tes):** header hanya allowlist (Authorization/Cookie/Set-Cookie tidak pernah dikirim);
 URL dilaporkan sebagai pola rute (bukan path asli, mis. token `/s/t/<id>`); query & body: kunci `password/otp/code/pin/token/secret/server_key/card/signature/api_key/...` → `[redacted]`;
-kunci/teks berisi email → `email:<hmac10>` (salt per proses, atau `SENTRY_SCRUB_SALT`); JWT/Bearer di teks → redaksi; pengguna = id saja.
+kunci/teks berisi email → `email:<hmac10>` (salt per proses, atau `SENTRY_SCRUB_SALT`); JWT/Bearer, kredensial di URL (`scheme://user:pass@`), kunci vendor (Midtrans, Resend, Google, AWS, `sk_/pk_`), telepon `(+62|0)8..`, NIK 16 digit dan angka >= 10 digit di teks → redaksi; kunci PII (phone, nik, ktp, npwp, address, bank, rekening, kyc, dob, selfie…) → `[redacted]`; error Postgres hanya `pg:<kode> constraint=.. table=..` (tanpa pesan); body tidak dikirim bawaan; pengguna = id saja. Pada `uncaughtException` pelapor diberi maks 1 dtk untuk flush. Gateway juga melapor galat 5xx tak tertangani (kegagalan upstream 502/504 lewat `upstreamError` = tahap 2).
 
 **Metrik utama** (label `service`): `rave_http_requests_total{method,route,status}` + `rave_http_request_duration_seconds` (histogram; `route` = pola,
 404 tak terpetakan = `unmatched`, maksimum 2000 deret), `rave_eventloop_lag_{mean,p99,max}_seconds`, `rave_process_{resident_memory,heap_used,heap_total}_bytes`,
-`rave_db_pool_{total,idle,waiting}`, `rave_build_info`.
+`rave_db_pool_{total,idle,waiting}`, `rave_metrics_series_dropped_total`, `rave_build_info`.
 
 **Akses /metrics:** nginx web menjawab 404 untuk `/metrics` dan `/internal`; gateway tidak merutekannya (hanya prefix di `ROUTES`).
 Ambil dari host/VPS: `docker compose exec <svc> wget -qO- http://127.0.0.1:<port>/metrics` (port 4001-4011, gateway 8080), atau scraper di jaringan compose.

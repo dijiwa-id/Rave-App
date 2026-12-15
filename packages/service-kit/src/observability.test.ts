@@ -3,9 +3,9 @@ import type { AddressInfo } from 'node:net';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { errorHandler, HttpError } from './errors.js';
-import { initErrorReporting, parseDsn, reportError } from './error-report.js';
+import { buildEvent, flushErrorReports, initErrorReporting, parseDsn, reportError } from './error-report.js';
 import { installObservability } from './metrics.js';
-import { currentRequestId } from './request-context.js';
+import { currentRequestId, genRequestId } from './request-context.js';
 import { scrubQuery, scrubString, scrubValue } from './scrub.js';
 
 function capture(): Promise<{ server: Server; port: number; got: { headers: any; body: string }[] }> {
@@ -86,7 +86,7 @@ describe('pelapor error', () => {
     expect(ev.request.url).toBe('/v1/things/:id');
     expect(ev.request.query_string).toContain('page=2');
     expect(ev.release).toBeTruthy();
-    expect(ev.request.data.title).toBe('ok');
+    expect(ev.request.data).toBeUndefined(); // body tidak dikirim secara bawaan
   });
 
   it('tanpa DSN: no-op', async () => {
@@ -148,7 +148,7 @@ describe('/metrics & request_id', () => {
     const open = Fastify({ logger: false });
     installObservability(open, { service: 's', metricsEnabled: true });
     await open.ready();
-    expect((await open.inject({ method: 'GET', url: '/metrics', remoteAddress: '203.0.113.9' })).statusCode).toBe(404);
+    expect((await open.inject({ method: 'GET', url: '/metrics', remoteAddress: '203.0.113.9', headers: { 'x-forwarded-for': '10.0.0.1' } })).statusCode).toBe(404);
     expect((await open.inject({ method: 'GET', url: '/metrics', remoteAddress: '172.18.0.5' })).statusCode).toBe(200);
     await open.close();
   });
@@ -163,5 +163,91 @@ describe('/metrics & request_id', () => {
     await app.ready();
     const r = await app.inject({ method: 'GET', url: '/x', headers: { 'x-request-id': 'abc-1' } });
     expect(r.json()).toEqual({ id: 'abc-1' });
+  });
+});
+
+describe('scrub pola tambahan (S1)', () => {
+  it.each([
+    ['postgres://u:pw123@db:5432/x', 'pw123'],
+    ['SB-Mid-server-AbCdEf123456', 'AbCdEf123456'],
+    ['Mid-client-AbCdEf123456', 'AbCdEf123456'],
+    ['re_AbCdEf1234567890xyz', 'AbCdEf1234567890'],
+    ['GOCSPX-abcdefgh1234', 'abcdefgh1234'],
+    ['ya29.a0AfH6SMBxxxxxx', 'a0AfH6SMB'],
+    ['AKIAABCDEFGHIJKLMNOP', 'ABCDEFGHIJKLMNOP'],
+    ['sk_live_abcdefgh1234', 'abcdefgh1234'],
+    ['pk_test_abcdefgh1234', 'abcdefgh1234'],
+    ['hubungi 081234567890 segera', '081234567890'],
+    ['telp +6281234567890', '6281234567890'],
+    ['nik 3174012345678901', '3174012345678901'],
+    ['rek 12345678901', '12345678901'],
+  ])('%s', (input, secret) => {
+    expect(scrubString(input)).not.toContain(secret);
+  });
+  it('label penanda & teks biasa utuh', () => {
+    expect(scrubString('postgres://u:pw@h/x')).toContain('://[redacted]@');
+    expect(scrubString('nik 3174012345678901')).toContain('[id16]');
+    expect(scrubString('rek 12345678901')).toContain('[num]');
+    expect(scrubString('hubungi 081234567890')).toContain('[phone]');
+    expect(scrubString('order 12345 selesai')).toBe('order 12345 selesai');
+  });
+  it('kunci PII baru', () => {
+    const o = scrubValue({ phone: '1', whatsapp: '1', nik: '1', ktp: '1', npwp: '1', address: 'x', alamat: 'x', account_no: '1', rekening: '1', bank_name: 'x', holder: 'x', kyc_doc: 'x', birth_date: 'x', dob: 'x', selfie_url: 'x', title: 'ok' }) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(o)) expect(v, k).toBe(k === 'title' ? 'ok' : '[redacted]');
+  });
+});
+
+describe('pg error, body, redirect, flush, request id', () => {
+  it('error pg hanya kode/constraint/tabel', () => {
+    const e = Object.assign(new Error('duplicate key value violates unique constraint; Key (email)=(x@y.id) already exists'), { code: '23505', severity: 'ERROR', constraint: 'users_email_key', table: 'users', detail: 'Key (email)=(x@y.id)' });
+    const ev = buildEvent(e);
+    expect(ev.exception.values[0]!.value).toBe('pg:23505 constraint=users_email_key table=users');
+    expect(JSON.stringify(ev)).not.toContain('x@y.id');
+  });
+  it('body hanya bila SENTRY_SEND_BODY=1', () => {
+    const req = { method: 'POST', url: '/x', routeOptions: { url: '/x' }, headers: {}, body: { title: 'ok', password: 'p' }, id: 'r' } as any;
+    expect(buildEvent(new Error('x'), { req }).request!.data).toBeUndefined();
+    process.env.SENTRY_SEND_BODY = '1';
+    try {
+      expect(buildEvent(new Error('x'), { req }).request!.data).toEqual({ title: 'ok', password: '[redacted]' });
+    } finally {
+      delete process.env.SENTRY_SEND_BODY;
+    }
+  });
+  it('redirect tidak diikuti & flush menunggu kiriman', async () => {
+    const hits: string[] = [];
+    const other = createServer((q, r) => (hits.push('other'), r.end()));
+    await new Promise<void>((r) => other.listen(0, '127.0.0.1', () => r()));
+    const first = createServer((_q, r) => {
+      hits.push('first');
+      r.writeHead(307, { location: `http://127.0.0.1:${(other.address() as AddressInfo).port}/x` }).end();
+    });
+    await new Promise<void>((r) => first.listen(0, '127.0.0.1', () => r()));
+    initErrorReporting('t', `http://k@127.0.0.1:${(first.address() as AddressInfo).port}/1`);
+    reportError(new Error('redir'));
+    await flushErrorReports(1000);
+    expect(hits).toEqual(['first']);
+    first.close();
+    other.close();
+    initErrorReporting('t', '');
+  });
+  it('genRequestId memvalidasi', () => {
+    expect(genRequestId({ headers: { 'x-request-id': 'ok-1.2:3' } })).toBe('ok-1.2:3');
+    expect(genRequestId({ headers: { 'x-request-id': 'bad id\n{x}' } })).toMatch(/^[0-9a-f-]{36}$/);
+    expect(genRequestId({ headers: { 'x-request-id': 'a'.repeat(81) } })).toMatch(/^[0-9a-f-]{36}$/);
+    expect(genRequestId({ headers: {} })).toMatch(/^[0-9a-f-]{36}$/);
+  });
+  it('produksi tanpa METRICS_TOKEN → /metrics 404; header no-store; counter dropped', async () => {
+    const a = Fastify({ logger: false });
+    installObservability(a, { service: 's', metricsEnabled: true, nodeEnv: 'production' });
+    await a.ready();
+    expect((await a.inject({ method: 'GET', url: '/metrics' })).statusCode).toBe(404);
+    const b = Fastify({ logger: false });
+    installObservability(b, { service: 's', metricsEnabled: true, metricsToken: 't', nodeEnv: 'production' });
+    await b.ready();
+    const r = await b.inject({ method: 'GET', url: '/metrics', headers: { authorization: 'Bearer t' } });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.body).toContain('rave_metrics_series_dropped_total{service="s"} 0');
   });
 });

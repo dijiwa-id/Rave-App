@@ -60,6 +60,21 @@ function frames(stack: string | undefined) {
   return { frames: out.reverse() }; // urutan Sentry: pemanggil → pemanggilan terakhir
 }
 
+const pending = new Set<Promise<unknown>>();
+/** Tunggu pengiriman yang sedang berjalan (maks `ms`) — dipakai sebelum proses keluar. */
+export async function flushErrorReports(ms = 1000): Promise<void> {
+  if (!pending.size) return;
+  await Promise.race([Promise.allSettled([...pending]), new Promise((r) => setTimeout(r, ms).unref())]);
+}
+
+/** Error driver pg (kode 5 karakter + severity): pesan/detail memuat nilai data → hanya kode, constraint, tabel. */
+function pgSummary(e: unknown): string | null {
+  const x = e as { code?: unknown; severity?: unknown; constraint?: unknown; table?: unknown };
+  if (typeof x?.code !== 'string' || x.code.length !== 5 || !x.severity) return null;
+  const safe = (v: unknown) => (typeof v === 'string' && /^[\w.$-]{1,80}$/.test(v) ? v : '-');
+  return `pg:${x.code} constraint=${safe(x.constraint)} table=${safe(x.table)}`;
+}
+
 export interface ReportContext {
   req?: FastifyRequest;
   requestId?: string;
@@ -70,6 +85,7 @@ export interface ReportContext {
 /** Susun event ter-scrub. Diekspor untuk pengujian. */
 export function buildEvent(err: unknown, ctx: ReportContext = {}) {
   const e = err instanceof Error ? err : new Error(typeof err === 'string' ? scrubString(err) : JSON.stringify(scrubValue(err)));
+  const pg = pgSummary(err);
   const req = ctx.req;
   const requestId = ctx.requestId ?? (req?.id as string | undefined) ?? currentRequestId();
   const route = req?.routeOptions?.url;
@@ -85,7 +101,7 @@ export function buildEvent(err: unknown, ctx: ReportContext = {}) {
     server_name: INSTANCE_ID,
     dist: BUILD_INFO.commit,
     transaction: route ? `${req!.method} ${route}` : undefined,
-    exception: { values: [{ type: e.name || 'Error', value: scrubString(e.message || ''), stacktrace: frames(e.stack) }] },
+    exception: { values: [{ type: e.name || 'Error', value: pg ?? scrubString(e.message || ''), stacktrace: frames(e.stack) }] },
     request: req
       ? {
           method: req.method,
@@ -93,7 +109,8 @@ export function buildEvent(err: unknown, ctx: ReportContext = {}) {
           url: route ?? '[unmatched]',
           query_string: scrubQuery(q),
           headers: safeHeaders(req.headers as Record<string, unknown>),
-          data: req.body === undefined ? undefined : scrubValue(req.body),
+          // Body tidak dikirim secara bawaan (bisa memuat PII); aktifkan eksplisit dengan SENTRY_SEND_BODY=1.
+          data: process.env.SENTRY_SEND_BODY === '1' && req.body !== undefined ? scrubValue(req.body) : undefined,
         }
       : undefined,
     user: (req as any)?.user?.sub ? { id: String((req as any).user.sub) } : undefined, // hanya id — tanpa email/IP
@@ -118,9 +135,12 @@ export function reportError(err: unknown, ctx: ReportContext = {}): void {
     const body =
       JSON.stringify({ event_id: event.event_id, sent_at: new Date().toISOString() }) + '\n' + JSON.stringify({ type: 'event' }) + '\n' + JSON.stringify(event) + '\n';
     const { endpoint, auth } = dsn;
-    fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/x-sentry-envelope', 'x-sentry-auth': auth }, body, signal: AbortSignal.timeout(3000) })
+    // redirect manual: header auth tidak boleh diikutkan ke host lain.
+    const p = fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/x-sentry-envelope', 'x-sentry-auth': auth }, body, signal: AbortSignal.timeout(3000), redirect: 'manual' })
       .then((r) => r.body?.cancel())
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => pending.delete(p));
+    pending.add(p);
   } catch {
     /* pelapor tidak boleh menjatuhkan service */
   }

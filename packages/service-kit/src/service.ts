@@ -9,9 +9,9 @@ import { createDb, migrate, type Db } from './db.js';
 import { errorHandler } from './errors.js';
 import { MAX_PARAM_LENGTH } from './http-limits.js';
 import { BUILD_INFO } from './version.js';
-import { initErrorReporting, reportError } from './error-report.js';
+import { flushErrorReports, initErrorReporting, reportError } from './error-report.js';
 import { installObservability } from './metrics.js';
-import { currentRequestId } from './request-context.js';
+import { currentRequestId, genRequestId } from './request-context.js';
 
 export interface ServiceContext {
   name: string;
@@ -113,11 +113,7 @@ export function createService(def: ServiceDefinition) {
         return id ? { request_id: id } : {};
       },
     },
-    // x-request-id dari klien hanya dipakai bila wajar (mencegah log injection / id raksasa).
-    genReqId: (req) => {
-      const id = req.headers['x-request-id'];
-      return typeof id === 'string' && /^[\w.:-]{1,80}$/.test(id) ? id : crypto.randomUUID();
-    },
+    genReqId: genRequestId, // x-request-id masuk hanya dipakai bila wajar (request-context.ts)
     bodyLimit: 5 * 1024 * 1024,
     // Slug berita (≤ 120) & token melebihi bawaan 100 → 414 (bug-hunt #3).
     routerOptions: { maxParamLength: MAX_PARAM_LENGTH },
@@ -282,7 +278,8 @@ export function createService(def: ServiceDefinition) {
   process.on('uncaughtException', (e) => {
     log.fatal({ err: e.message, stack: e.stack }, 'uncaught exception — shutdown');
     reportError(e, { extra: { kind: 'uncaughtException' } });
-    void shutdown(1);
+    // Beri pelapor sampai 1 dtk untuk mengirim sebelum proses keluar.
+    void flushErrorReports(1000).finally(() => void shutdown(1));
   });
 
   return { app, ctx, start };

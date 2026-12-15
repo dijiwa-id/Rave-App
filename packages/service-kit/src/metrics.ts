@@ -34,6 +34,8 @@ export interface ObservabilityOptions {
   /** Uji: paksa aktif/nonaktif tanpa env. */
   metricsEnabled?: boolean;
   metricsToken?: string;
+  /** Uji: timpa NODE_ENV. */
+  nodeEnv?: string;
 }
 
 /** Pasang request_id async-context + (bila diaktifkan) pengumpul & endpoint /metrics. Dipanggil SEBELUM rute didaftarkan. */
@@ -44,6 +46,12 @@ export function installObservability(app: FastifyInstance, o: ObservabilityOptio
   const enabled = o.metricsEnabled ?? process.env.METRICS_ENABLED === '1';
   if (!enabled) return { enabled: false };
   const token = o.metricsToken ?? process.env.METRICS_TOKEN ?? '';
+  // Produksi wajib bertoken: tanpa itu endpoint TIDAK dipasang (404), jangan mengandalkan filter IP saja.
+  if (!token && (o.nodeEnv ?? process.env.NODE_ENV) === 'production') {
+    app.log?.warn?.(`[metrics] METRICS_ENABLED=1 tanpa METRICS_TOKEN di produksi — /metrics DITOLAK (set METRICS_TOKEN)`);
+    return { enabled: false };
+  }
+  let dropped = 0;
 
   const series = new Map<string, Series>();
   const lag: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
@@ -56,7 +64,10 @@ export function installObservability(app: FastifyInstance, o: ObservabilityOptio
     const key = `${req.method}\u0000${route}\u0000${reply.statusCode}`;
     let s = series.get(key);
     if (!s) {
-      if (series.size >= MAX_SERIES) return done();
+      if (series.size >= MAX_SERIES) {
+        dropped++;
+        return done();
+      }
       s = { count: 0, sum: 0, buckets: new Array(BUCKETS.length).fill(0) };
       series.set(key, s);
     }
@@ -69,17 +80,17 @@ export function installObservability(app: FastifyInstance, o: ObservabilityOptio
   });
 
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
-    // Dua lapis: (1) token bila diset; (2) tanpa token hanya IP privat/loopback. Gateway tidak merutekan /metrics, dan
+    // Dua lapis: (1) token bila diset; (2) tanpa token hanya peer socket privat/loopback (bukan req.ip/XFF yang bisa dipalsukan). Gateway tidak merutekan /metrics, dan
     // nginx publik memblokirnya; ini pagar terakhir bila port service terbuka salah.
     const bearer = /^Bearer (.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
-    const ok = token ? tokenOk(bearer ?? (req.headers['x-metrics-token'] as string | undefined), token) : isPrivateIp(req.ip);
+    const ok = token ? tokenOk(bearer ?? (req.headers['x-metrics-token'] as string | undefined), token) : isPrivateIp(req.socket.remoteAddress ?? '');
     if (!ok) return reply.status(404).type('application/problem+json').send({ type: 'about:blank', title: 'Not Found', status: 404 });
-    return reply.type('text/plain; version=0.0.4; charset=utf-8').send(render(o, series, lag));
+    return reply.header('cache-control', 'no-store').type('text/plain; version=0.0.4; charset=utf-8').send(render(o, series, lag, dropped));
   });
   return { enabled: true };
 }
 
-function render(o: ObservabilityOptions, series: Map<string, Series>, lag: IntervalHistogram): string {
+function render(o: ObservabilityOptions, series: Map<string, Series>, lag: IntervalHistogram, dropped: number): string {
   const svc = `service="${esc(o.service)}"`;
   const L: string[] = [];
   const g = (name: string, help: string, v: number, type = 'gauge') => L.push(`# HELP ${name} ${help}`, `# TYPE ${name} ${type}`, `${name}{${svc}} ${v}`);
@@ -107,6 +118,7 @@ function render(o: ObservabilityOptions, series: Map<string, Series>, lag: Inter
   g('rave_eventloop_lag_mean_seconds', 'Rerata lag event loop (jendela sejak start).', ns(lag.mean));
   g('rave_eventloop_lag_p99_seconds', 'P99 lag event loop.', ns(lag.percentile(99)));
   g('rave_eventloop_lag_max_seconds', 'Lag event loop maksimum.', ns(lag.max));
+  g('rave_metrics_series_dropped_total', 'Deret metrik HTTP yang dibuang karena batas kardinalitas.', dropped, 'counter');
   if (o.pool) {
     g('rave_db_pool_total', 'Koneksi DB di pool (aktif+idle).', o.pool.totalCount);
     g('rave_db_pool_idle', 'Koneksi DB idle.', o.pool.idleCount);
