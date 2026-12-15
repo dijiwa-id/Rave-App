@@ -146,6 +146,7 @@ RPO granular (≤ 1 jam umum / ≤ 5 menit ledger, WAL archiving/PITR) belum dic
 | `BACKUP_OFFSITE_STORAGE` | `0` | `1` = sinkronkan juga volume `storage` (lihat alur no. 3). Default 0 → hanya dump DB (perilaku lama) |
 | `BACKUP_STORAGE_TRANSFERS` / `BACKUP_STORAGE_CHECKERS` | `2` / `4` | batas paralelisme rclone agar RAM tetap di bawah `mem_limit` 256m (`GOMEMLIMIT=200MiB` di compose) |
 | `BACKUP_STORAGE_BWLIMIT` | — | batas bandwidth rclone, mis. `2M` atau jadwal `08:00,512k 23:00,off` |
+| `BACKUP_STORAGE_MAX_DELETE` | `500` | batas berkas yang boleh dihapus/dipindah ke `_trash` per sinkron; bila terlampaui sinkron GAGAL (volume salah pasang). Penghapusan besar yang disengaja: naikkan sementara, atau `-1` |
 
 Saran bucket: aktifkan *object lock*/versioning dan buat kunci akses khusus yang hanya boleh `PutObject/GetObject/List/Delete`
 pada prefix backup — server yang dibobol tidak boleh bisa menghapus semua salinan. Bila retensi diserahkan ke

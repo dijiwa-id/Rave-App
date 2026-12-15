@@ -29,6 +29,7 @@
 #   BACKUP_STORAGE_TRANSFERS    rclone --transfers (default 2)   — batasi RAM/IO di VPS 2 GB
 #   BACKUP_STORAGE_CHECKERS     rclone --checkers  (default 4)
 #   BACKUP_STORAGE_BWLIMIT      rclone --bwlimit, mis. 2M atau "08:00,512k 23:00,off" (default kosong = tanpa batas)
+#   BACKUP_STORAGE_MAX_DELETE   batas berkas yang boleh dihapus/dipindah ke _trash per sinkron (default 500; -1 = tanpa batas)
 #   BACKUP_STORAGE_SRC_DIR      akar volume storage di container (default /data)
 #
 # Sinkron storage (BACKUP_OFFSITE_STORAGE=1):
@@ -53,6 +54,7 @@ STORAGE_SRC="${BACKUP_STORAGE_SRC_DIR:-/data}"
 TRANSFERS="${BACKUP_STORAGE_TRANSFERS:-2}"
 CHECKERS="${BACKUP_STORAGE_CHECKERS:-4}"
 BWLIMIT="${BACKUP_STORAGE_BWLIMIT:-}"
+MAX_DELETE="${BACKUP_STORAGE_MAX_DELETE:-500}"
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [backup-offsite] $*"; }
 
@@ -173,7 +175,8 @@ prune_trash() {
   for d in $(rclone lsf "$(st_trash)" --dirs-only 2>/dev/null | tr -d /); do
     # Stempel batch = waktu penghapusan (bukan mtime berkas), jadi berkas lama yang baru dihapus tetap bertahan KEEP_DAYS.
     case "$d" in [0-9]*T[0-9]*Z) ;; *) continue ;; esac
-    if [ "$d" \< "$cutoff" ]; then rclone purge "$(st_trash)/$d" || return 1; removed=$((removed + 1)); fi
+    # Bandingkan sebagai angka (POSIX): `[ a \< b ]` tidak dijamin ada di busybox ash.
+    if [ "$(echo "$d" | tr -d TZ)" -lt "$(echo "$cutoff" | tr -d TZ)" ] 2>/dev/null; then rclone purge "$(st_trash)/$d" || return 1; removed=$((removed + 1)); fi
   done
   log "retensi _trash: $removed batch > $KEEP_DAYS hari dihapus"
 }
@@ -191,7 +194,9 @@ sync_storage() {
   fi
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   t0=$(date +%s)
-  if ! st_rclone sync "$STORAGE_SRC" "$(st_current)" --backup-dir "$(st_trash)/$stamp" --stats-one-line --stats 0 -v 2>"$WORK/storage.log"; then
+  # --max-delete: sumber yang sebagian hilang (volume salah pasang) tidak boleh memindahkan cermin secara massal ke _trash;
+  # bila terlampaui rclone berhenti dengan galat → dilaporkan GAGAL, bukan OK. Penghapusan besar yang disengaja: naikkan sementara.
+  if ! st_rclone sync "$STORAGE_SRC" "$(st_current)" --backup-dir "$(st_trash)/$stamp" --max-delete "$MAX_DELETE" --stats-one-line --stats 0 -v 2>"$WORK/storage.log"; then
     tail -n 5 "$WORK/storage.log" | sed 's/^/    /'
     log "GAGAL: rclone sync storage ke $MODE"
     return 1
