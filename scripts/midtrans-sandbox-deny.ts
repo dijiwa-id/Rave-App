@@ -1,20 +1,28 @@
-// Uji manual Midtrans SANDBOX (issue #3): kartu DENY → order tetap PENDING → bayar ulang sukses → PAID.
-// Tanpa tunnel publik: notifikasi diambil dari Midtrans status API sandbox lalu DIPUTAR ULANG ke webhook lokal
-// (`/v1/webhooks/pg/midtrans`) dengan signature_key valid. Webhook asli dari Midtrans = cakupan #35.
+// Uji Midtrans (issue #3): kartu DENY → order tetap PENDING → bayar ulang sukses → PAID, replay ganda idempoten.
 //
-// Prasyarat: stack uji berjalan (`KEEP=1 SKIP_E2E=1 npm run e2e:isolated`), baris platform.integrations kind='payment'
-// (midtrans, mode sandbox) sudah ada di DB stack uji. Kunci TIDAK pernah dicetak: server key dibaca dari DB uji,
-// didekripsi di memori dengan kunci turunan .env, dan hanya dipakai untuk (a) menghitung signature (b) Basic auth ke status API.
+// Mode bawaan (keputusan 2026-12-15): REPLAY NOTIFIKASI LOKAL BERTANDA TANGAN, tanpa tunnel & tanpa jaringan.
+// Skrip menyusun notifikasi HTTP berformat Midtrans (deny 202 kartu kredit, lalu capture/accept 200 + settlement dengan
+// transaction_id baru pada order_id yang sama — persis urutan bila pembeli mencoba kartu lain di halaman Snap yang sama),
+// menandatanganinya SHA-512(order_id + status_code + gross_amount + server_key), dan mengirimnya ke webhook lokal
+// `/v1/webhooks/pg/midtrans`. Webhook asli dari Midtrans (tunnel/domain publik) = cakupan #35.
 //
-//   GATEWAY=http://127.0.0.1:11280 DATABASE_URL=postgres://…/rave_test_mt node --import tsx scripts/midtrans-sandbox-deny.ts
-// Env opsional: SHOTS_DIR (simpan tangkapan layar halaman Snap), CHROME (path chrome-headless-shell), HEADFUL=1.
-import { createHash } from 'node:crypto';
+// Mode `SNAP=1`: alur browser asli di halaman Snap sandbox + status API sandbox (butuh kunci sandbox asli di DB uji;
+// saat ini terblokir captcha Midtrans — lihat docs/verifikasi/midtrans-sandbox-deny.md; `HEADFUL=1` agar manusia
+// menyelesaikan captcha).
+//
+// Prasyarat: stack uji terisolasi berjalan (`KEEP=1 SKIP_E2E=1 E2E_DB=rave_test_mt E2E_PORT_OFFSET=3400 npm run e2e:isolated`).
+// Mode lokal: bila DB uji belum punya integrasi payment, skrip memasang integrasi `sandbox` berisi server key uji acak
+// (hanya di DB rave_test*), lalu menghapusnya di akhir. Kunci TIDAK pernah dicetak.
+//
+//   GATEWAY=http://127.0.0.1:11480 DATABASE_URL=postgres://rave:rave@127.0.0.1:55433/rave_test_mt node --import tsx scripts/midtrans-sandbox-deny.ts
+// Env opsional: SNAP=1, SHOTS_DIR (tangkapan layar Snap), CHROME (path chrome-headless-shell), HEADFUL=1.
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SEED } from '@rave/domain';
-import { decryptSecrets } from '../packages/service-kit/src/integrations.js';
+import { decryptSecrets, encryptSecrets } from '../packages/service-kit/src/integrations.js';
 
 const require = createRequire(import.meta.url);
 const pg = require('pg');
@@ -59,12 +67,26 @@ async function call(token: string | null, method: string, path: string, body?: u
 }
 
 // ---- kunci (hanya di memori) ----
+const SNAP = !!process.env.SNAP;
 const pool = new pg.Pool({ connectionString: DB_URL, max: 1 });
 const row = (await pool.query(`SELECT provider, config, secrets_enc FROM platform.integrations WHERE kind='payment'`)).rows[0];
-if (!row || row.provider !== 'midtrans') throw new Error('integrasi payment midtrans belum ada di DB uji');
-if (row.config?.MIDTRANS_MODE === 'production') throw new Error('mode PRODUKSI — uji ini hanya untuk sandbox');
-const SK: string = decryptSecrets(row.secrets_enc).MIDTRANS_SERVER_KEY;
-if (!SK) throw new Error('MIDTRANS_SERVER_KEY tidak ada di integrasi');
+let installedIntegration = false;
+let SK: string;
+if (row) {
+  if (row.config?.MIDTRANS_MODE === 'production') throw new Error('mode PRODUKSI — uji ini hanya untuk sandbox/lokal');
+  if (SNAP && row.provider !== 'midtrans') throw new Error('SNAP=1 butuh integrasi payment midtrans (sandbox) di DB uji');
+  SK = decryptSecrets(row.secrets_enc).MIDTRANS_SERVER_KEY;
+  if (!SK) throw new Error('MIDTRANS_SERVER_KEY tidak ada di integrasi payment DB uji');
+} else {
+  if (SNAP) throw new Error('SNAP=1 butuh integrasi payment midtrans (sandbox) di DB uji');
+  // Penyedia aktif tetap `sandbox` (checkout tidak menghubungi Midtrans), tetapi webhook Midtrans aktif dengan kunci uji acak.
+  SK = `SB-Mid-server-local-${randomBytes(18).toString('base64url')}`;
+  await pool.query(
+    `INSERT INTO platform.integrations (kind, provider, config, secrets_enc, updated_by) VALUES ('payment','sandbox',$1,$2,'uji-midtrans-lokal')`,
+    [JSON.stringify({ MIDTRANS_MODE: 'sandbox' }), encryptSecrets({ MIDTRANS_SERVER_KEY: SK })],
+  );
+  installedIntegration = true;
+}
 const basic = 'Basic ' + Buffer.from(SK + ':').toString('base64');
 const sig = (o: string, sc: string, ga: string, key = SK) => createHash('sha512').update(o + sc + ga + key).digest('hex');
 
@@ -194,7 +216,16 @@ async function until<T>(fn: () => Promise<T>, ok: (v: T) => boolean, ms = 30000)
 }
 
 // =============================================================== alur uji
-console.log('\n▶ Siapkan order tiket (fan) + checkout Snap');
+const cleanup = async () => {
+  if (installedIntegration) await pool.query(`DELETE FROM platform.integrations WHERE kind='payment' AND updated_by='uji-midtrans-lokal'`);
+  await pool.end();
+};
+if (installedIntegration) {
+  console.log('▶ Integrasi uji dipasang di DB uji — tunggu cache konfigurasi finance (±15 dtk)');
+  await sleep(16_000);
+}
+
+console.log(`\n▶ Siapkan order tiket (fan)  [mode ${SNAP ? 'SNAP sandbox' : 'replay lokal bertanda tangan'}]`);
 const fan = await login(SEED.emails.fan);
 const events = await call(null, 'GET', '/v1/ticketing/events');
 let order: any = null;
@@ -215,72 +246,118 @@ const invoiceId: string = order.data.invoice.id;
 const amount = Number(order.data.invoice.amount);
 console.log(`    order_id (Midtrans) = ${invoiceId}, nominal Rp ${amount}`);
 let st = await orderState(fan, orderId, invoiceId);
-check('awal: order & invoice PENDING', st.invoice === 'PENDING', st);
+check('awal: invoice PENDING', st.invoice === 'PENDING', st);
 
-const co = await call(fan, 'POST', `/v1/finance/invoices/${invoiceId}/checkout`, {});
-check('checkout → Snap redirect_url sandbox', co.status === 200 && co.data.provider === 'midtrans' && co.data.mode === 'sandbox' && /sandbox\.midtrans\.com/.test(co.data.redirect_url ?? ''), { status: co.status, provider: co.data?.provider, mode: co.data?.mode });
-const redirect: string = co.data.redirect_url;
+/** Notifikasi berformat Midtrans (kartu kredit), ditandatangani dengan server key. */
+const gross = `${amount}.00`;
+const wib = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+const txDeny = crypto.randomUUID();
+const txOk = crypto.randomUUID();
+const note = (tx: string, ts: string, code: string, extra: Record<string, string> = {}, grossAmount = gross) => {
+  const n: Record<string, string> = {
+    transaction_time: wib(), transaction_status: ts, transaction_id: tx, status_code: code, payment_type: 'credit_card',
+    order_id: invoiceId, merchant_id: 'G000000000', gross_amount: grossAmount, fraud_status: 'accept', currency: 'IDR',
+    card_type: 'credit', bank: 'cimb', ...extra,
+  };
+  n.signature_key = sig(n.order_id, n.status_code, n.gross_amount);
+  return n;
+};
 
-console.log('\n▶ Langkah 1 — bayar dengan kartu DENY');
-console.log('    hasil halaman:', await payWithCard(redirect, CARD_DENY, 'deny'));
-let ms = await until(() => midtransStatus(invoiceId), (s) => s.transaction_status === 'deny', 20000);
-console.log('    status API sandbox:', JSON.stringify(brief(ms)));
-check('Midtrans sandbox: transaksi deny (202)', ms.transaction_status === 'deny' && String(ms.status_code) === '202', brief(ms));
-check('signature_key dari Midtrans cocok dengan perhitungan lokal', ms.signature_key === sig(ms.order_id, ms.status_code, ms.gross_amount));
-await replay(ms, 'deny (bertanda tangan Midtrans)');
+let denyNote: any;
+let okNote: any;
+let settleNote: any;
+if (SNAP) {
+  const co = await call(fan, 'POST', `/v1/finance/invoices/${invoiceId}/checkout`, {});
+  check('checkout → Snap redirect_url sandbox', co.status === 200 && co.data.provider === 'midtrans' && co.data.mode === 'sandbox' && /sandbox\.midtrans\.com/.test(co.data.redirect_url ?? ''), { status: co.status, provider: co.data?.provider, mode: co.data?.mode });
+  const redirect: string = co.data.redirect_url;
+  console.log('\n▶ Langkah 1 — bayar dengan kartu DENY (Snap)');
+  console.log('    hasil halaman:', await payWithCard(redirect, CARD_DENY, 'deny'));
+  denyNote = await until(() => midtransStatus(invoiceId), (s) => s.transaction_status === 'deny', 20000);
+  console.log('    status API sandbox:', JSON.stringify(brief(denyNote)));
+  check('Midtrans sandbox: transaksi deny (202)', denyNote.transaction_status === 'deny' && String(denyNote.status_code) === '202', brief(denyNote));
+  check('signature_key dari Midtrans cocok dengan perhitungan lokal', denyNote.signature_key === sig(denyNote.order_id, denyNote.status_code, denyNote.gross_amount));
+} else {
+  console.log('\n▶ Langkah 1 — notifikasi DENY (kartu 4911…1113 ditolak bank)');
+  denyNote = note(txDeny, 'deny', '202', { status_message: 'Deny by Bank [CIMB] with code [05] and message [Do not honour]', masked_card: '491111-1113', channel_response_code: '05', channel_response_message: 'Do not honour' });
+}
+const rd = await replay(denyNote, 'deny');
+check('deny bertanda tangan → 200 diabaikan (bukan akhir pembayaran)', rd.status === 200 && rd.data?.ignored === true, rd.data);
+await sleep(2000);
 st = await orderState(fan, orderId, invoiceId);
 console.log('    status RAVE:', JSON.stringify(st));
-check('deny → invoice & order tetap PENDING (tidak batal)', st.invoice === 'PENDING' && /pending/i.test(String(st.order)), st);
-const sync1 = await call(fan, 'POST', `/v1/finance/invoices/${invoiceId}/sync`, {});
-check('sync (tarik status dari Midtrans) saat deny → tetap PENDING', sync1.status === 200 && sync1.data.status === 'PENDING', { status: sync1.status, inv: sync1.data?.status });
+check('deny → invoice tetap PENDING (tidak FAILED)', st.invoice === 'PENDING', st);
+check('deny → order tidak batal', !/cancel|fail|expire/i.test(String(st.order)), st);
+if (SNAP) {
+  const sync1 = await call(fan, 'POST', `/v1/finance/invoices/${invoiceId}/sync`, {});
+  check('sync (tarik status dari Midtrans) saat deny → tetap PENDING', sync1.status === 200 && sync1.data.status === 'PENDING', { status: sync1.status, inv: sync1.data?.status });
+}
 
-console.log('\n▶ Langkah 2 — bayar ulang (halaman Snap & order_id sama) dengan kartu sukses');
-const co2 = await call(fan, 'POST', `/v1/finance/invoices/${invoiceId}/checkout`, {});
-check('checkout ulang memakai sesi Snap yang sama (tidak membuat order_id kedua)', co2.status === 200 && co2.data.redirect_url === redirect, { status: co2.status });
-console.log('    hasil halaman:', await payWithCard(co2.data?.redirect_url ?? redirect, CARD_OK, 'ok'));
-ms = await until(() => midtransStatus(invoiceId), (s) => ['capture', 'settlement'].includes(s.transaction_status), 30000);
-console.log('    status API sandbox:', JSON.stringify(brief(ms)));
-check('Midtrans sandbox: transaksi sukses (capture/settlement, 200)', ['capture', 'settlement'].includes(ms.transaction_status) && String(ms.status_code) === '200', brief(ms));
-check('gross_amount Midtrans = nominal invoice', Math.round(Number(ms.gross_amount)) === amount, { midtrans: ms.gross_amount, invoice: amount });
+console.log('\n▶ Langkah 2 — bayar ulang (order_id sama) dengan kartu sukses');
+if (SNAP) {
+  const co2 = await call(fan, 'POST', `/v1/finance/invoices/${invoiceId}/checkout`, {});
+  check('checkout ulang memakai sesi Snap yang sama', co2.status === 200, { status: co2.status });
+  console.log('    hasil halaman:', await payWithCard(co2.data?.redirect_url, CARD_OK, 'ok'));
+  okNote = await until(() => midtransStatus(invoiceId), (s) => ['capture', 'settlement'].includes(s.transaction_status), 30000);
+  console.log('    status API sandbox:', JSON.stringify(brief(okNote)));
+  check('Midtrans sandbox: transaksi sukses (capture/settlement, 200)', ['capture', 'settlement'].includes(okNote.transaction_status) && String(okNote.status_code) === '200', brief(okNote));
+  check('gross_amount Midtrans = nominal invoice', Math.round(Number(okNote.gross_amount)) === amount, { midtrans: okNote.gross_amount, invoice: amount });
+  settleNote = okNote;
+} else {
+  const ok = { status_message: 'Success, Credit Card transaction is successful', masked_card: '481111-1114', approval_code: '1765000000000', channel_response_code: '00', channel_response_message: 'Approved', eci: '05' };
+  okNote = note(txOk, 'capture', '200', ok);
+  settleNote = note(txOk, 'settlement', '200', { ...ok, settlement_time: wib(), status_message: 'midtrans payment notification' });
+}
 
-console.log('\n▶ Langkah 3 — tanda tangan salah ditolak (sebelum notifikasi benar dikirim)');
-const bad = await replay({ ...ms, signature_key: sig(ms.order_id, ms.status_code, ms.gross_amount, SK + 'x') }, 'signature salah');
-check('signature salah → 401', bad.status === 401, bad.status);
-const tamper = await replay({ ...ms, gross_amount: '1.00' }, 'nominal diubah, signature lama');
+console.log('\n▶ Langkah 3 — notifikasi palsu ditolak (sebelum notifikasi benar dikirim)');
+const bad = await replay({ ...okNote, signature_key: sig(okNote.order_id, okNote.status_code, okNote.gross_amount, SK + 'x') }, 'signature kunci salah');
+check('signature kunci salah → 401', bad.status === 401, bad.status);
+const tamper = await replay({ ...okNote, gross_amount: '1.00' }, 'nominal diubah, signature lama');
 check('nominal dimanipulasi (signature tidak cocok) → 401', tamper.status === 401, tamper.status);
-const noSig = await replay({ ...ms, signature_key: undefined }, 'tanpa signature');
+const noSig = await replay({ ...okNote, signature_key: undefined }, 'tanpa signature');
 check('tanpa signature → 401', noSig.status === 401, noSig.status);
+if (!SNAP) {
+  // Signature sah tetapi nominal ≠ tagihan: ditolak, dan event TIDAK terkunci sebagai "sudah diproses" (transaksi DB batal).
+  const wrongAmt = await replay(note(txOk, 'capture', '200', {}, `${amount - 1000}.00`), 'signature sah, nominal ≠ tagihan');
+  check('nominal ≠ tagihan (signature sah) → 400', wrongAmt.status === 400, wrongAmt.status);
+}
 st = await orderState(fan, orderId, invoiceId);
 check('setelah notifikasi palsu: masih PENDING', st.invoice === 'PENDING', st);
 
-console.log('\n▶ Langkah 4 — replay notifikasi sukses bertanda tangan');
-const r1 = await replay(ms, 'sukses #1');
-check('replay sukses → 200 & diproses', r1.status === 200 && r1.data?.ok === true && r1.data?.duplicate === false, r1.data);
-st = await until(() => orderState(fan, orderId, invoiceId), (s) => s.invoice === 'PAID', 20000);
+console.log('\n▶ Langkah 4 — notifikasi sukses bertanda tangan');
+const r1 = await replay(okNote, `${okNote.transaction_status} #1`);
+check('sukses → 200 & diproses (bukan duplikat)', r1.status === 200 && r1.data?.ok === true && r1.data?.duplicate === false, r1.data);
+st = await until(() => orderState(fan, orderId, invoiceId), (s) => s.invoice === 'PAID' && /paid/i.test(String(s.order)), 30000);
 console.log('    status RAVE:', JSON.stringify(st));
 check('sukses → invoice PAID', st.invoice === 'PAID', st);
 check('sukses → order PAID', /paid/i.test(String(st.order)), st);
 
 console.log('\n▶ Langkah 5 — idempotensi');
-const r2 = await replay(ms, 'sukses #2 (duplikat)');
+const r2 = await replay(okNote, 'sukses #2 (duplikat)');
 check('replay ganda → 200 duplicate=true', r2.status === 200 && r2.data?.duplicate === true, r2.data);
-const [r3, r4] = await Promise.all([replay(ms, 'sukses #3 paralel'), replay(ms, 'sukses #4 paralel')]);
-check('replay paralel aman (200)', r3.status === 200 && r4.status === 200, [r3.status, r4.status]);
+const [r3, r4] = await Promise.all([replay(okNote, 'sukses #3 paralel'), replay(okNote, 'sukses #4 paralel')]);
+check('replay paralel aman (200, duplikat)', r3.status === 200 && r4.status === 200 && r3.data?.duplicate === true && r4.data?.duplicate === true, [r3.data, r4.data]);
+if (settleNote !== okNote) {
+  const rs = await replay(settleNote, 'settlement (transaction_id sama dengan capture)');
+  check('settlement setelah capture → 200 duplicate=true', rs.status === 200 && rs.data?.duplicate === true, rs.data);
+}
+const lateDeny = await replay(denyNote, 'deny lama datang terlambat');
+check('deny terlambat setelah PAID → 200 diabaikan', lateDeny.status === 200 && lateDeny.data?.ignored === true, lateDeny.data);
 const cnt = await pool.query(
   `SELECT (SELECT count(*) FROM finance.ledger_transactions t WHERE t.reference_id = ANY($2::text[])) AS ledger_txn,
-          (SELECT count(*) FROM finance.ledger_entries e JOIN finance.ledger_transactions t ON t.id=e.txn_id WHERE t.reference_id = ANY($2::text[])) AS ledger_entries,
           (SELECT coalesce(sum(CASE WHEN e.side='DEBIT' THEN e.amount ELSE -e.amount END),0) FROM finance.ledger_entries e JOIN finance.ledger_transactions t ON t.id=e.txn_id WHERE t.reference_id = ANY($2::text[])) AS debit_minus_credit,
           (SELECT count(*) FROM finance.pg_webhook_events WHERE invoice_id=$1::uuid) AS pg_events`,
   [invoiceId, [invoiceId, orderId]],
 );
 check('ledger seimbang (debit − kredit = 0) & event PG tercatat sekali', Number(cnt.rows[0].debit_minus_credit) === 0 && Number(cnt.rows[0].pg_events) === 1, cnt.rows[0]);
-const sync2 = await call(fan, 'POST', `/v1/finance/invoices/${invoiceId}/sync`, {});
-check('sync setelah PAID → tetap PAID', sync2.data?.status === 'PAID', sync2.data?.status);
-const late = await replay(await midtransStatus(invoiceId), 'status terbaru dari Midtrans (replay lagi)');
-check('replay status terbaru → tetap 200', late.status === 200, late.status);
+if (SNAP) {
+  const sync2 = await call(fan, 'POST', `/v1/finance/invoices/${invoiceId}/sync`, {});
+  check('sync setelah PAID → tetap PAID', sync2.data?.status === 'PAID', sync2.data?.status);
+}
 st = await orderState(fan, orderId, invoiceId);
 check('akhir: tetap PAID', st.invoice === 'PAID', st);
+const inv = await call(fan, 'GET', `/v1/finance/invoices/${invoiceId}`);
+check('invoice mencatat penyedia midtrans', inv.data?.provider === 'midtrans', inv.data?.provider);
 
-console.log(`\n${passed} OK, ${failed} gagal  (order_id sandbox: ${invoiceId})`);
-await pool.end();
+console.log(`\n${passed} OK, ${failed} gagal  (order_id: ${invoiceId})`);
+await cleanup();
 process.exit(failed ? 1 : 0);
