@@ -651,6 +651,7 @@ const admin = {
     head: ['Wallet & rekening', 'Nama KYC', 'Alasan', 'Penarikan tertahan', ''],
     reason: { name_mismatch: 'Nama tidak cocok', organization: 'Rekening organisasi (belum ada KYB)', kyc_name_unavailable: 'Nama KYC tidak terbaca' } as Record<string, string>,
     noKyc: 'Tidak ada (organisasi)',
+    noKycRead: 'Tidak terbaca',
     emptyTitle: 'Tidak ada rekening menunggu tinjauan',
     emptyBody: 'Rekening dengan nama tidak cocok muncul di sini.',
     approveTitle: 'Setujui rekening',

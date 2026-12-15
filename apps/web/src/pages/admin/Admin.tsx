@@ -1105,7 +1105,7 @@ function BankReviewQueue() {
                   {r.bank} {r.number} · <span className="font-mono">{r.party_id.slice(0, 8)}</span>
                 </p>
               </td>
-              <td className="px-4 py-3">{r.kyc_name ?? <span className="text-xs text-b2b-muted">{t.noKyc}</span>}</td>
+              <td className="px-4 py-3">{r.kyc_name ?? <span className="text-xs text-b2b-muted">{r.review_reason === 'organization' ? t.noKyc : t.noKycRead}</span>}</td>
               <td className="px-4 py-3 text-xs">{r.review_reason ? t.reason[r.review_reason] ?? r.review_reason : ''}</td>
               <td className="px-4 py-3 tabular-nums">{r.open_payouts}</td>
               <td className="px-4 py-3 text-right">
@@ -1129,7 +1129,7 @@ function BankReviewQueue() {
       {acting && (
         <Modal open onClose={() => setActing(null)} title={acting.kind === 'approve' ? t.approveTitle : t.rejectTitle}>
           <div className="space-y-4 text-sm">
-            <p>{t.body(acting.row.holder, acting.row.kyc_name ?? t.noKyc)}</p>
+            <p>{t.body(acting.row.holder, acting.row.kyc_name ?? (acting.row.review_reason === 'organization' ? t.noKyc : t.noKycRead))}</p>
             <Field label={acting.kind === 'approve' ? t.note : t.reason2} hint={d.common.auditHint}>
               <Textarea value={text} onChange={(e) => setText(e.target.value)} />
             </Field>

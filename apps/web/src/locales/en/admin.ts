@@ -649,6 +649,7 @@ const admin: Shape<typeof id> = {
     head: ['Wallet & account', 'KYC name', 'Reason', 'Held withdrawals', ''],
     reason: { name_mismatch: 'Name mismatch', organization: 'Organisation account (no KYB yet)', kyc_name_unavailable: 'KYC name unavailable' },
     noKyc: 'None (organisation)',
+    noKycRead: 'Could not be read',
     emptyTitle: 'No accounts awaiting review',
     emptyBody: 'Accounts with a mismatched name appear here.',
     approveTitle: 'Approve account',
