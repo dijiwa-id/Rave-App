@@ -9,7 +9,7 @@ import { api, fmt } from '@/lib/api';
 import { WEB_VERSION } from '@/lib/version';
 import { RAVE_SERVICES, SERVICE_TYPES, serviceHref } from '@/lib/raveServices';
 import { useDict } from '@/lib/i18n';
-import type { AdminPayoutRow, AdminRefundRow, Dispute, Me, MemberType, PayoutStatus, Release, TicketRefundReason } from '@/lib/types';
+import type { AdminBankAccountRow, AdminPayoutRow, AdminRefundRow, Dispute, Me, MemberType, PayoutStatus, Release, TicketRefundReason } from '@/lib/types';
 import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Textarea, toast } from '@/components/ui';
 import { Empty, QueryState, Table } from '@/components/b2b/common';
 import { ChoiceCards, CopyText, DetailHeader, DetailNotice, DetailSection, Initial, KV, MiniStat, ModalActions, ReasonDialog, StatStrip } from '@/components/b2b/AdminDetail';
@@ -995,6 +995,7 @@ function PayoutQueue() {
                 <td className="px-4 py-3">
                   <Badge tone={PAYOUT_STATUS_TONE[r.status]}>{t.status[r.status]}</Badge>
                   {held && <span className="mt-1 block text-xs text-b2b-muted">{t.heldUntil(fmt.dateTime(r.hold_until!))}</span>}
+                  {(r.bank_review === 'needs_review' || r.bank_review === 'rejected') && <span className="mt-1 block text-xs font-semibold text-amber-700">{d.bankReview.heldReview}</span>}
                 </td>
                 <td className="px-4 py-3 text-xs whitespace-nowrap">{fmt.dateTime(r.created_at)}</td>
                 <td className="px-4 py-3 text-right">
@@ -1005,12 +1006,12 @@ function PayoutQueue() {
                       <Button size="sm" variant="outline-ink" onClick={() => { setText(''); setActing({ row: r, kind: 'reject' }); }}>
                         {d.common.reject}
                       </Button>
-                      {r.status === 'PENDING_APPROVAL' && (
+                      {r.status === 'PENDING_APPROVAL' && r.bank_review !== 'needs_review' && r.bank_review !== 'rejected' && (
                         <Button size="sm" variant="ink" onClick={() => { setText(''); setActing({ row: r, kind: 'approve' }); }}>
                           {d.common.approve}
                         </Button>
                       )}
-                      {r.status === 'REQUESTED' && !held && q.data && !q.data.auto_complete && (
+                      {r.status === 'REQUESTED' && !held && r.bank_review !== 'needs_review' && r.bank_review !== 'rejected' && q.data && !q.data.auto_complete && (
                         <Button size="sm" variant="ink" onClick={() => { setText(''); setAccount(null); setActing({ row: r, kind: 'complete' }); }}>
                           {t.markTransferred}
                         </Button>
@@ -1062,6 +1063,89 @@ function PayoutQueue() {
   );
 }
 
+/** Antrean tinjauan rekening (#10): nama pemilik rekening vs nama KYC. Admin tidak boleh memutus rekening miliknya sendiri. */
+function BankReviewQueue() {
+  const d = useDict('admin');
+  const t = d.bankReview;
+  const qc = useQueryClient();
+  const me = useAuth((s) => s.user);
+  const canDecide = can(me, 'finance.payout');
+  const [acting, setActing] = useState<{ row: AdminBankAccountRow; kind: 'approve' | 'reject' } | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const q = useQuery({ queryKey: ['admin-bank-review'], queryFn: () => api<{ data: AdminBankAccountRow[] }>('/v1/admin/finance/bank-accounts', { query: { status: 'needs_review' } }) });
+  const mine = (r: AdminBankAccountRow) => !!me && (r.party_id === me.id || me.orgs.some((o) => o.id === r.party_id));
+  async function submit() {
+    if (!acting) return;
+    setBusy(true);
+    try {
+      await api(`/v1/admin/finance/bank-accounts/${acting.row.party_id}/decision`, { body: { decision: acting.kind, note: text.trim() || undefined } });
+      toast.success(acting.kind === 'approve' ? t.toastApproved : t.toastRejected);
+      qc.invalidateQueries({ queryKey: ['admin-bank-review'] });
+      qc.invalidateQueries({ queryKey: ['admin-payouts'] });
+      setActing(null);
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card title={t.title} className="mt-6">
+      <p className="-mt-1 mb-4 text-sm text-b2b-muted">{t.subtitle}</p>
+      <QueryState q={q} empty={q.data && !q.data.data.length ? <Empty title={t.emptyTitle} body={t.emptyBody} /> : undefined}>
+        <Table head={[...t.head]}>
+          {q.data?.data.map((r) => (
+            <tr key={r.party_id}>
+              <td className="px-4 py-3">
+                <p className="font-bold">{r.holder}</p>
+                <p className="text-xs text-b2b-muted">
+                  {r.bank} {r.number} · <span className="font-mono">{r.party_id.slice(0, 8)}</span>
+                </p>
+              </td>
+              <td className="px-4 py-3">{r.kyc_name ?? <span className="text-xs text-b2b-muted">{t.noKyc}</span>}</td>
+              <td className="px-4 py-3 text-xs">{r.review_reason ? t.reason[r.review_reason] ?? r.review_reason : ''}</td>
+              <td className="px-4 py-3 tabular-nums">{r.open_payouts}</td>
+              <td className="px-4 py-3 text-right">
+                {canDecide && (mine(r) ? (
+                  <span className="text-xs text-b2b-muted">{t.selfNote}</span>
+                ) : (
+                  <span className="inline-flex gap-2">
+                    <Button size="sm" variant="outline-ink" onClick={() => { setText(''); setActing({ row: r, kind: 'reject' }); }}>
+                      {d.common.reject}
+                    </Button>
+                    <Button size="sm" variant="ink" onClick={() => { setText(''); setActing({ row: r, kind: 'approve' }); }}>
+                      {d.common.approve}
+                    </Button>
+                  </span>
+                ))}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </QueryState>
+      {acting && (
+        <Modal open onClose={() => setActing(null)} title={acting.kind === 'approve' ? t.approveTitle : t.rejectTitle}>
+          <div className="space-y-4 text-sm">
+            <p>{t.body(acting.row.holder, acting.row.kyc_name ?? t.noKyc)}</p>
+            <Field label={acting.kind === 'approve' ? t.note : t.reason2} hint={d.common.auditHint}>
+              <Textarea value={text} onChange={(e) => setText(e.target.value)} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline-ink" onClick={() => setActing(null)}>
+                {d.common.cancel}
+              </Button>
+              <Button variant={acting.kind === 'reject' ? 'danger' : 'ink'} loading={busy} disabled={acting.kind === 'reject' && text.trim().length < 5} onClick={submit}>
+                {acting.kind === 'approve' ? d.common.approve : d.common.reject}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </Card>
+  );
+}
+
 export function AdminFinance() {
   const t = useDict('admin').finance;
   const svcName = useDict('admin').services.items.finance.name;
@@ -1097,6 +1181,7 @@ export function AdminFinance() {
         )}
       </QueryState>
       <PayoutQueue />
+      <BankReviewQueue />
       <RefundQueue />
       <div className="mt-6 grid gap-6 lg:grid-cols-[380px_1fr]">
         <Card title={t.balances}>
