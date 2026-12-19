@@ -115,6 +115,33 @@ case "${BO:-none}" in
   *) err "BACKUP_OFFSITE='$BO' tidak dikenal (none|dir|s3|rclone)" ;;
 esac
 
+# 6b. Object storage (ADR-0006, docs/DEPLOYMENT.md §Object storage). Driver local = tidak ada bucket → dilewati.
+SD="$(get STORAGE_DRIVER)"; SD="${SD:-local}"
+case "$SD" in
+  local) ok "STORAGE_DRIVER=local — object storage dilewati (upload di volume storage)" ;;
+  s3)
+    miss=(); for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do [ -n "$(get "$k")" ] || miss+=("$k"); done
+    if [ ${#miss[@]} -gt 0 ]; then err "STORAGE_DRIVER=s3 tetapi ${miss[*]} kosong"
+    elif [[ "$(get S3_ENDPOINT)" != https://* ]]; then err "S3_ENDPOINT wajib https:// di produksi"
+    elif [ -n "$(get S3_PUBLIC_ENDPOINT)" ] && [[ "$(get S3_PUBLIC_ENDPOINT)" != https://* ]]; then err "S3_PUBLIC_ENDPOINT wajib https:// di produksi"
+    else
+      S3R="$(get S3_REGION)"
+      ok "STORAGE_DRIVER=s3: variabel wajib terisi (bucket $(get S3_BUCKET), region ${S3R:-auto})"
+      if [ ! -d "$ROOT/node_modules/tsx" ]; then warn "uji koneksi bucket dilewati — dependensi dev (tsx) belum terpasang di sini; jalankan 'npm run storage:migrate -- --check' dari mesin yang punya node_modules"
+      else
+        # Env hanya untuk proses ini; hasil hanya langkah (PUT/HEAD/GET/DELETE ok/GAGAL) — tidak ada URL, kunci, atau kredensial.
+        out="$(env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${NODE_EXTRA_CA_CERTS:+NODE_EXTRA_CA_CERTS="$NODE_EXTRA_CA_CERTS"} STORAGE_DRIVER=s3 \
+          S3_ENDPOINT="$(get S3_ENDPOINT)" S3_BUCKET="$(get S3_BUCKET)" S3_ACCESS_KEY_ID="$(get S3_ACCESS_KEY_ID)" S3_SECRET_ACCESS_KEY="$(get S3_SECRET_ACCESS_KEY)" \
+          S3_REGION="$(get S3_REGION)" S3_PATH_STYLE="$(get S3_PATH_STYLE)" \
+          timeout 60 node --import tsx scripts/storage-migrate.ts --check 2>&1)"; rc=$?
+        if [ $rc -eq 0 ]; then ok "bucket S3 dapat dijangkau: $(echo "$out" | head -4 | tr '\n' ' ')"
+        else # hanya baris berformat dikenal (langkah/konfigurasi) — jejak stack & nilai env tidak ditampilkan
+          err "uji koneksi bucket S3 GAGAL (kode $rc): $(echo "$out" | grep -E '^(PUT|HEAD|GET|DELETE|koneksi|konfigurasi)' | head -6 | tr '\n' ' ')— ulangi manual: npm run storage:migrate -- --check"; fi
+      fi
+    fi ;;
+  *) err "STORAGE_DRIVER='$SD' tidak dikenal (local|s3)" ;;
+esac
+
 # 7. Compose valid
 if command -v docker >/dev/null; then
   if docker compose -f docker-compose.prod.yml --env-file "$ENV_FILE" config -q 2>/tmp/rave-preflight.$$; then ok "docker-compose.prod.yml valid"
