@@ -1417,7 +1417,15 @@ const b2b = {
       artistFallback: 'artis',
     },
     checkin: {
-      tabs: { aria: 'Bagian check-in', scan: 'Pindai', attendance: 'Kehadiran', offline: 'Perangkat offline', history: 'Riwayat' },
+      tabs: {
+        aria: 'Bagian check-in',
+        scan: 'Pindai',
+        attendance: 'Kehadiran',
+        offline: 'Perangkat offline',
+        history: 'Riwayat',
+        conflictBanner: (n: number) => `${n} scan offline bermasalah saat sinkron — periksa sebelum gate dilanjutkan.`,
+        conflictGo: 'Lihat konflik',
+      },
       reason: {
         INVALID: 'Tiket tidak valid',
         DUPLICATE: 'Sudah check-in sebelumnya',

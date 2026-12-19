@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, CalendarClock, Check, ChevronDown, FileDown, Minus, Receipt, Sparkles, TrendingDown } from 'lucide-react';
 import { api, fmt, forceRefresh } from '@/lib/api';
@@ -73,7 +74,9 @@ function RavePro({ org, picker }: { org: OrgClaim; picker?: ReactNode }) {
   const qc = useQueryClient();
   const key = ['pro', org.id];
   const q = useQuery({ queryKey: key, queryFn: () => api<ProOrgState>(`/v1/pro/orgs/${org.id}`) });
-  const [tab, setTab] = useTabParam<ProTab>('tab', PRO_TABS, 'plans');
+  // Kembali dari Midtrans (?invoice=) → langsung ke Tagihan agar PayInvoice/useInvoiceSync berjalan seperti semula.
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useTabParam<ProTab>('tab', PRO_TABS, sp.get('invoice') ? 'billing' : 'plans');
   const [cycle, setCycle] = useState<BillingCycle>('YEARLY');
   const [action, setAction] = useState<Action>(null);
   const reload = async () => {
@@ -83,6 +86,15 @@ function RavePro({ org, picker }: { org: OrgClaim; picker?: ReactNode }) {
   const st = q.data;
   const sub = st?.subscription?.entitled ? st.subscription : null;
   const cat = st?.catalog;
+  // Ada invoice menunggu bayar & tab belum dipilih → buka Tagihan sekali (replace, tanpa loop).
+  const autoBilling = useRef(false);
+  const hasTabParam = sp.has('tab');
+  const pendingId = st?.pending_order?.invoice ? st.pending_order.id : null;
+  useEffect(() => {
+    if (!pendingId || hasTabParam || autoBilling.current) return;
+    autoBilling.current = true;
+    setTab('billing', undefined, { replace: true });
+  }, [pendingId, hasTabParam, setTab]);
   const side: 'promotor' | 'artist' = org.type === 'PROMOTOR' || org.type === 'VENUE' ? 'promotor' : 'artist';
 
   return (

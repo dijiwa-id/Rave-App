@@ -55,6 +55,7 @@ export default function Checkin() {
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<SyncResult[]>([]);
   const [camera, setCamera] = useState(false);
+  const camLast = useRef({ payload: '', at: 0 }); // cooldown scan kamera bertahan lintas tab
   const [tab, setTab] = useTabParam<CheckinTab>('tab', CHECKIN_TABS, 'scan');
 
   useEffect(() => {
@@ -167,6 +168,34 @@ export default function Checkin() {
   const draining = useRef(false);
   const gateRef = useRef(gate);
   gateRef.current = gate;
+
+  // Scanner kabel (keyboard wedge) saat operator sedang di tab lain: rangkaian ketikan cepat + Enter tidak boleh hilang —
+  // payload diantrekan lalu operator dikembalikan ke tab Pindai.
+  const wedge = useRef({ buf: '', at: 0 });
+  useEffect(() => {
+    if (tab === 'scan' || !id) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      const w = wedge.current;
+      const now = Date.now();
+      if (e.key === 'Enter') {
+        const p = w.buf;
+        w.buf = '';
+        if (p.length >= 8) {
+          queue.current.push(p);
+          void drain();
+          setTab('scan', undefined, { replace: true });
+        }
+        return;
+      }
+      if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+      w.buf = now - w.at > 80 ? e.key : w.buf + e.key;
+      w.at = now;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   function check(e: React.FormEvent) {
     e.preventDefault();
@@ -287,7 +316,7 @@ export default function Checkin() {
             </form>
             {camera && (
               <div className="mt-4">
-                <QrCameraScanner onScan={onCameraScan} labels={{ denied: t.cameraDenied, unavailable: t.cameraUnavailable, hint: t.cameraHint }} />
+                <QrCameraScanner lastRef={camLast} onScan={onCameraScan} labels={{ denied: t.cameraDenied, unavailable: t.cameraUnavailable, hint: t.cameraHint }} />
               </div>
             )}
           </Card>
@@ -425,6 +454,14 @@ export default function Checkin() {
         <Stat label={t.sold} value={fmt.num(stats.data?.sold)} />
         <Stat label={t.entered} value={fmt.num(stats.data?.checked_in)} hint={stats.data?.sold ? `${Math.round((stats.data.checked_in / stats.data.sold) * 100)}%` : undefined} />
       </div>
+      {!!conflicts.length && tab !== 'history' && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border border-red-500/60 bg-red-500/10 p-3 text-sm text-b2b-ink" role="alert">
+          <span className="font-semibold">{t.tabs.conflictBanner(conflicts.length)}</span>
+          <Button variant="ink" size="sm" onClick={() => setTab('history')}>
+            {t.tabs.conflictGo}
+          </Button>
+        </div>
+      )}
       <Tabs label={t.tabs.aria} value={tab} onChange={(v, o) => setTab(v as CheckinTab, undefined, o)} tabs={tabs} />
     </div>
   );

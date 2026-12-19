@@ -1417,7 +1417,15 @@ const b2b: Shape<typeof id> = {
       artistFallback: 'the artist',
     },
     checkin: {
-      tabs: { aria: 'Check-in sections', scan: 'Scan', attendance: 'Attendance', offline: 'Offline device', history: 'History' },
+      tabs: {
+        aria: 'Check-in sections',
+        scan: 'Scan',
+        attendance: 'Attendance',
+        offline: 'Offline device',
+        history: 'History',
+        conflictBanner: (n: number) => `${n} offline scan(s) had problems while syncing — review before continuing at the gate.`,
+        conflictGo: 'View conflicts',
+      },
       reason: {
         INVALID: 'Invalid ticket',
         DUPLICATE: 'Already checked in',
