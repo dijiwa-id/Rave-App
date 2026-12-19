@@ -44,14 +44,12 @@ export function ChangeHistory({
       ? JSON.stringify(v, null, 2)
       : fmtSetting(v, def);
   return (
-    <Card
-      title={
-        <span className="flex items-center gap-2">
+    <Card>
+      <header className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-dashed border-b2b-line pb-3">
+        <h2 className="flex items-center gap-2 text-base font-bold text-b2b-ink">
           <History className="size-4" /> {t.historyTitle}
-        </span>
-      }
-      action={
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        </h2>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
           <Select
             value={k}
             onChange={(e) => setK(e.target.value)}
@@ -81,8 +79,7 @@ export function ChangeHistory({
             </Select>
           </label>
         </div>
-      }
-    >
+      </header>
       <QueryState
         q={q}
         empty={
