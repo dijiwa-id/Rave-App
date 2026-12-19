@@ -18,7 +18,7 @@ const post = (app: Awaited<ReturnType<typeof build>>, events: unknown[]) =>
   app.inject({ method: 'POST', url: '/v1/platform/telemetry', headers: { 'content-type': 'application/json' }, payload: { v: 1, events } });
 const metrics = async (app: Awaited<ReturnType<typeof build>>) => (await app.inject({ method: 'GET', url: '/metrics' })).body;
 
-const VITAL = { t: 'vital', name: 'LCP', value: 3100, route: '/artists/:id' };
+const VITAL = { t: 'vital', name: 'LCP', value: 3100, route: '/app/artist/:idOrSlug' };
 const ERR = { t: 'error', source: 'onerror', type: 'TypeError', message: 'x is undefined', route: '/app', stack: 'TypeError: x\n    at f (/assets/a.js:1:2)' };
 
 describe('registri pengaturan observabilitas', () => {
@@ -76,7 +76,7 @@ describe('POST /v1/platform/telemetry', () => {
     const r = await post(app, [VITAL, { t: 'vital', name: 'CLS', value: 0.02, route: '/app' }, { t: 'playback', outcome: 'ok', ms: 640 }, { t: 'playback', outcome: 'fail', reason: 'server' }, ERR]);
     expect(r.statusCode).toBe(204);
     const m = await metrics(app);
-    expect(m).toContain('rave_web_vitals_total{service="platform",metric="LCP",rating="needs-improvement",route="/artists/:id"} 1');
+    expect(m).toContain('rave_web_vitals_total{service="platform",metric="LCP",rating="needs-improvement",route="/app/artist/:idOrSlug"} 1');
     expect(m).toContain('rave_web_vitals_total{service="platform",metric="CLS",rating="good",route="/app"} 1');
     expect(m).toContain('rave_web_lcp_ms_count{service="platform"} 1');
     expect(m).toContain('rave_web_playback_start_total{service="platform",outcome="ok",reason="none"} 1');
@@ -92,7 +92,22 @@ describe('POST /v1/platform/telemetry', () => {
     await post(app, [{ ...VITAL, route: 'https://x.test/s/t/Ab3dEf6hIj9lMn2pQr5tUv8x?token=SECRET' }]);
     const m = await metrics(app);
     expect(m).not.toMatch(/SECRET|Ab3dEf6hIj9lMn2pQr5tUv8x|x\.test/);
-    expect(m).toContain('route="/s/t/:id"');
+    expect(m).toContain('route="other"');
+    await app.close();
+  });
+
+  it('M1: 400 rute acak dari klien tidak menambah deret; rute sah tetap tercatat', async () => {
+    settings.apply({ 'observability.web_rum_enabled': true });
+    const app = await build();
+    for (let i = 0; i < 40; i++) await post(app, Array.from({ length: 10 }, (_, j) => ({ ...VITAL, route: `/acak-${i}-${j}/x` })));
+    await post(app, [{ ...VITAL, route: '/' }, { ...VITAL, route: '/app/artist/:idOrSlug' }]);
+    const m = await metrics(app);
+    const series = m.match(/^rave_web_vitals_total\{/gm) ?? [];
+    expect(series.length).toBeLessThanOrEqual(3); // other, /, /app/artist/:idOrSlug
+    expect(m).toContain('metric="LCP",rating="needs-improvement",route="other"} 400');
+    expect(m).toMatch(/route="\/"\} 1/);
+    expect(m).toContain('route="/app/artist/:idOrSlug"');
+    expect(m).not.toContain('acak');
     await app.close();
   });
 

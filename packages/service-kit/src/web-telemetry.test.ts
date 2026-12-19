@@ -97,6 +97,20 @@ describe('error web', () => {
     expect(ev.user).toBeUndefined();
   });
 
+  it('M2: path relatif ber-query/fragmen, URL absolut & nama berkas di stack dibersihkan di server; tag web-unverified', () => {
+    const ev: any = buildWebEvent({
+      source: 'unhandledrejection',
+      type: 'TypeError',
+      message: 'Failed to fetch /v1/x?code=123456 lalu https://h.example/v1/a/b/c?token=SEC#frag dan /s/t/abc#TOKENFRAG',
+      stack: 'TypeError: x\n    at f (https://h/assets/a-081234567890.js:1:1)',
+      route: '/app',
+    });
+    const raw = JSON.stringify(ev);
+    for (const bad of ['123456', 'SEC', 'TOKENFRAG', 'code=', 'token=', 'h.example', '081234567890']) expect(raw).not.toContain(bad);
+    expect(ev.exception.values[0].value).toContain('Failed to fetch /v1/x');
+    expect(ev.tags).toMatchObject({ source: 'web-unverified', kind: 'unhandledrejection' });
+  });
+
   it('reportWebError: tanpa DSN false; dengan DSN terkirim, dedupe & cap laju terpisah', async () => {
     const input = { source: 'onerror' as const, type: 'Error', message: 'boom', route: '/app' };
     expect(reportWebError(input)).toBe(false);

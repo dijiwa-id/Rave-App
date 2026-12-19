@@ -1,9 +1,9 @@
-import { normalizeRoutePath } from '@rave/domain';
+import { canonicalWebRoute, normalizeRoutePath } from '@rave/domain';
 import { metricInc, metricObserve, reportWebError, settings, z } from '@rave/service-kit';
 import type { FastifyInstance } from 'fastify';
 
 /**
- * Ingest telemetri web (#37 tahap 2): `POST /v1/platform/telemetry` — publik (tanpa login), SELALU 204 untuk klien.
+ * Ingest telemetri web (#37 tahap 2): `POST /v1/platform/telemetry` — publik (tanpa login). Balasan: 204 (diterima, atau saklar mati), 400 (skema tidak valid), 413 (> 16 KB).
  * Mati bawaan: dua saklar pengaturan platform (observability.*). Payload tak tepercaya → divalidasi ketat, dibatasi
  * ukurannya, dan error di-scrub ulang (service-kit/scrub) sebelum ke vendor. Hanya agregat anonim yang disimpan
  * (metrik Prometheus berkardinalitas terbatas); tidak ada baris DB, IP, user id, maupun User-Agent yang dicatat.
@@ -50,7 +50,7 @@ export function ingest(events: TelemetryEvent[], flags: { rum: boolean; errors: 
   let n = 0;
   for (const e of events) {
     if (e.t === 'vital' && flags.rum) {
-      const r = normalizeRoutePath(e.route);
+      const r = canonicalWebRoute(normalizeRoutePath(e.route)); // allowlist pola rute router; selain itu `other` (cegah ledakan kardinalitas)
       metricInc('rave_web_vitals_total', 'Pengukuran web-vitals dari browser (sampel) menurut rating & rute berpola.', { metric: e.name, rating: vitalRating(e.name, e.value), route: r });
       const h = HIST[e.name]!;
       metricObserve(h.metric, `Distribusi ${e.name} dari browser (sampel).`, h.buckets, {}, e.value);

@@ -573,7 +573,11 @@ maks 300 karakter, stack tanpa origin/query, **pola rute** seperti `/artists/:id
 header, cookie (`credentials: 'omit'`, tanpa `Authorization`), localStorage. Server tidak menyimpan baris DB, IP, atau User-Agent dari endpoint ini; hanya agregat Prometheus.
 Scrub dua lapis dengan aturan yang sama (`@rave/domain` `redact.ts`, dipakai `service-kit/scrub.ts` dan web): di browser sebelum keluar, lalu di server sebelum ke vendor.
 Pagar klien: <= 10 batch/menit, <= 5 error/menit & 20/halaman, pesan identik sekali per halaman, kebisingan (ResizeObserver, Failed to fetch, ekstensi browser, chunk usang, ApiError 4xx) diabaikan.
-Pagar server: body <= 16 KB, skema ketat (<= 10 event), rute dinormalisasi ulang, <= 300 deret per metrik. Gateway: kelas rate `telemetry` 60 req/mnt per IP (bucket sendiri, tidak memakan kuota API umum).
+Pagar server: body <= 16 KB, skema ketat (<= 10 event), label `route` hanya dari allowlist pola rute router (`WEB_ROUTE_PATTERNS` di `@rave/domain`, dijaga tes agar sinkron dengan router; selain itu `other`), URL/path berquery di pesan error dibuang di klien dan server, <= 300 deret per metrik. Balasan ingest: **204** (diterima, atau saklar mati: tidak diproses), **400** (skema tidak valid, hanya bila saklar hidup), **413** (> 16 KB). Event error ke vendor diberi tag `source: web-unverified` (berasal dari browser anonim, tak terverifikasi).
+
+> **RUM bukan sumber alert kritis.** Data browser anonim, tersampel, dan bisa dipalsukan/diracuni siapa pun; alert paging (checkout, webhook pembayaran, playback server, upstream 503/504) berbasis metrik server. Metrik `rave_web_*` untuk tren dan investigasi, bukan dasar keputusan uang.
+>
+> **Privasi:** sebelum saklar RUM atau error web dinyalakan di produksi, tambahkan pemberitahuan di Kebijakan Privasi (dokumen belum ada; `/privasi` masih halaman naskah) yang menyebut telemetri performa/error anonim, tujuan, dan retensi. Jangan nyalakan sebelum itu. Gateway: kelas rate `telemetry` 60 req/mnt per IP (bucket sendiri, tidak memakan kuota API umum).
 
 ### Metrik baru (label `service`)
 

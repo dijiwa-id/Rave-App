@@ -1,4 +1,4 @@
-import { normalizeRoutePath, redactString } from '@rave/domain';
+import { normalizeRoutePath, redactString, stripUrls } from '@rave/domain';
 
 /**
  * Pelapor error browser (#37 tahap 2): window.onerror, unhandledrejection, dan error boundary rute. Tanpa dependensi.
@@ -18,14 +18,6 @@ export interface ClientErrorPayload {
 
 const MAX_MESSAGE = 300;
 const MAX_STACK = 2000;
-
-/** URL di teks bebas → hanya 2 segmen path pertama (origin, query, hash, dan segmen berikutnya dibuang: bisa memuat token). */
-export function stripUrls(s: string): string {
-  return s.replace(/\bhttps?:\/\/[^\s/)'"]+((?:\/[^\s/?#)'"]*)*)[^\s)'"]*/gi, (_m, path: string) => {
-    const segs = path.split('/').filter(Boolean).slice(0, 2);
-    return segs.length ? '/' + segs.join('/') + (path.split('/').filter(Boolean).length > 2 ? '/…' : '') : '[url]';
-  });
-}
 
 export function scrubMessage(s: string): string {
   return redactString(stripUrls(String(s ?? '')), () => '[email]', MAX_MESSAGE);
@@ -95,3 +87,5 @@ export function installClientErrors(report: (p: ClientErrorPayload) => void, get
     win.removeEventListener('unhandledrejection', onRejection);
   };
 }
+
+export { stripUrls };

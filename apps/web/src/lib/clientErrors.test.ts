@@ -7,6 +7,10 @@ describe('scrub di browser', () => {
     expect(s).not.toMatch(/SECRET|rave\.example|uuid-1|token=/);
     expect(s).toContain('/v1/ticketing/…');
   });
+  it('path relatif ber-query dan fragmen ikut dibuang', () => {
+    expect(scrubMessage('Failed to fetch /v1/x?code=123456')).toBe('Failed to fetch /v1/x');
+    expect(scrubMessage('gagal /a/b/c/d#tokenrahasia')).not.toContain('tokenrahasia');
+  });
   it('pesan: email, telepon, JWT, Bearer, angka panjang', () => {
     const s = scrubMessage('x budi@contoh.id 081234567890 Bearer abcdefghijkl eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefgh 3201234567890123');
     for (const bad of ['budi@contoh.id', '081234567890', 'abcdefghijkl', 'eyJhbGci', '3201234567890123']) expect(s).not.toContain(bad);

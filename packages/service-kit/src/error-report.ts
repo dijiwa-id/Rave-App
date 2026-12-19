@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { normalizeRoutePath } from '@rave/domain';
+import { normalizeRoutePath, stripUrls } from '@rave/domain';
 import type { FastifyRequest } from 'fastify';
 import { INSTANCE_ID } from './config.js';
 import { currentRequestId } from './request-context.js';
@@ -185,7 +185,7 @@ export function parseBrowserStack(stack: string | undefined) {
     } catch {
       file = file.split(/[?#]/)[0]!;
     }
-    out.push({ function: m[1] ? scrubString(m[1]).slice(0, 80) : undefined, filename: file.slice(0, 120), lineno: Number(m[3]), colno: Number(m[4]) });
+    out.push({ function: m[1] ? scrubString(m[1]).slice(0, 80) : undefined, filename: scrubString(file).slice(0, 120), lineno: Number(m[3]), colno: Number(m[4]) });
     if (out.length >= 30) break;
   }
   return out.length ? { frames: out.reverse() } : undefined;
@@ -202,8 +202,9 @@ export function buildWebEvent(i: WebErrorInput) {
     environment,
     server_name: INSTANCE_ID,
     transaction: normalizeRoutePath(i.route),
-    exception: { values: [{ type: scrubString(i.type).slice(0, 60) || 'Error', value: scrubString(i.message).slice(0, 500), stacktrace: parseBrowserStack(i.stack) }] },
-    tags: { service: 'web', source: i.source, request_id: currentRequestId() },
+    exception: { values: [{ type: scrubString(stripUrls(i.type)).slice(0, 60) || 'Error', value: scrubString(stripUrls(i.message)).slice(0, 500), stacktrace: parseBrowserStack(i.stack) }] },
+    // Datang dari browser anonim tanpa autentikasi: tandai tak terverifikasi (jangan jadikan dasar keputusan/alert kritis).
+    tags: { service: 'web', source: 'web-unverified', kind: i.source, request_id: currentRequestId() },
     // Sengaja TANPA request/user/headers/IP: ini laporan dari perangkat pengguna anonim.
   };
 }

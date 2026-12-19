@@ -21,3 +21,4 @@ export * from './royalty.js';
 export * from './offline.js';
 export * from './offline-plays.js';
 export * from './redact.js';
+export * from './web-routes.js';

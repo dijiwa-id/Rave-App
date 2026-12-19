@@ -72,3 +72,17 @@ export function normalizeRoutePath(input: string): string {
     .replace(/\/{2,}/g, '/');
   return out.length > 120 ? out.slice(0, 120) : out || '/';
 }
+
+/**
+ * URL/path di teks bebas (pesan error) → hanya 2 segmen path pertama; origin, query, hash, dan segmen berikutnya dibuang
+ * (bisa memuat token/kode). Menangani URL absolut DAN path relatif ber-query/fragmen (`/v1/x?code=123456`).
+ */
+export function stripUrls(s: string): string {
+  const trim = (path: string) => {
+    const segs = path.split('/').filter(Boolean);
+    return segs.length ? '/' + segs.slice(0, 2).join('/') + (segs.length > 2 ? '/…' : '') : '[url]';
+  };
+  return s
+    .replace(/\bhttps?:\/\/[^\s/)'"?#]+((?:\/[^\s/?#)'"]*)*)[^\s)'"]*/gi, (_m, path: string) => trim(path))
+    .replace(/(?<![\w:/.])(\/[^\s?#)'"]*)[?#][^\s)'"]*/g, (_m, path: string) => trim(path));
+}
