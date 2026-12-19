@@ -41,6 +41,7 @@ import {
   type Db,
   type Job,
   type ServiceContext,
+  requireTermsAccepted,
 } from '@rave/service-kit';
 import { createInvoice, invoiceView } from './escrow.js';
 import { serial } from './ledger.js';
@@ -316,6 +317,7 @@ export async function proRoutes(app: FastifyInstance, { db }: ServiceContext) {
       const u = req.user!;
       assertManager(u, orgId);
       if (!settings.bool(PRO_SETTING.enabled)) throw conflict('Penjualan RAVE Pro sedang ditutup sementara');
+      await requireTermsAccepted('finance', u); // S&K berversi (di luar transaksi)
       const org = await orgInfo(orgId);
       if (!isProEligible(org.type)) throw unprocessable('Jenis organisasi ini tidak dapat berlangganan RAVE Pro');
       if (!plansFor(org.type).includes(b.plan)) throw unprocessable(`Paket ${PLAN_LABEL[b.plan]} tidak tersedia untuk organisasi ${org.type}`);

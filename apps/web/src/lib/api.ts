@@ -123,7 +123,15 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   if (opts.raw) return res as unknown as T;
   const text = await res.text();
   const data = text ? safeJson(text) : null;
-  if (!res.ok) throw new ApiError(res.status, data ?? { title: res.statusText });
+  if (!res.ok) {
+    // Aksi berbayar ditolak karena S&K berversi belum disetujui: buka dialog persetujuan (TermsReaccept) — server tetap sumber kebenaran.
+    if (res.status === 403 && (data as { code?: unknown } | null)?.code === 'TERMS_NOT_ACCEPTED') {
+      const { user, setUser } = useAuth.getState();
+      const v = (data as { terms_version?: unknown }).terms_version;
+      if (user && typeof v === 'string' && v) setUser({ ...user, terms_version: v, terms_reaccept_required: true });
+    }
+    throw new ApiError(res.status, data ?? { title: res.statusText });
+  }
   return data as T;
 }
 
