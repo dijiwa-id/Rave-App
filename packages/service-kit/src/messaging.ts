@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto';
-import { config } from './config.js';
+import { assertPublicRelay } from './egress.js';
 import { getIntegration } from './integrations.js';
 import { settings } from './settings.js';
+import { graphUrl, normalizePhone, parseGraphError, redactPhones } from './whatsapp.js';
 
 /**
  * Pengiriman pesan keluar (GO-LIVE P0 #1): OTP login, OTP tanda tangan kontrak, dan notifikasi email/WhatsApp.
@@ -20,7 +21,10 @@ import { settings } from './settings.js';
  *     WA_TEMPLATE_LANG                   default "id"
  *     WHATSAPP_WEBHOOK_URL               (webhook: BSP lain)
  *
- * Email juga dapat diatur Super Admin di dasbor (Platform → Integrasi) — konfigurasi dasbor menang atas env;
+ *     WA_NOTIFY_TEMPLATE                 (opsional) templat Utility 3 variabel {{1}} judul, {{2}} isi, {{3}} tautan untuk notifikasi
+ *     WA_TEMPLATE_LANG_EN, WA_WABA_ID, WA_APP_SECRET, WA_VERIFY_TOKEN (bahasa Inggris, uji templat, webhook status)
+ *
+ * Email dan WhatsApp juga dapat diatur Super Admin di dasbor (Platform → Integrasi) — konfigurasi dasbor menang atas env;
  * kunci yang dipakai sama dengan nama env di atas.
  *
  * `log` hanya mencatat (tanpa isi kode) — di produksi berarti TIDAK ADA yang bisa login; preflight memblokirnya.
@@ -43,6 +47,10 @@ export interface WhatsAppMessage {
   text: string;
   /** Untuk OTP: kirim lewat templat autentikasi (pesan bebas hanya boleh dalam jendela 24 jam). */
   otpCode?: string;
+  /** Bahasa penerima (locale akun) untuk memilih templat; bawaan = bahasa templat di konfigurasi. */
+  lang?: 'id' | 'en';
+  /** Notifikasi: bila templat notifikasi dikonfigurasi, dikirim lewat templat (pesan bebas hanya sah di jendela 24 jam). */
+  notify?: { title: string; body: string; link?: string };
 }
 export interface SendResult {
   provider: string;
@@ -106,9 +114,16 @@ async function http(url: string, init: RequestInit & { timeoutMs?: number }): Pr
   }
 }
 
-function signedWebhook(url: string, payload: unknown, secretOverride?: string) {
+async function signedWebhook(url: string, payload: unknown, secretOverride?: string) {
+  // Secret relay WAJIB eksplisit: jatuh ke INTERNAL_SERVICE_SECRET akan membocorkan secret antar-service ke pihak ketiga (relay mem-verifikasi dengan kunci yang sama).
+  const secret = secretOverride ?? env('MESSAGING_WEBHOOK_SECRET');
+  if (!secret) throw new DeliveryError('secret relay webhook belum diisi', false);
+  try {
+    await assertPublicRelay(url);
+  } catch (e: any) {
+    throw new DeliveryError(`relay webhook ditolak: ${e?.message ?? e}`, false);
+  }
   const body = JSON.stringify(payload);
-  const secret = secretOverride ?? env('MESSAGING_WEBHOOK_SECRET') ?? config.internalSecret;
   const ts = Math.floor(Date.now() / 1000).toString();
   const sig = createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');
   return http(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-rave-timestamp': ts, 'x-rave-signature': sig }, body });
@@ -172,36 +187,94 @@ export async function sendEmailWith(s: { provider: string; get: (k: string) => s
   }
 }
 
+/** Konfigurasi WhatsApp efektif: dasbor Super Admin bila sudah diatur, selain itu env (pola sama dengan email). */
+export async function whatsappSettings(): Promise<{ source: 'dashboard' | 'env'; provider: WhatsAppProvider; get: (k: string) => string | undefined }> {
+  const i = await getIntegration('whatsapp');
+  if (i) return { source: 'dashboard', provider: i.provider as WhatsAppProvider, get: (k) => i.secrets[k] || i.config[k] || undefined };
+  return { source: 'env', provider: whatsappProvider(), get: env };
+}
+
 export async function sendWhatsApp(m: WhatsAppMessage): Promise<SendResult> {
-  const p = whatsappProvider();
-  const to = m.to.replace(/[^\d]/g, '');
+  return sendWhatsAppWith(await whatsappSettings(), m);
+}
+
+/** Parameter templat Meta tidak boleh memuat baris baru/tab atau >4 spasi beruntun, dan tidak boleh kosong. */
+const tplParam = (s: string, max = 900) => ({ type: 'text', text: s.replace(/[\r\n\t]+/g, ' ').replace(/ {5,}/g, '    ').trim().slice(0, max) || '-' });
+
+/** Kirim dengan konfigurasi tertentu (dipakai juga oleh "Kirim pesan uji" sebelum/ sesudah disimpan). */
+export async function sendWhatsAppWith(s: { provider: string; get: (k: string) => string | undefined }, m: WhatsAppMessage): Promise<SendResult> {
+  const p = s.provider;
+  const get = s.get;
+  const phone = normalizePhone(m.to);
+  // Nomor di luar batas E.164 = data salah, bukan gangguan sementara → permanen (tidak diulang).
+  if (!phone) throw new DeliveryError('nomor WhatsApp tidak valid', false);
+  const to = phone.digits;
   switch (p) {
     case 'log':
-      logger.info({ channel: 'whatsapp', to: mask(m.to), otp: !!m.otpCode }, 'whatsapp (adapter log — tidak dikirim)');
+      logger.info({ channel: 'whatsapp', to: mask(phone.e164), otp: !!m.otpCode }, 'whatsapp (adapter log — tidak dikirim)');
       return { provider: 'log' };
     case 'meta': {
-      const url = `https://graph.facebook.com/v21.0/${env('WA_PHONE_NUMBER_ID')}/messages`;
-      const lang = env('WA_TEMPLATE_LANG') ?? 'id';
-      const payload = m.otpCode
-        ? {
-            messaging_product: 'whatsapp',
-            to,
-            type: 'template',
-            template: {
-              name: env('WA_OTP_TEMPLATE') ?? 'rave_otp',
-              language: { code: lang },
-              components: [
-                { type: 'body', parameters: [{ type: 'text', text: m.otpCode }] },
-                { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: m.otpCode }] },
-              ],
-            },
-          }
-        : { messaging_product: 'whatsapp', to, type: 'text', text: { body: m.text } };
-      const r = await http(url, { method: 'POST', headers: { authorization: `Bearer ${env('WA_ACCESS_TOKEN')}`, 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+      const token = get('WA_ACCESS_TOKEN');
+      const phoneId = get('WA_PHONE_NUMBER_ID');
+      if (!token || !phoneId) throw new DeliveryError('WhatsApp (meta) belum dikonfigurasi: Phone Number ID / access token kosong', false);
+      const lang = m.lang === 'en' && get('WA_TEMPLATE_LANG_EN') ? get('WA_TEMPLATE_LANG_EN')! : (get('WA_TEMPLATE_LANG') ?? 'id');
+      const notifyTpl = get('WA_NOTIFY_TEMPLATE');
+      let payload: object;
+      if (m.otpCode) {
+        payload = {
+          messaging_product: 'whatsapp',
+          to,
+          type: 'template',
+          template: {
+            name: get('WA_OTP_TEMPLATE') ?? 'rave_otp',
+            language: { code: lang },
+            components: [
+              { type: 'body', parameters: [{ type: 'text', text: m.otpCode }] },
+              { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: m.otpCode }] },
+            ],
+          },
+        };
+      } else if (m.notify && notifyTpl) {
+        payload = {
+          messaging_product: 'whatsapp',
+          to,
+          type: 'template',
+          template: {
+            name: notifyTpl,
+            language: { code: lang },
+            components: [{ type: 'body', parameters: [tplParam(m.notify.title, 200), tplParam(m.notify.body, 900), tplParam(m.notify.link ?? '-', 500)] }],
+          },
+        };
+      } else payload = { messaging_product: 'whatsapp', to, type: 'text', text: { body: m.text } };
+      let res: Response;
+      try {
+        res = await fetch(graphUrl(`${phoneId}/messages`), {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10_000),
+        });
+      } catch (e: any) {
+        throw new DeliveryError(`provider tidak terjangkau: ${String(e?.message ?? e).split(token).join('***')}`, true);
+      }
+      const text = await res.text();
+      if (!res.ok) {
+        const g = parseGraphError(res.status, text, token);
+        logger.warn({ channel: 'whatsapp', provider: 'meta', to: mask(phone.e164), status: g.status, code: g.code, subcode: g.subcode, retryable: g.retryable }, 'whatsapp ditolak provider');
+        throw new DeliveryError(`provider HTTP ${g.status}${g.code ? ` (code ${g.code})` : ''}: ${g.message}`, g.retryable);
+      }
+      let r: any = {};
+      try {
+        r = text ? JSON.parse(text) : {};
+      } catch {
+        /* respons 2xx tak terduga: dianggap terkirim tanpa id */
+      }
       return { provider: p, id: r.messages?.[0]?.id };
     }
     case 'webhook': {
-      const r = await signedWebhook(env('WHATSAPP_WEBHOOK_URL')!, { type: 'whatsapp', ...m, to });
+      const url = get('WHATSAPP_WEBHOOK_URL');
+      if (!url) throw new DeliveryError('WhatsApp (webhook) belum dikonfigurasi: URL kosong', false);
+      const r = await signedWebhook(url, { type: 'whatsapp', ...m, to }, get('WHATSAPP_WEBHOOK_SECRET') ?? get('MESSAGING_WEBHOOK_SECRET'));
       return { provider: p, id: r.id };
     }
     default:

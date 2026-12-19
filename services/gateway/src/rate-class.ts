@@ -2,7 +2,7 @@
  * Kelas rate limit dari path + method (tanpa query string) dengan pola ber-anchor — query seperti `?x=/ingest/`
  * tidak boleh memindahkan permintaan ke bucket longgar. Dipisah dari index.ts agar teruji.
  */
-export type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | 'pdf' | 'telemetry' | '';
+export type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | 'pdf' | 'telemetry' | 'wa' | '';
 
 export function rateClass(path: string, method = 'GET'): RateClass {
   // Penerbitan OTP dan penukaran kode/refresh token sama-sama ketat (tebakan kode OTP, penyalahgunaan biaya kirim).
@@ -15,6 +15,8 @@ export function rateClass(path: string, method = 'GET'): RateClass {
   // Gabung antrean ruang tunggu (POST .../events/:id/queue) memakai bucket yang sama; polling status (GET) → bucket umum.
   if (method.toUpperCase() === 'POST' && /^\/v1\/ticketing\/(orders(\/[^/]+\/refund)?|events\/[^/]+\/queue)\/?$/.test(path)) return 'tix';
   if (/^\/v1\/webhooks\/saweria\/[^/]+$/.test(path)) return 'saweria';
+  // Webhook status WhatsApp (Meta): publik & tidak berkunci per-pengguna → bucket terpisah per IP agar tidak berbagi kuota API umum.
+  if (/^\/v1\/webhooks\/whatsapp\/?$/.test(path)) return 'wa';
   // Unduhan invoice PDF: tiap permintaan memakai Chromium (booking) → bucket ketat terpisah.
   if (/^\/v1\/(admin\/)?(premium|pro)\/.+\/invoice\.pdf$/.test(path)) return 'pdf';
   // Telemetri web (RUM/error, #37): ingest publik tanpa login → bucket terpisah agar tidak memakan kuota API umum pengguna.
@@ -30,6 +32,7 @@ export function rateMax(cls: RateClass, num: (key: string) => number): number {
   if (cls === 'tix') return num('security.rate_limit_ticket_orders_per_minute');
   if (cls === 'saweria') return 120; // per webhook_token (lihat keyGenerator)
   if (cls === 'telemetry') return 60; // per IP; klien membatasi diri ≤ 10 batch/mnt
+  if (cls === 'wa') return 600; // per IP; Meta mengirim batch status, bukan satu per pesan
   if (cls === 'pdf') return 20; // per pengguna; render Chromium ±0,5–3 dtk
   return num('security.rate_limit_per_minute');
 }

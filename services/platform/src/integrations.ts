@@ -1,3 +1,4 @@
+import { claimWaTest } from './wa-test-limit.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { enabledSocialProviders, INTEGRATION_KINDS, INTEGRATION_PROVIDERS, SOCIAL_PROVIDERS, validateIntegration, type IntegrationKind } from '@rave/domain/integrations';
 import {
@@ -11,6 +12,14 @@ import {
   invalidateIntegration,
   maskSecret,
   requireService,
+  sendWhatsAppWith,
+  testWhatsAppMeta,
+  normalizePhone,
+  maskPhone,
+  redactPhones,
+  relayUrlProblem,
+  whatsappProvider,
+  HttpError,
   requireSuperAdmin,
   publicWebUrl,
   sendEmailWith,
@@ -28,7 +37,7 @@ import {
  * - Tanpa baris di DB → service memakai env (perilaku lama); sumber aktif ditampilkan di dasbor.
  */
 
-const kindParam = z.object({ kind: z.enum(['email', 'payment', 'social']) });
+const kindParam = z.object({ kind: z.enum(['email', 'whatsapp', 'payment', 'social']) });
 const actorName = (req: FastifyRequest) => req.user?.name ?? req.user?.email ?? req.user?.sub ?? null;
 
 async function load(db: Db, kind: IntegrationKind): Promise<IntegrationConfig | null> {
@@ -47,6 +56,7 @@ async function load(db: Db, kind: IntegrationKind): Promise<IntegrationConfig | 
 /** Ringkasan env (tanpa nilai rahasia) — ditampilkan bila dasbor belum diatur. */
 function envSummary(kind: IntegrationKind) {
   if (kind === 'email') return { provider: emailProvider(), from: process.env.EMAIL_FROM ?? null };
+  if (kind === 'whatsapp') return { provider: whatsappProvider(), phone_number_id: process.env.WA_PHONE_NUMBER_ID ? true : null };
   if (kind === 'social') {
     const on = enabledSocialProviders((k) => process.env[k]);
     return { provider: on.length ? 'oauth' : 'off', providers: on.join(', ') || null };
@@ -98,7 +108,7 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
         out.push(view(kind, row, await load(db, kind), ok));
       }
       const history = await db.query(`SELECT kind, provider, changed, reason, actor_name, at FROM integration_history ORDER BY at DESC LIMIT 20`);
-      return { data: out, history, webhook_url: `${publicWebUrl()}/v1/webhooks/pg/midtrans`, oauth_redirects: Object.fromEntries(SOCIAL_PROVIDERS.map((p) => [p, `${publicWebUrl()}/v1/auth/oauth/${p}/callback`])) };
+      return { data: out, history, webhook_url: `${publicWebUrl()}/v1/webhooks/pg/midtrans`, whatsapp_webhook_url: `${publicWebUrl()}/v1/webhooks/whatsapp`, oauth_redirects: Object.fromEntries(SOCIAL_PROVIDERS.map((p) => [p, `${publicWebUrl()}/v1/auth/oauth/${p}/callback`])) };
     });
 
     /**
@@ -129,6 +139,12 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
       const config = Object.fromEntries(Object.entries(b.config).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
       const errors = validateIntegration(kind, b.provider, config, new Set(Object.keys(keep)));
       if (errors.length) throw badRequest('Konfigurasi integrasi tidak valid: ' + errors.map((e) => e.message).join('; '), { type: 'https://rave.id/problems/validation', errors });
+
+      // Relay webhook (email/WhatsApp BSP): di produksi host internal/privat ditolak (SSRF ke jaringan Docker/VPS/metadata).
+      for (const f of def.fields.filter((f) => f.type === 'url')) {
+        const bad = config[f.key] ? relayUrlProblem(config[f.key]!) : null;
+        if (bad) throw badRequest(`Konfigurasi integrasi tidak valid: ${bad}`, { type: 'https://rave.id/problems/validation', errors: [{ path: f.key, message: bad }] });
+      }
 
       const changed = [
         ...(prev?.provider !== b.provider ? ['provider'] : []),
@@ -175,14 +191,47 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
       return view(kind, null, null, true);
     });
 
+    /** Ringkasan status pengiriman WhatsApp 24 jam terakhir (webhook Meta, dicatat service notification). */
+    a.get('/v1/admin/platform/integrations/whatsapp/delivery', async () =>
+      callService<{ last_24h: Record<string, number>; last_event_at: string | null }>('platform', 'notification', '/internal/whatsapp/stats').catch(() => ({ last_24h: {}, last_event_at: null, unavailable: true })),
+    );
+
     /** Uji konfigurasi tersimpan: email → kirim email uji; payment → cek kredensial ke penyedia (tanpa transaksi). */
     a.post('/v1/admin/platform/integrations/:kind/test', async (req) => {
       const { kind } = kindParam.parse(req.params);
-      const b = z.object({ to: z.string().email().optional() }).parse(req.body ?? {});
+      const b = z.object({ to: z.string().max(120).optional(), mode: z.enum(['template', 'text']).default('template') }).parse(req.body ?? {});
+      if (kind === 'email' && b.to !== undefined && !z.string().email().safeParse(b.to).success) throw badRequest('Alamat tujuan email uji tidak valid');
       const cfg = await load(db, kind);
       if (!cfg) throw badRequest('Simpan konfigurasi di dasbor terlebih dahulu (saat ini memakai env)');
-      let result: { ok: boolean; message: string };
-      if (kind === 'email') {
+      let result: { ok: boolean; message: string; message_en?: string };
+      if (kind === 'whatsapp') {
+        if (INTEGRATION_PROVIDERS.whatsapp[cfg.provider]?.inert) result = { ok: false, message: 'Provider "log" tidak mengirim WhatsApp — pilih provider nyata.', message_en: 'Provider "log" does not send WhatsApp — choose a real provider.' };
+        else if (b.to) {
+          // Kirim pesan uji ke nomor yang diisi admin (rate-limited & diaudit); isi hanya kode uji 000000 / teks uji, tanpa data pengguna.
+          const phone = normalizePhone(b.to);
+          if (!phone) throw badRequest('Nomor tujuan WhatsApp tidak valid');
+          const claim = await claimWaTest(db, { kind: 'send', actor: req.user!.sub, dest: phone.e164 });
+          if (!claim.ok) throw new HttpError(429, 'Too Many Requests', claim.scope === 'dest' ? 'Batas pesan uji ke nomor ini tercapai, coba lagi nanti' : 'Batas pesan uji WhatsApp tercapai, coba lagi nanti');
+          const sender = { provider: cfg.provider, get: (k: string) => cfg.secrets[k] || cfg.config[k] || undefined };
+          try {
+            const r = await sendWhatsAppWith(sender, { to: phone.e164, text: 'Pesan uji RAVE: konfigurasi WhatsApp berhasil. / RAVE test message: WhatsApp configuration works.', ...(b.mode === 'template' ? { otpCode: '000000' } : {}) });
+            result = {
+              ok: true,
+              message: `Terkirim ke ${maskPhone(phone.e164)} lewat ${r.provider}${r.id ? ` (id ${r.id})` : ''}.${b.mode === 'template' ? ' Isi: templat OTP dengan kode uji 000000 (abaikan).' : ' Pesan bebas hanya diterima bila penerima menghubungi nomor bisnis dalam 24 jam terakhir.'}`,
+              message_en: `Sent to ${maskPhone(phone.e164)} via ${r.provider}${r.id ? ` (id ${r.id})` : ''}.${b.mode === 'template' ? ' Content: OTP template with test code 000000 (ignore it).' : ' Free-form messages are only delivered if the recipient messaged the business number in the last 24 hours.'}`,
+            };
+          } catch (e: any) {
+            const m = redactPhones(String(e?.message ?? e));
+            result = { ok: false, message: `Gagal mengirim: ${m}`, message_en: `Send failed: ${m}` };
+          }
+          await audit(db, { actorId: req.user!.sub, action: 'integration.test_send', entity: 'integration', entityId: kind, data: { provider: cfg.provider, mode: b.mode, to: maskPhone(phone.e164), ok: result.ok }, ip: req.ip });
+        } else if (cfg.provider === 'meta') {
+          const claim = await claimWaTest(db, { kind: 'conn', actor: req.user!.sub });
+          if (!claim.ok) throw new HttpError(429, 'Too Many Requests', 'Batas pesan uji WhatsApp tercapai, coba lagi nanti');
+          result = await testWhatsAppMeta((k) => cfg.secrets[k] || cfg.config[k] || undefined);
+        }
+        else throw badRequest('Provider webhook tidak punya uji koneksi; isi nomor tujuan untuk mengirim pesan uji');
+      } else if (kind === 'email') {
         const to = b.to ?? req.user!.email;
         if (!to) throw badRequest('Alamat tujuan email uji wajib diisi');
         if (INTEGRATION_PROVIDERS.email[cfg.provider]?.inert) result = { ok: false, message: 'Provider "log" tidak mengirim email — pilih provider nyata.' };

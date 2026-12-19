@@ -18,6 +18,8 @@ export * from './crypto.js';
 export * from './version.js';
 export * from './media-sign.js';
 export * from './messaging.js';
+export * from './whatsapp.js';
+export * from './egress.js';
 export * from './integrations.js';
 export * from './offline.js';
 export * from './user-export.js';

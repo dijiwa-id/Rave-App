@@ -71,6 +71,7 @@ export const ROUTES: [prefix: string, upstream: Upstream][] = [
   ['/v1/admin/disputes', 'booking'],
   ['/v1/finance', 'finance'],
   ['/v1/webhooks/pg', 'finance'],
+  ['/v1/webhooks/whatsapp', 'notification'], // status pengiriman WhatsApp (Meta): publik, diverifikasi X-Hub-Signature-256 di notification
   ['/v1/webhooks/saweria', 'live'], // saweran live (#51): publik, diverifikasi tanda tangan di service live
   ['/v1/admin/finance', 'finance'],
   ['/v1/pro', 'finance'],

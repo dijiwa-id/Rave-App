@@ -9,7 +9,7 @@ import { callService } from './helpers.js';
  * gateway) dengan cache singkat. Bila belum diatur di dasbor → `null` → pemanggil memakai env (perilaku lama).
  */
 
-export type IntegrationKind = 'email' | 'payment' | 'social';
+export type IntegrationKind = 'email' | 'whatsapp' | 'payment' | 'social';
 
 export interface IntegrationConfig {
   kind: IntegrationKind;
@@ -39,8 +39,8 @@ export function decryptSecrets(enc: string | null | undefined): Record<string, s
   d.setAuthTag(b.subarray(12, 28));
   return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'));
 }
-/** Tampilan aman untuk UI: hanya 4 karakter terakhir. */
-export const maskSecret = (v: string | undefined | null) => (v ? `••••${v.slice(-4)}` : null);
+/** Tampilan aman untuk UI: 4 karakter terakhir hanya bila rahasia cukup panjang (≥ 16); rahasia pendek tidak boleh terbuka sepertiganya. */
+export const maskSecret = (v: string | undefined | null) => (v ? (v.length >= 16 ? `••••${v.slice(-4)}` : '••••') : null);
 
 // ---- Pembaca untuk service lain ----
 const TTL_MS = 15_000;

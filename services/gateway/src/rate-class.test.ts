@@ -28,6 +28,8 @@ describe('rateClass', () => {
     expect(rateClass('/v1/live/hls/x/index.m3u8')).toBe('hls');
     expect(rateClass('/v1/live/studio/streams/s1/ingest/seg')).toBe('ingest');
     expect(rateClass('/v1/webhooks/saweria/tok', 'POST')).toBe('saweria');
+    expect(rateClass('/v1/webhooks/whatsapp', 'POST')).toBe('wa');
+    expect(rateClass('/v1/webhooks/whatsapp/x')).toBe('');
     expect(rateClass('/v1/catalog/home')).toBe('');
     expect(rateClass('/v1/catalog/x/ingest/')).toBe('');
     expect(rateClass('/v1/premium/orders/o1/invoice.pdf')).toBe('pdf');
@@ -56,6 +58,7 @@ describe('rateMax', () => {
     expect(rateMax('saweria', num)).toBe(120);
     expect(rateMax('pdf', num)).toBe(20);
     expect(rateMax('telemetry', num)).toBe(60);
+    expect(rateMax('wa', num)).toBe(600);
   });
   it('registri: batas 5..600, default 30, konsumen gateway', () => {
     const s = SETTINGS_BY_KEY['security.rate_limit_ticket_orders_per_minute'] as any;
