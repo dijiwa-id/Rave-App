@@ -19,7 +19,7 @@ import {
 } from '@rave/domain/audio';
 import { AvgSpectrum, analyzeBandwidth, paddedBitDepth, parseEbur128, qcVerdict, QC_VERSION, type AudioQc, type LoudnessMeasure } from '@rave/domain/audio-qc';
 import { qualityPolicy, settings, wakeJob, type Job } from '@rave/service-kit';
-import { UPLOAD_DIR } from './storage.js';
+import { ensureLocal, mirrorLocal, UPLOAD_DIR } from './storage.js';
 import { enqueueSpectrumForUpload } from './spectrum.js';
 
 const require = createRequire(import.meta.url);
@@ -194,6 +194,7 @@ async function encode(src: string, stored: string, q: RenditionQuality, m: Audio
     const r = await runFfmpeg(args, timeoutMs);
     if (r.code !== 0) throw new Error(`ffmpeg ${q} gagal: ${r.stderr.trim().split('\n').slice(-2).join(' ').slice(0, 300)}`);
     await rename(part, out);
+    await mirrorLocal(name); // driver s3: rendisi ikut ke bucket (no-op pada local)
   } catch (e) {
     await rm(part, { force: true }).catch(() => {});
     throw e;
@@ -383,6 +384,7 @@ export const transcodeJob: Job = {
     await Promise.all(
       jobs.map(async (j) => {
         const src = join(UPLOAD_DIR, j.stored_name);
+        await ensureLocal(j.stored_name).catch(() => false); // cache hilang → unduh dari bucket (driver s3)
         // Kebijakan: FLAC hanya dibuat bila mode eager atau sudah diminta Premium; rendisi yang sudah ada tidak di-encode ulang.
         const have = j.renditions ?? {};
         // QC dulu (sekali per upload): resolusi efektif memengaruhi rencana rendisi lossless. Tidak pernah melempar.

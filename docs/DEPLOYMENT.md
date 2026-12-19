@@ -249,6 +249,29 @@ Prasyarat: Compose >= 2.24 (`env_file` `required: false`; `scripts/prod.sh up` m
 Aktivasi: set env metrik -> deploy (service membaca env saat start) -> `PROFILES=monitoring scripts/prod.sh up`. Rollback: `docker compose --profile monitoring stop prometheus alertmanager && docker compose --profile monitoring rm -f prometheus alertmanager`
 (dan `METRICS_ENABLED` boleh dibiarkan; endpoint tetap tertutup tanpa token). Detail, alert, runbook: docs/OPERATIONS.md "Prometheus + Alertmanager".
 
+### Object storage S3/R2 (issue #38, ADR-0006) — tahap 1, MATI secara bawaan
+
+Bawaan `STORAGE_DRIVER=local`: upload & media di volume `storage` seperti sebelumnya (tidak ada perubahan). Mengaktifkan bucket
+= isi variabel di `.env.production` (semua service membaca `env_file`; hanya catalog yang memakainya) lalu restart catalog **setelah**
+bucket siap dan berkas lama dimigrasi (tahap 2 — jangan aktifkan di produksi sebelum itu, berkas lama tidak ada di bucket;
+sampai migrasi, rute media tetap menemukannya di cache lokal sehingga tidak putus, tetapi cache yang hilang = 404).
+
+| Variabel | Bawaan | Keterangan |
+|---|---|---|
+| `STORAGE_DRIVER` | `local` | `local` \| `s3`. Nilai lain → catalog gagal start |
+| `S3_ENDPOINT` | — | mis. `https://<acct>.r2.cloudflarestorage.com`, `https://s3.ap-southeast-3.amazonaws.com`, `http://127.0.0.1:9000` (MinIO, dev). Produksi wajib `https://` |
+| `S3_BUCKET` | — | bucket PRIVAT (tanpa akses publik) |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | — | kunci khusus aplikasi: hanya Get/Put/Delete/Head pada bucket ini (bukan kunci akun) |
+| `S3_REGION` | `auto` | R2 = `auto`; AWS = region sebenarnya (ikut ditandatangani) |
+| `S3_PUBLIC_ENDPOINT` | = endpoint | host yang dijangkau PERAMBAN untuk presigned PUT, bila berbeda dari endpoint internal |
+| `S3_PATH_STYLE` | `1` | `0` = virtual-hosted (`bucket.host`) |
+| `S3_PRESIGN_TTL_S` | `900` | umur URL presigned PUT (60–3600) |
+
+Persiapan bucket: (1) privat, tanpa ACL/kebijakan publik; (2) aturan lifecycle kedaluwarsa 1 hari untuk prefiks `incoming/` (karantina);
+(3) CORS: izinkan `PUT` dari origin web (header `Content-Type`), `ETag` exposed; (4) versioning bila vendor mendukung.
+Tidak ada port baru di host; dev/e2e memakai `docker-compose.dev-storage.yml` (MinIO, 127.0.0.1:9000, hanya dev).
+RAM: tidak ada dependensi baru, tidak ada service baru di produksi. Rollback: `STORAGE_DRIVER=local` + restart catalog.
+
 ### Skala
 
 - Service stateless dapat direplikasi (`docker compose up -d --scale catalog=2`); rate limit & pengaturan sudah

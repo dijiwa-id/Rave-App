@@ -1,11 +1,51 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Db } from '@rave/service-kit';
+import { createObjectStore, uuidv7, type Db, type ObjectStore } from '@rave/service-kit';
 
 /** Penyimpanan upload dev (<root>/storage/uploads). Produksi: bucket quarantine via presigned URL (TDD §11.3). */
 export const UPLOAD_DIR = process.env.UPLOAD_DIR ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'storage', 'uploads');
 mkdirSync(UPLOAD_DIR, { recursive: true });
+
+/**
+ * Object storage S3-compatible (ADR-0006). `null` = driver `local` (bawaan): seluruh perilaku disk lokal persis seperti sebelumnya.
+ * Driver s3: bucket = sumber kebenaran (`uploads/<nama>`), UPLOAD_DIR = cache kerja (ffmpeg/varian gambar butuh berkas lokal);
+ * unggahan langsung klien mendarat di karantina `incoming/` dan baru dipindah ke `uploads/` setelah validasi server.
+ */
+export const store: ObjectStore | null = createObjectStore();
+export const UPLOADS_PREFIX = 'uploads/';
+export const INCOMING_PREFIX = 'incoming/';
+
+export const MIME: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.flac': 'audio/flac',
+  '.m4a': 'audio/mp4',
+  '.alac': 'audio/mp4',
+  '.aif': 'audio/aiff',
+  '.aiff': 'audio/aiff',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
+};
+export const contentTypeOf = (name: string) => MIME[name.slice(name.lastIndexOf('.')).toLowerCase()] ?? 'application/octet-stream';
+
+/** Pastikan berkas ada di UPLOAD_DIR (unduh dari bucket bila hilang dari cache). false = tidak ada di mana pun. */
+export async function ensureLocal(name: string): Promise<boolean> {
+  const path = join(UPLOAD_DIR, name);
+  if (existsSync(path)) return true;
+  if (!store) return false;
+  return store.downloadTo(`${UPLOADS_PREFIX}${name}`, path, `${path}.${uuidv7()}.part`);
+}
+
+/** Salin berkas hasil olahan lokal (rendisi, dll.) ke bucket; no-op pada driver local. */
+export async function mirrorLocal(name: string): Promise<void> {
+  if (store) await store.putFile(`${UPLOADS_PREFIX}${name}`, join(UPLOAD_DIR, name), contentTypeOf(name));
+}
 
 /** Total byte upload selesai (untuk kuota) — dari tabel uploads, bukan readdir/stat seluruh bucket. Produksi: metrik object storage. */
 export async function uploadsBytes(db: Db): Promise<number> {
