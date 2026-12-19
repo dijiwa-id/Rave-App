@@ -43,6 +43,7 @@ import {
   type Db,
   type Job,
   type ServiceContext,
+  requireTermsAccepted,
 } from '@rave/service-kit';
 import { createInvoice, invoiceView } from './escrow.js';
 import { serial } from './ledger.js';
@@ -353,6 +354,7 @@ export async function premiumRoutes(app: FastifyInstance, { db }: ServiceContext
       const u = req.user!;
       if (!isUuid(u.sub) || u.roles.includes('service')) throw conflict('Checkout Premium hanya untuk akun pengguna');
       if (!salesOpen(u)) throw conflict('Pembelian Premium belum dibuka', { code: 'PREMIUM_CLOSED' });
+      await requireTermsAccepted('finance', u); // S&K berversi (di luar transaksi)
       // Kelayakan dibaca dari iam DI LUAR transaksi (tidak ada HTTP saat memegang kunci).
       const prof = await premiumProfile(u.sub);
       const block = checkoutBlock(prof, b.plan);

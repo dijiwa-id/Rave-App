@@ -2,9 +2,10 @@
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate, settings, uuidv7, type Db } from '@rave/service-kit';
-import { authAs, testApp } from '@rave/service-kit/testing';
+import { asService, authAs, testApp } from '@rave/service-kit/testing';
 import { routes } from './routes.js';
-import { sha256 } from './core.js';
+import { adminRoutes } from './admin.js';
+import { anonymizeUser, sha256 } from './core.js';
 import type { FastifyInstance } from 'fastify';
 
 const PG_URL = process.env.RAVE_PG_TEST_URL;
@@ -38,7 +39,10 @@ describe.skipIf(!PG_URL)('Persetujuan S&K berversi — iam (Postgres asli)', () 
       close: async () => pool.end(),
     } as unknown as Db;
     await migrate(db, new URL('../migrations/', import.meta.url), () => {});
-    app = await testApp((a) => routes(a, { db } as any));
+    app = await testApp(async (a) => {
+      await routes(a, { db } as any);
+      await adminRoutes(a, { db } as any);
+    });
   }, 60_000);
   afterAll(async () => {
     settings.apply({ 'legal.terms_version': '' });
@@ -118,5 +122,46 @@ describe.skipIf(!PG_URL)('Persetujuan S&K berversi — iam (Postgres asli)', () 
     expect(r.statusCode).toBe(200);
     expect(r.json().user.terms_reaccept_required).toBe(true);
     expect(await events(id)).toEqual([]);
+  });
+
+  it('consent_events append-only: UPDATE & DELETE ditolak trigger, INSERT tetap jalan', async () => {
+    const dest = `e${Date.now()}@rave.test`;
+    await otp(dest);
+    const id = (await login(dest, { accept_terms_version: '1.0' })).json().user.id;
+    await expect(pool.query(`UPDATE consent_events SET granted=false WHERE user_id=$1`, [id])).rejects.toMatchObject({ code: '23001' });
+    await expect(pool.query(`DELETE FROM consent_events WHERE user_id=$1`, [id])).rejects.toMatchObject({ code: '23001' });
+    await expect(pool.query(`TRUNCATE consent_events`)).rejects.toMatchObject({ code: '23001' });
+    expect(await events(id)).toHaveLength(1);
+  });
+
+  it('hapus akun (anonymizeUser) tetap jalan dan riwayat consent bertahan', async () => {
+    const dest = `f${Date.now()}@rave.test`;
+    await otp(dest);
+    const id = (await login(dest, { accept_terms_version: '1.0' })).json().user.id;
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await anonymizeUser(c as any, id);
+      await c.query('COMMIT');
+    } finally {
+      c.release();
+    }
+    expect((await pool.query(`SELECT deleted_at FROM users WHERE id=$1`, [id])).rows[0].deleted_at).not.toBeNull();
+    expect(await events(id)).toHaveLength(1);
+  });
+
+  it('GET /internal/users/:id/terms: butuh token service; status sesuai persetujuan', async () => {
+    const dest = `g${Date.now()}@rave.test`;
+    settings.apply({ 'legal.terms_version': '' });
+    await otp(dest);
+    const id = (await login(dest)).json().user.id;
+    const get = async (headers?: Record<string, string>) => app.inject({ method: 'GET', url: `/internal/users/${id}/terms`, headers: headers ?? (await asService()) });
+    expect((await get(await authAs({ sub: id }))).statusCode).toBe(403);
+    expect((await get()).json()).toEqual({ terms_version: null, accepted_version: null, accepted: true });
+    settings.apply({ 'legal.terms_version': '1.0' });
+    expect((await get()).json()).toEqual({ terms_version: '1.0', accepted_version: null, accepted: false });
+    await app.inject({ method: 'POST', url: '/v1/me/terms/accept', headers: await authAs({ sub: id }), payload: { version: '1.0' } });
+    expect((await get()).json()).toEqual({ terms_version: '1.0', accepted_version: '1.0', accepted: true });
+    expect((await app.inject({ method: 'GET', url: `/internal/users/not-a-uuid/terms`, headers: await asService() })).statusCode).toBe(404);
   });
 });

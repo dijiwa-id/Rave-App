@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { ADMIN_PERMISSIONS, ADMIN_ROLES, adminPermissions, type AdminPermission } from '@rave/domain/settings';
 import { audit, badRequest, callService, conflict, forbidden, nextCursor, notFound, pageParams, publish, requirePermission, requireRole, requireService, requireSuperAdmin, settings, z, type ServiceContext } from '@rave/service-kit';
 import { clearMfa } from './mfa.js';
-import { anonymizeUser, buildMe, kycStatus, loadOrgs, MEMBER_TYPES, orgOut, type MemberType } from './core.js';
+import { acceptedTermsVersion, activeTermsVersion, anonymizeUser, buildMe, kycStatus, loadOrgs, MEMBER_TYPES, orgOut, type MemberType } from './core.js';
 import { kycOut } from './routes.js';
 import { afterManualMemberChange } from './premium-core.js';
 import { premiumOnAccountDeleted } from './premium.js';
@@ -112,6 +112,17 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
     const k = await db.one(`SELECT full_name FROM kyc_submissions WHERE user_id = $1 AND status = 'VERIFIED' ORDER BY created_at DESC LIMIT 1`, [id]);
     const name: string | null = (u.verified_at && u.full_name) || k?.full_name || null;
     return { verified: !!name, full_name: name };
+  });
+
+  // Internal (Legal S&K): status persetujuan S&K — dipakai gerbang aksi berbayar di service lain (`requireTermsAccepted`).
+  app.get('/internal/users/:id/terms', { preHandler: requireService }, async (req) => {
+    const { id } = req.params as { id: string };
+    if (!isUuid(id)) throw notFound('Pengguna');
+    const u = await db.one(`SELECT deleted_at FROM users WHERE id = $1`, [id]);
+    if (!u || u.deleted_at) throw notFound('Pengguna');
+    const active = activeTermsVersion();
+    const acc = await acceptedTermsVersion(db.pool as any, id);
+    return { terms_version: active || null, accepted_version: acc, accepted: !active || acc === active };
   });
 
   // Internal: persetujuan pengguna (service iklan memeriksa consent `ads` untuk penargetan — UU PDP).

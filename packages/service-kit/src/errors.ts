@@ -41,6 +41,7 @@ const EN_DETAIL: Record<string, string> = {
   'Body JSON tidak valid': 'Invalid JSON body',
   'Layanan sedang sibuk, coba lagi sebentar': 'The service is busy, please try again shortly',
   'Token tidak valid atau kedaluwarsa': 'Invalid or expired token',
+  'Setujui Syarat & Ketentuan versi terbaru sebelum melakukan transaksi': 'Accept the latest Terms & Conditions before making a transaction',
   // Unduhan offline (P-7)
   ...OFFLINE_MESSAGES_EN,
 };

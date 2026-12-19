@@ -956,6 +956,19 @@ console.log('\n▶ S&K berversi: registrasi wajib setuju, setuju ulang saat vers
   const hist = await call(U, 'GET', '/v1/me/consents/history');
   const termsEv = (hist.data?.data ?? []).filter((e: any) => e.purpose === 'terms').map((e: any) => e.policy_version).sort();
   check('riwayat consent mencatat kedua versi S&K (append-only)', termsEv.length === 2 && termsEv[0] === '1.0' && termsEv[1] === '1.1', hist.data?.data);
+  // Gerbang aksi berbayar: versi diisi & belum setuju → ditolak; setelah setuju → lolos (terms kosong sudah terbukti lolos di order tiket di atas).
+  const gTicket = (ev?.ticket_types ?? []).find((t: any) => t.remaining >= 1 && !(t.sale_starts_at && new Date(t.sale_starts_at) > new Date()) && !/presale/i.test(t.name ?? ''));
+  if (gTicket) {
+    await setTerms('1.2');
+    await new Promise((r) => setTimeout(r, 2000));
+    const blocked = await call(U, 'POST', '/v1/ticketing/orders', { event_id: ev.id, items: [{ ticket_type_id: gTicket.id, quantity: 1 }] }, true);
+    check('aksi berbayar tanpa persetujuan S&K terbaru → 403 TERMS_NOT_ACCEPTED', blocked.status === 403 && blocked.data?.code === 'TERMS_NOT_ACCEPTED' && blocked.data?.terms_version === '1.2', [blocked.status, blocked.data]);
+    const blockedPay = await call(U, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'MONTHLY' }, true);
+    check('checkout Premium: bukan lolos S&K (403 TERMS_NOT_ACCEPTED atau ditutup lebih dulu)', blockedPay.status !== 201 && (blockedPay.data?.code === 'TERMS_NOT_ACCEPTED' || blockedPay.data?.code === 'PREMIUM_CLOSED'), [blockedPay.status, blockedPay.data]);
+    await call(U, 'POST', '/v1/me/terms/accept', { version: '1.2' });
+    const allowed = await call(U, 'POST', '/v1/ticketing/orders', { event_id: ev.id, items: [{ ticket_type_id: gTicket.id, quantity: 1 }] }, true);
+    check('setelah setuju S&K → order tidak lagi ditolak karena S&K', allowed.data?.code !== 'TERMS_NOT_ACCEPTED' && allowed.data?.detail !== blocked.data?.detail, [allowed.status, allowed.data]);
+  }
   await call(S, 'POST', '/v1/admin/platform/settings/reset', { keys: ['legal.terms_version'], reason: 'selesai uji e2e S&K' });
   await new Promise((r) => setTimeout(r, 1500));
 }

@@ -76,6 +76,8 @@ Endpoint internal antar-service memakai prefix `/internal/...` (TIDAK diekspos g
 | `GET /v1/admin/iam/audit-logs/all?service=&entity=&cursor=&limit=` | admin (`audit.view`) | | `{ data: (AuditLog & { service, actor_email, ip })[], next_cursor, unavailable: string[] }` — audit gabungan semua service (uang, kontrak, tiket, live, pengaturan, …), terbaru dulu; `cursor` = `created_at` entri terakhir; service yang tak terjangkau dilaporkan di `unavailable` |
 | `GET /internal/audit-logs?limit=&before=&entity=` | service token | | `{ service, data: AuditLog[] }` — dipakai viewer lintas service (setiap service) |
 
+**Gerbang S&K untuk aksi berbayar.** Bila `legal.terms_version` terisi dan pengguna belum menyetujui versi itu, aksi berbayar ditolak **403** (problem+json, `code: "TERMS_NOT_ACCEPTED"`, `terms_version`) — pesan ID/EN. Titik: `POST /v1/ticketing/orders`, `POST /v1/premium/checkout`, `POST /v1/pro/orgs/:orgId/checkout`, `POST /v1/finance/invoices/:id/checkout` (titik bayar semua invoice: tiket, Premium/Pro, DP & pelunasan booking). Klien: panggil `POST /v1/me/terms/accept { version }` lalu ulangi aksi. `terms_version` kosong → tidak ada efek. Aktor `service` dikecualikan. Penegakan di service pemilik aksi (`requireTermsAccepted`, service-kit) lewat `GET /internal/users/:id/terms` (iam, token service) → `{ terms_version, accepted_version, accepted }`; hasil "sudah setuju" di-cache 60 dtk; iam tak terjangkau → gagal tertutup (502/504). Riwayat `consent_events` bersifat append-only (trigger menolak UPDATE/DELETE/TRUNCATE; migrasi iam 022).
+
 ```ts
 TokenResponse = { access_token, refresh_token, token_type: "Bearer", expires_in: 900, user: Me }
 Me = { id, email, phone, display_name, avatar_url, city, genres: string[], roles: string[],
