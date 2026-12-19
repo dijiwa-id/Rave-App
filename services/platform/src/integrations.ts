@@ -40,6 +40,29 @@ import {
 const kindParam = z.object({ kind: z.enum(['email', 'whatsapp', 'payment', 'social']) });
 const actorName = (req: FastifyRequest) => req.user?.name ?? req.user?.email ?? req.user?.sub ?? null;
 
+/** Batas jumlah baris riwayat (default 20 = perilaku lama). */
+export const INTEGRATION_HISTORY_DEFAULT = 20;
+export const INTEGRATION_HISTORY_MAX = 200;
+
+/** Parse filter riwayat: `kind` (whitelist, satu nilai) & `limit` (1..200; tak valid → default). Lempar 400 bila kind tak dikenal. */
+export function parseIntegrationHistoryQuery(q: { kind?: unknown; limit?: unknown }): { kind: IntegrationKind | null; limit: number } {
+  let kind: IntegrationKind | null = null;
+  if (q.kind !== undefined && q.kind !== '') {
+    if (typeof q.kind !== 'string' || !(INTEGRATION_KINDS as readonly string[]).includes(q.kind)) throw badRequest('Parameter kind tidak dikenal');
+    kind = q.kind as IntegrationKind;
+  }
+  const n = typeof q.limit === 'string' ? Math.floor(Number(q.limit)) : NaN;
+  const limit = Number.isFinite(n) && n >= 1 ? Math.min(n, INTEGRATION_HISTORY_MAX) : INTEGRATION_HISTORY_DEFAULT;
+  return { kind, limit };
+}
+
+function queryHistory(db: Db, f: { kind: IntegrationKind | null; limit: number }) {
+  return db.query(
+    `SELECT kind, provider, changed, reason, actor_name, at FROM integration_history WHERE ($1::text IS NULL OR kind = $1) ORDER BY at DESC LIMIT $2`,
+    [f.kind, f.limit],
+  );
+}
+
 async function load(db: Db, kind: IntegrationKind): Promise<IntegrationConfig | null> {
   const r = await db.one(`SELECT * FROM integrations WHERE kind = $1`, [kind]);
   if (!r) return null;
@@ -93,7 +116,10 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
   await app.register(async (a) => {
     a.addHook('preHandler', requireSuperAdmin);
 
-    a.get('/v1/admin/platform/integrations', async () => {
+    /** Riwayat saja (ringan, tanpa konfigurasi): filter `kind=` & `limit=` (tab Riwayat per integrasi). */
+    a.get('/v1/admin/platform/integrations/history', async (req) => ({ data: await queryHistory(db, parseIntegrationHistoryQuery(req.query as any)) }));
+
+    a.get('/v1/admin/platform/integrations', async (req) => {
       const out = [];
       for (const kind of INTEGRATION_KINDS) {
         const row = await db.one(`SELECT * FROM integrations WHERE kind = $1`, [kind]);
@@ -107,7 +133,7 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
         }
         out.push(view(kind, row, await load(db, kind), ok));
       }
-      const history = await db.query(`SELECT kind, provider, changed, reason, actor_name, at FROM integration_history ORDER BY at DESC LIMIT 20`);
+      const history = await queryHistory(db, parseIntegrationHistoryQuery(req.query as any));
       return { data: out, history, webhook_url: `${publicWebUrl()}/v1/webhooks/pg/midtrans`, whatsapp_webhook_url: `${publicWebUrl()}/v1/webhooks/whatsapp`, oauth_redirects: Object.fromEntries(SOCIAL_PROVIDERS.map((p) => [p, `${publicWebUrl()}/v1/auth/oauth/${p}/callback`])) };
     });
 
