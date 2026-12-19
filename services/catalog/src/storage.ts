@@ -1,11 +1,74 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Db } from '@rave/service-kit';
+import { createObjectStore, uuidv7, type Db, type ObjectStore } from '@rave/service-kit';
 
 /** Penyimpanan upload dev (<root>/storage/uploads). Produksi: bucket quarantine via presigned URL (TDD §11.3). */
 export const UPLOAD_DIR = process.env.UPLOAD_DIR ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'storage', 'uploads');
 mkdirSync(UPLOAD_DIR, { recursive: true });
+
+/**
+ * Object storage S3-compatible (ADR-0006). `null` = driver `local` (bawaan): seluruh perilaku disk lokal persis seperti sebelumnya.
+ * Driver s3: bucket = sumber kebenaran (`uploads/<nama>`), UPLOAD_DIR = cache kerja (ffmpeg/varian gambar butuh berkas lokal);
+ * unggahan langsung klien mendarat di karantina `incoming/` dan baru dipindah ke `uploads/` setelah validasi server.
+ */
+export const store: ObjectStore | null = createObjectStore();
+export const UPLOADS_PREFIX = 'uploads/';
+export const INCOMING_PREFIX = 'incoming/';
+
+export const MIME: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.flac': 'audio/flac',
+  '.m4a': 'audio/mp4',
+  '.alac': 'audio/mp4',
+  '.aif': 'audio/aiff',
+  '.aiff': 'audio/aiff',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
+};
+export const contentTypeOf = (name: string) => MIME[name.slice(name.lastIndexOf('.')).toLowerCase()] ?? 'application/octet-stream';
+
+/**
+ * Negative cache nama media yang tidak ada di bucket (±60 dtk, maks 2000 entri, FIFO): GET publik tanpa login ke nama acak
+ * tidak boleh memicu panggilan bucket berulang. Dibersihkan saat upload dengan nama itu selesai (`forgetMissing`).
+ */
+const MISSING_TTL_MS = 60_000;
+const MISSING_MAX = 2000;
+const missing = new Map<string, number>();
+export function isKnownMissing(name: string, now = Date.now()): boolean {
+  const exp = missing.get(name);
+  if (exp === undefined) return false;
+  if (exp > now) return true;
+  missing.delete(name);
+  return false;
+}
+export function markMissing(name: string, now = Date.now()) {
+  missing.delete(name);
+  missing.set(name, now + MISSING_TTL_MS);
+  while (missing.size > MISSING_MAX) missing.delete(missing.keys().next().value as string);
+}
+export const forgetMissing = (name: string) => void missing.delete(name);
+
+/** Pastikan berkas ada di UPLOAD_DIR (unduh dari bucket bila hilang dari cache). false = tidak ada di mana pun. */
+export async function ensureLocal(name: string): Promise<boolean> {
+  const path = join(UPLOAD_DIR, name);
+  if (existsSync(path)) return true;
+  if (!store || isKnownMissing(name)) return false;
+  const ok = await store.downloadTo(`${UPLOADS_PREFIX}${name}`, path, `${path}.${uuidv7()}.part`);
+  if (!ok) markMissing(name);
+  return ok;
+}
+
+/** Salin berkas hasil olahan lokal (rendisi, dll.) ke bucket; no-op pada driver local. */
+export async function mirrorLocal(name: string): Promise<void> {
+  if (store) await store.putFile(`${UPLOADS_PREFIX}${name}`, join(UPLOAD_DIR, name), contentTypeOf(name));
+}
 
 /** Total byte upload selesai (untuk kuota) — dari tabel uploads, bukan readdir/stat seluruh bucket. Produksi: metrik object storage. */
 export async function uploadsBytes(db: Db): Promise<number> {

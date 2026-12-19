@@ -32,7 +32,7 @@ import {
 import { isUuid, releaseFull, releasesFull } from './queries.js';
 import { publishOfflineRevoked } from './offline.js';
 import { canAdminArtist, canManageArtist } from './routes.js';
-import { imageSize, UPLOAD_DIR, uploadsBytes, wavInfo } from './storage.js';
+import { contentTypeOf, forgetMissing, imageSize, INCOMING_PREFIX, store, UPLOAD_DIR, UPLOADS_PREFIX, uploadsBytes, wavInfo } from './storage.js';
 import { compactToWebp } from './image-variants.js';
 import { ffmpegPath, initialTranscodeStatus, probeAudio } from './audio.js';
 import { AUDIO_UPLOAD_TYPES, type AudioMeta } from '@rave/domain/audio';
@@ -870,7 +870,51 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         eventOrgId,
       ]);
       reply.status(201);
-      return { upload_id: id, upload_url: `/v1/studio/uploads/${id}`, public_url: `/v1/catalog/media/${stored}` };
+      // Driver s3: klien boleh mengunggah LANGSUNG ke bucket (karantina `incoming/`) lalu memanggil `complete_url`; `upload_url`
+      // (PUT lewat server) tetap berlaku sebagai jalur cadangan. Content-Type pada PUT presigned wajib sama persis (ikut ditandatangani).
+      const direct = store ? { ...store.presignPut(`${INCOMING_PREFIX}${stored}`, b.content_type.toLowerCase(), b.size), complete_url: `/v1/studio/uploads/${id}/complete` } : undefined;
+      return { upload_id: id, upload_url: `/v1/studio/uploads/${id}`, public_url: `/v1/catalog/media/${stored}`, ...(direct ? { direct } : {}) };
+    });
+
+    // Konfirmasi unggahan langsung ke bucket (driver s3): server memeriksa objek di karantina — ukuran HARUS sama dengan yang
+    // dideklarasikan & batas pengaturan, lalu menjalankan validasi isi yang sama dengan jalur PUT (magic/ffprobe, dimensi, durasi).
+    s.post('/v1/studio/uploads/:id/complete', async (req) => {
+      const { id } = req.params as { id: string };
+      const st = store;
+      if (!st) throw notFound('Upload');
+      return finalizeUpload(
+        req.user!.sub,
+        id,
+        async (part, u) => {
+          const key = `${INCOMING_PREFIX}${u.stored_name}`;
+          // `keepIncoming`: kegagalan yang BUKAN bukti objek buruk (belum ada / 403 bucket) tidak boleh menghapus objek karantina.
+          const keep = (m: string) => Object.assign(unprocessable(m), { keepIncoming: true });
+          const info = await st.head(key);
+          if (!info) throw keep('Berkas belum diunggah ke penyimpanan (PUT presigned belum selesai atau kedaluwarsa)');
+          if (info.size !== Number(u.size)) throw unprocessable(`Ukuran berkas (${info.size} B) tidak sama dengan yang dideklarasikan (${u.size} B); unggahan dibuang — buat upload baru`);
+          const maxMb = uploadMaxMb(u.purpose, u.kind);
+          if (info.size > maxMb * 1024 * 1024) throw unprocessable(`Ukuran file melebihi batas ${maxMb} MB`);
+          // If-Match etag dari HEAD: objek yang ditimpa antara HEAD dan GET (PUT presigned masih berlaku) → 412, bukan diproses.
+          let o;
+          try {
+            o = await st.get(key, undefined, info.etag ?? undefined);
+          } catch (e) {
+            if ((e as { status?: number }).status === 412) throw conflict('Berkas berubah saat diperiksa; ulangi konfirmasi');
+            throw e;
+          }
+          if (!o) throw keep('Berkas belum diunggah ke penyimpanan');
+          try {
+            const got = await receiveUpload(o.stream, part, maxMb);
+            // Byte yang benar-benar diterima harus persis sama dengan deklarasi (jangan percaya Content-Length HEAD saja).
+            if (got.bytes !== Number(u.size)) throw unprocessable(`Ukuran berkas diterima (${got.bytes} B) tidak sama dengan yang dideklarasikan (${u.size} B)`);
+            return got;
+          } catch (e) {
+            o.stream.destroy();
+            throw e;
+          }
+        },
+        true,
+      );
     });
 
     // Status pengolahan audio (format master, rendisi, transcoding) — dipolling Studio setelah upload.
@@ -886,6 +930,122 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       const r = (u.renditions ?? {}) as Record<string, { codec_label: string; bytes?: number }>;
       return { ...u, renditions: Object.fromEntries(Object.entries(r).map(([q, x]) => [q, { codec_label: x.codec_label, bytes: x.bytes ?? null }])) };
     });
+
+    /**
+     * Inti penyelesaian upload (dipakai PUT lewat server DAN konfirmasi presigned): validasi isi, kompaksi gambar,
+     * mirror ke bucket (bila driver s3), lalu tandai selesai. `receive` mengisi `part` dan mengembalikan {bytes, head}.
+     */
+    async function finalizeUpload(
+      userId: string,
+      id: string,
+      receive: (part: string, u: any) => Promise<{ bytes: number; head: Buffer }>,
+      direct: boolean,
+    ) {
+      if (!isUuid(id)) throw notFound('Upload');
+      // Klaim atomik: hanya SATU pemanggil (complete/PUT, termasuk paralel) yang memproses upload ini; klaim basi (>10 mnt, proses mati) boleh direbut.
+      const u = await db.one(
+        `UPDATE uploads SET completing_at = now()
+          WHERE id = $1 AND user_id = $2 AND completed_at IS NULL AND (completing_at IS NULL OR completing_at < now() - interval '10 minutes')
+          RETURNING *`,
+        [id, userId],
+      );
+      if (!u) {
+        const cur = await db.one(`SELECT completed_at FROM uploads WHERE id = $1 AND user_id = $2`, [id, userId]);
+        if (!cur) throw notFound('Upload');
+        // URL media disajikan immutable & bisa sudah lolos QC: file yang selesai tidak boleh ditimpa — buat upload baru.
+        throw conflict(cur.completed_at ? 'Upload ini sudah selesai; buat upload baru untuk mengganti file' : 'Upload ini sedang diproses; coba lagi sebentar');
+      }
+      let finalized = false;
+      let renamed = false;
+      const storedNameRef: { v: string | null } = { v: null };
+      try {
+      const part = join(UPLOAD_DIR, `${u.stored_name}.${uuidv7()}.part`);
+      const warnings: string[] = [];
+      let meta: Record<string, unknown> = {};
+      let audioMeta: AudioMeta | null = null;
+      let size = 0;
+      let storedName: string = u.stored_name;
+      try {
+        const { bytes, head } = await receive(part, u);
+        size = bytes;
+        if (!bytes) throw badRequest('Body biner kosong (kirim dengan content-type audio/* atau image/*)');
+        if (u.kind === 'artwork') {
+          const dim = imageSize(head);
+          if (!dim) throw unprocessable(u.purpose !== 'release' ? 'Sampul harus JPEG/PNG yang valid' : 'Artwork harus JPEG/PNG yang valid');
+          meta = dim;
+          if (u.purpose === 'ad') {
+            if (Math.min(dim.width, dim.height) < PLAYLIST_COVER_MIN_PX) throw unprocessable(`Gambar iklan minimal ${PLAYLIST_COVER_MIN_PX} px (diterima ${dim.width}×${dim.height})`);
+            if (Math.abs(dim.width / dim.height - 16 / 9) > 0.05) warnings.push('Gambar iklan sebaiknya 16:9 — ditampilkan terpotong di tengah');
+          } else if (u.purpose === 'news') {
+            if (Math.min(dim.width, dim.height) < NEWS_IMAGE_MIN_PX) throw unprocessable(`Foto berita minimal ${NEWS_IMAGE_MIN_PX} px di sisi pendek (diterima ${dim.width}×${dim.height})`);
+            if (Math.abs(dim.width / dim.height - 16 / 9) > 0.1) warnings.push('Foto berita sebaiknya lanskap 16:9 — ditampilkan terpotong di tengah');
+            if (dim.width < 1600) warnings.push(`Lebar ${dim.width} px: disarankan ≥ 1600 px agar tajam di layar lebar`);
+          } else if (u.purpose === 'event') {
+            if (Math.min(dim.width, dim.height) < EVENT_IMAGE_MIN_PX) throw unprocessable(`Poster event minimal ${EVENT_IMAGE_MIN_PX} px di sisi pendek (diterima ${dim.width}×${dim.height})`);
+          } else if (u.purpose === 'podcast') {
+            const min = settings.num('upload.cover_min_px');
+            if (Math.min(dim.width, dim.height) < min) throw unprocessable(`Sampul acara minimal ${min}×${min} px (diterima ${dim.width}×${dim.height})`);
+            if (dim.width !== dim.height) warnings.push('Sampul acara sebaiknya persegi (1:1)');
+          } else if (u.purpose !== 'release') {
+            if (Math.min(dim.width, dim.height) < PLAYLIST_COVER_MIN_PX) throw unprocessable(`Sampul minimal ${PLAYLIST_COVER_MIN_PX}×${PLAYLIST_COVER_MIN_PX} px (diterima ${dim.width}×${dim.height})`);
+            if (dim.width !== dim.height) warnings.push('Sampul bukan persegi — ditampilkan terpotong di tengah (1:1)');
+          } else {
+            const min = settings.num('upload.artwork_min_px');
+            if (min > 0 && Math.min(dim.width, dim.height) < min) throw unprocessable(`Artwork rilis minimal ${min}×${min} px (diterima ${dim.width}×${dim.height})`);
+            if (dim.width !== dim.height) warnings.push('Artwork sebaiknya persegi (1:1)');
+            if (dim.width < 3000) warnings.push(`Resolusi ${dim.width}×${dim.height} di bawah standar 3000×3000 px`);
+          }
+        } else {
+          audioMeta = await inspectAudio(part, head, warnings, u.purpose);
+          meta = { ...audioMeta };
+        }
+        await rename(part, join(UPLOAD_DIR, u.stored_name));
+        renamed = true; // atomik: file final tidak pernah setengah jadi
+        // Gambar non-master (sampul playlist/podcast, foto berita, iklan) disimpan sebagai WebP ≤ 2560 px — hemat disk & egress.
+        // Artwork rilis tetap asli (master distribusi). Gagal/tidak lebih kecil → berkas asli dipakai apa adanya.
+        if (u.kind === 'artwork' && u.purpose !== 'release') {
+          const webpName = `${u.stored_name.replace(/\.[^.]+$/, '')}.webp`;
+          if (webpName !== u.stored_name && (await compactToWebp(join(UPLOAD_DIR, u.stored_name), join(UPLOAD_DIR, webpName)))) {
+            await rm(join(UPLOAD_DIR, u.stored_name), { force: true });
+            storedName = webpName;
+            storedNameRef.v = webpName;
+            size = statSync(join(UPLOAD_DIR, webpName)).size;
+          }
+        }
+        // Object storage (ADR-0006): berkas final (setelah validasi & kompaksi) jadi sumber kebenaran di bucket `uploads/`;
+        // salinan lokal tetap sebagai cache kerja (transcoding/varian gambar). Berkas karantina `incoming/` dihapus.
+        if (store) {
+          await store.putFile(`${UPLOADS_PREFIX}${storedName}`, join(UPLOAD_DIR, storedName), contentTypeOf(storedName));
+          if (direct) await store.delete(`${INCOMING_PREFIX}${u.stored_name}`).catch(() => {});
+        }
+      } catch (e) {
+        await rm(part, { force: true }).catch(() => {});
+        // Validasi gagal → buang objek karantina (sisa lain dibersihkan aturan lifecycle bucket `incoming/`).
+        if (direct && store && !(e as { keepIncoming?: boolean }).keepIncoming) await store.delete(`${INCOMING_PREFIX}${u.stored_name}`).catch(() => {});
+        throw e;
+      }
+      // Audio episode & iklan diputar dari berkas aslinya (tanpa rendisi) — hemat CPU worker transcoding.
+      const transcode = u.kind === 'audio' && audioMeta && u.purpose !== 'podcast' && u.purpose !== 'ad' ? initialTranscodeStatus() : 'none';
+      const upd = await db.one(
+        `UPDATE uploads SET completed_at = now(), completing_at = NULL, size = $2, audio_meta = $3, transcode_status = $4, stored_name = $5
+          WHERE id = $1 AND completed_at IS NULL RETURNING id`,
+        [id, size, audioMeta ? JSON.stringify(audioMeta) : null, transcode, storedName],
+      );
+      if (!upd) throw conflict('Upload ini sudah selesai; buat upload baru untuk mengganti file');
+      finalized = true;
+      forgetMissing(storedName);
+      forgetMissing(u.stored_name);
+      if (transcode === 'pending') await wakeJob(db, 'audio-transcode');
+      return { public_url: `/v1/catalog/media/${storedName}`, meta, warnings, transcode_status: transcode };
+      } catch (e) {
+        if (!finalized) {
+          // Gagal sebelum selesai: lepas klaim (agar bisa dicoba lagi) dan buang berkas final lokal yang sempat di-rename (bukan milik upload lain: klaim eksklusif).
+          if (renamed) await Promise.all([u.stored_name, storedNameRef.v].map((n) => (n ? rm(join(UPLOAD_DIR, n), { force: true }).catch(() => {}) : null)));
+          await db.query(`UPDATE uploads SET completing_at = NULL WHERE id = $1 AND completed_at IS NULL`, [id]).catch(() => {});
+        }
+        throw e;
+      }
+    }
 
     // Body biner upload (audio/artwork) diteruskan sebagai stream mentah — parser hanya berlaku di scope ini, rute JSON lain tidak terpengaruh.
     s.register(async (up) => {
@@ -909,79 +1069,16 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
           const src = req.body;
           try {
             const { id } = req.params as { id: string };
-            if (!isUuid(id)) throw notFound('Upload');
-            const u = await db.one(`SELECT * FROM uploads WHERE id = $1 AND user_id = $2`, [id, req.user!.sub]);
-            if (!u) throw notFound('Upload');
-            // URL media disajikan immutable & bisa sudah lolos QC: file yang selesai tidak boleh ditimpa — buat upload baru.
-            if (u.completed_at) throw conflict('Upload ini sudah selesai; buat upload baru untuk mengganti file');
-            if (!(src instanceof Readable)) throw badRequest('Body biner kosong (kirim dengan content-type audio/* atau image/*)');
-            src.on('error', () => {}); // error socket ditangani lewat finished(); cegah crash bila muncul setelahnya
-            const part = join(UPLOAD_DIR, `${u.stored_name}.${uuidv7()}.part`);
-            const warnings: string[] = [];
-            let meta: Record<string, unknown> = {};
-            let audioMeta: AudioMeta | null = null;
-            let size = 0;
-            let storedName: string = u.stored_name;
-            try {
-              const { bytes, head } = await receiveUpload(src, part, uploadMaxMb(u.purpose, u.kind));
-              size = bytes;
-              if (!bytes) throw badRequest('Body biner kosong (kirim dengan content-type audio/* atau image/*)');
-              if (u.kind === 'artwork') {
-                const dim = imageSize(head);
-                if (!dim) throw unprocessable(u.purpose !== 'release' ? 'Sampul harus JPEG/PNG yang valid' : 'Artwork harus JPEG/PNG yang valid');
-                meta = dim;
-                if (u.purpose === 'ad') {
-                  if (Math.min(dim.width, dim.height) < PLAYLIST_COVER_MIN_PX) throw unprocessable(`Gambar iklan minimal ${PLAYLIST_COVER_MIN_PX} px (diterima ${dim.width}×${dim.height})`);
-                  if (Math.abs(dim.width / dim.height - 16 / 9) > 0.05) warnings.push('Gambar iklan sebaiknya 16:9 — ditampilkan terpotong di tengah');
-                } else if (u.purpose === 'news') {
-                  if (Math.min(dim.width, dim.height) < NEWS_IMAGE_MIN_PX) throw unprocessable(`Foto berita minimal ${NEWS_IMAGE_MIN_PX} px di sisi pendek (diterima ${dim.width}×${dim.height})`);
-                  if (Math.abs(dim.width / dim.height - 16 / 9) > 0.1) warnings.push('Foto berita sebaiknya lanskap 16:9 — ditampilkan terpotong di tengah');
-                  if (dim.width < 1600) warnings.push(`Lebar ${dim.width} px: disarankan ≥ 1600 px agar tajam di layar lebar`);
-                } else if (u.purpose === 'event') {
-                  if (Math.min(dim.width, dim.height) < EVENT_IMAGE_MIN_PX) throw unprocessable(`Poster event minimal ${EVENT_IMAGE_MIN_PX} px di sisi pendek (diterima ${dim.width}×${dim.height})`);
-                } else if (u.purpose === 'podcast') {
-                  const min = settings.num('upload.cover_min_px');
-                  if (Math.min(dim.width, dim.height) < min) throw unprocessable(`Sampul acara minimal ${min}×${min} px (diterima ${dim.width}×${dim.height})`);
-                  if (dim.width !== dim.height) warnings.push('Sampul acara sebaiknya persegi (1:1)');
-                } else if (u.purpose !== 'release') {
-                  if (Math.min(dim.width, dim.height) < PLAYLIST_COVER_MIN_PX) throw unprocessable(`Sampul minimal ${PLAYLIST_COVER_MIN_PX}×${PLAYLIST_COVER_MIN_PX} px (diterima ${dim.width}×${dim.height})`);
-                  if (dim.width !== dim.height) warnings.push('Sampul bukan persegi — ditampilkan terpotong di tengah (1:1)');
-                } else {
-                  const min = settings.num('upload.artwork_min_px');
-                  if (min > 0 && Math.min(dim.width, dim.height) < min) throw unprocessable(`Artwork rilis minimal ${min}×${min} px (diterima ${dim.width}×${dim.height})`);
-                  if (dim.width !== dim.height) warnings.push('Artwork sebaiknya persegi (1:1)');
-                  if (dim.width < 3000) warnings.push(`Resolusi ${dim.width}×${dim.height} di bawah standar 3000×3000 px`);
-                }
-              } else {
-                audioMeta = await inspectAudio(part, head, warnings, u.purpose);
-                meta = { ...audioMeta };
-              }
-              await rename(part, join(UPLOAD_DIR, u.stored_name)); // atomik: file final tidak pernah setengah jadi
-              // Gambar non-master (sampul playlist/podcast, foto berita, iklan) disimpan sebagai WebP ≤ 2560 px — hemat disk & egress.
-              // Artwork rilis tetap asli (master distribusi). Gagal/tidak lebih kecil → berkas asli dipakai apa adanya.
-              if (u.kind === 'artwork' && u.purpose !== 'release') {
-                const webpName = `${u.stored_name.replace(/\.[^.]+$/, '')}.webp`;
-                if (webpName !== u.stored_name && (await compactToWebp(join(UPLOAD_DIR, u.stored_name), join(UPLOAD_DIR, webpName)))) {
-                  await rm(join(UPLOAD_DIR, u.stored_name), { force: true });
-                  storedName = webpName;
-                  size = statSync(join(UPLOAD_DIR, webpName)).size;
-                }
-              }
-            } catch (e) {
-              await rm(part, { force: true }).catch(() => {});
-              throw e;
-            }
-            // Audio episode & iklan diputar dari berkas aslinya (tanpa rendisi) — hemat CPU worker transcoding.
-            const transcode = u.kind === 'audio' && audioMeta && u.purpose !== 'podcast' && u.purpose !== 'ad' ? initialTranscodeStatus() : 'none';
-            await db.query(`UPDATE uploads SET completed_at = now(), size = $2, audio_meta = $3, transcode_status = $4, stored_name = $5 WHERE id = $1`, [
+            return await finalizeUpload(
+              req.user!.sub,
               id,
-              size,
-              audioMeta ? JSON.stringify(audioMeta) : null,
-              transcode,
-              storedName,
-            ]);
-            if (transcode === 'pending') await wakeJob(db, 'audio-transcode');
-            return { public_url: `/v1/catalog/media/${storedName}`, meta, warnings, transcode_status: transcode };
+              async (part, u) => {
+                if (!(src instanceof Readable)) throw badRequest('Body biner kosong (kirim dengan content-type audio/* atau image/*)');
+                src.on('error', () => {}); // error socket ditangani lewat finished(); cegah crash bila muncul setelahnya
+                return receiveUpload(src, part, uploadMaxMb(u.purpose, u.kind));
+              },
+              false,
+            );
           } catch (e) {
             // Body belum habis dibaca (ditolak lebih awal) → tutup koneksi setelah respons, jangan menguras sisa upload.
             if (src instanceof Readable && !src.readableEnded) reply.header('connection', 'close');

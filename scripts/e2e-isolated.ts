@@ -24,6 +24,8 @@ const env: NodeJS.ProcessEnv = {
   LIVE_RTMP_PORT: String(1935 + OFFSET),
   LIVE_RTMP_PUBLIC_URL: `rtmp://localhost:${1935 + OFFSET}/live`,
   UPLOAD_DIR: join(storage, 'uploads'),
+  // Object storage (ADR-0006): e2e bawaan = disk lokal (sama seperti produksi sekarang). Jalur bucket: E2E_STORAGE_DRIVER=s3 + S3_* (bucket uji vendor).
+  STORAGE_DRIVER: process.env.E2E_STORAGE_DRIVER ?? 'local',
   BACKUP_DIR: join(storage, 'backups'),
   BRANDING_DIR: join(storage, 'branding'),
   LIVE_DIR: join(storage, 'live'),

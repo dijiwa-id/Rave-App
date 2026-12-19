@@ -110,6 +110,11 @@ export interface ObservabilityOptions {
   nodeEnv?: string;
 }
 
+/** Counter proses sederhana tanpa label (mis. `rave_objectstore_denied_total`); tampil di /metrics layanan yang menaikkannya. */
+export function bumpCounter(name: string, help: string, by = 1): void {
+  metricInc(name, help, {}, by);
+}
+
 /** Pasang request_id async-context + (bila diaktifkan) pengumpul & endpoint /metrics. Dipanggil SEBELUM rute didaftarkan. */
 export function installObservability(app: FastifyInstance, o: ObservabilityOptions) {
   // request_id → AsyncLocalStorage: callService meneruskannya ke service hilir.

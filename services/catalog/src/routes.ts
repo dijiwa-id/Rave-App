@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { type ArtistAction, forbidden, HttpError, isPublicMediaFile, canActForArtist, notFound, reqLocale, verifyMediaSig, z, type AuthUser, type ServiceContext } from '@rave/service-kit';
 import { ARTIST_SUMMARY_COLS, EPISODE_COLS, EPISODE_VISIBLE, RELEASE_SUMMARY_SELECT, SHOW_COLS, SHOW_VISIBLE, TRACK_SELECT, isUuid, releaseFull } from './queries.js';
-import { UPLOAD_DIR } from './storage.js';
+import { ensureLocal, isKnownMissing, markMissing, MIME, store, UPLOAD_DIR, UPLOADS_PREFIX } from './storage.js';
 import { demoArtFile, QueueFullError } from './demo-art.js';
 import { DEMO_AUDIO_RE, demoAudioBuffer } from './demo-audio.js';
 import { DEFAULT_MAX_WIDTH, imageVariant, isRasterImage, shouldOptimize, snapWidth } from './image-variants.js';
@@ -31,23 +31,6 @@ const media = {
   artist: (a: any) => ({ id: a.id, kind: 'artist', title: a.name, subtitle: 'Artis', image_url: a.image_url, href: `/app/artist/${a.slug}` }),
   show: (s: any) => ({ id: s.id, kind: 'show', title: s.title, subtitle: s.publisher, image_url: s.cover_url, href: `/app/show/${s.id}` }),
   episode: (e: any) => ({ id: e.id, kind: 'episode', title: e.title, subtitle: e.show_title, image_url: e.cover_url, href: `/app/episode/${e.id}` }),
-};
-
-const MIME: Record<string, string> = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.flac': 'audio/flac',
-  '.m4a': 'audio/mp4',
-  '.alac': 'audio/mp4',
-  '.aif': 'audio/aiff',
-  '.aiff': 'audio/aiff',
-  '.aac': 'audio/aac',
-  '.ogg': 'audio/ogg',
-  '.opus': 'audio/ogg',
 };
 
 export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext) {
@@ -307,9 +290,16 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
     if (!/^[\w.-]+$/.test(file)) throw notFound('Media');
     // Gambar upload non-master dipadatkan jadi `<id>.webp` saat upload selesai; klien yang masih memegang URL lama
     // (`<id>.png|jpg` dari POST /v1/studio/uploads) diarahkan ke berkas barunya.
-    if (isRasterImage(file) && !file.endsWith('.webp') && !existsSync(join(UPLOAD_DIR, file))) {
+    const has = async (n: string) => {
+      if (existsSync(join(UPLOAD_DIR, n))) return true;
+      if (!store || isKnownMissing(n)) return false;
+      const ok = !!(await store.head(`${UPLOADS_PREFIX}${n}`));
+      if (!ok) markMissing(n);
+      return ok;
+    };
+    if (isRasterImage(file) && !file.endsWith('.webp') && !(await has(file))) {
       const alt = `${file.replace(/\.[^.]+$/, '')}.webp`;
-      if (existsSync(join(UPLOAD_DIR, alt))) {
+      if (await has(alt)) {
         const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
         return reply.code(308).header('location', `/v1/catalog/media/${alt}${qs}`).send();
       }
@@ -320,7 +310,33 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
       if (!verifyMediaSig(`/v1/catalog/media/${file}`, q.exp, q.sig)) throw forbidden('Tautan media tidak valid atau kedaluwarsa');
     }
     const p = join(UPLOAD_DIR, file);
-    if (!existsSync(p) || !statSync(p).isFile()) throw notFound('Media');
+    if (!existsSync(p) || !statSync(p).isFile()) {
+      // Cache lokal tidak punya berkas ini: driver s3 → ambil dari bucket (akses SUDAH divalidasi di atas; bucket tidak pernah publik).
+      if (!store || isKnownMissing(file)) throw notFound('Media');
+      // Gambar kecil → jadikan cache lokal agar varian WebP/`?w=` memakai jalur yang sama; selain itu (master/rendisi besar) alirkan langsung.
+      if (isRasterImage(file)) {
+        if (!(await ensureLocal(file))) throw notFound('Media');
+      } else {
+        const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+        let o;
+        try {
+          o = await store.get(`${UPLOADS_PREFIX}${file}`, range && (range[1] || range[2]) ? String(req.headers.range) : undefined);
+        } catch (e) {
+          if ((e as { status?: number }).status === 416) return reply.status(416).send();
+          throw e;
+        }
+        if (!o) {
+          markMissing(file);
+          throw notFound('Media');
+        }
+        const ext = file.slice(file.lastIndexOf('.')).toLowerCase();
+        reply.header('content-type', MIME[ext] ?? 'application/octet-stream').header('accept-ranges', 'bytes');
+        reply.header('cache-control', signed ? 'private, max-age=3600' : 'public, max-age=31536000, immutable');
+        if (o.headers.contentLength != null) reply.header('content-length', o.headers.contentLength);
+        if (o.status === 206 && o.headers.contentRange) reply.status(206).header('content-range', o.headers.contentRange);
+        return reply.send(o.stream);
+      }
+    }
     const size = statSync(p).size;
     // Gambar publik: `?w=` → varian WebP diperkecil (cache disk); tanpa `?w` gambar besar dikirim sebagai WebP ≤ 1280 px
     // bila browser menerimanya (Vary: Accept). Gagal membuat varian → kirim asli. (Performa LCP; asli tetap utuh.)

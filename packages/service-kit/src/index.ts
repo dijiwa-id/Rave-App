@@ -23,5 +23,6 @@ export * from './offline.js';
 export * from './user-export.js';
 export * from './authz-recheck.js';
 export { reportError, reportWebError, flushErrorReports, initErrorReporting, errorReportingEnabled, type WebErrorInput } from './error-report.js';
-export { installObservability, metricInc, metricObserve, resetCustomMetrics, BUSINESS_FLOWS } from './metrics.js';
+export { installObservability, metricInc, metricObserve, resetCustomMetrics, BUSINESS_FLOWS, bumpCounter } from './metrics.js';
 export { currentRequestId, genRequestId, runWithRequestId } from './request-context.js';
+export * from './object-storage.js';
