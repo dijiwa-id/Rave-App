@@ -49,6 +49,8 @@ const insights = {
   trendTitles: { signups: 'Pendaftaran baru per hari', dau: 'Pengguna aktif harian', streams: 'Pemutaran per hari', revenue: 'Pendapatan langganan per hari (Rp)', tickets: 'Tiket terjual per hari' },
   trendNote: (days: number) => `Deret aktif harian baru terisi sejak hari pertama tercatat (${days} hari).`,
   queueLinks: { kyc: 'Buka antrean KYB', qc: 'Buka antrean QC', disputes: 'Buka dispute' },
+  healthOk: 'Normal',
+  healthBad: 'Bermasalah',
   healthLink: 'Lihat kesehatan layanan',
   empty: { title: 'Belum ada data', body: 'Angka akan muncul setelah ada aktivitas di rentang ini.' },
   loadFailed: 'Dasbor belum bisa dimuat',

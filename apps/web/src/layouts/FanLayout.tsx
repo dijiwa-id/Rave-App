@@ -206,7 +206,7 @@ function UserMenu() {
                 </Link>
               )}
               {hasRole(user, 'admin') && user?.roles.includes('admin') && (
-                <Link role="menuitem" className={MENU_ITEM} to={isSuperAdmin(user) ? '/admin/platform' : '/admin'}>
+                <Link role="menuitem" className={MENU_ITEM} to="/admin">
                   {isSuperAdmin(user) ? 'Super Admin' : 'Back Office'}
                 </Link>
               )}

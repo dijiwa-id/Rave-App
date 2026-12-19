@@ -51,6 +51,8 @@ const insights: Shape<typeof insightsId> = {
   trendTitles: { signups: 'New signups per day', dau: 'Daily active users', streams: 'Streams per day', revenue: 'Subscription revenue per day (Rp)', tickets: 'Tickets sold per day' },
   trendNote: (days: number) => `The daily-active series only starts from the first recorded day (${days} days).`,
   queueLinks: { kyc: 'Open KYB queue', qc: 'Open QC queue', disputes: 'Open disputes' },
+  healthOk: 'Healthy',
+  healthBad: 'Degraded',
   healthLink: 'View service health',
   empty: { title: 'No data yet', body: 'Figures appear once there is activity in this range.' },
   loadFailed: 'The dashboard could not be loaded',
