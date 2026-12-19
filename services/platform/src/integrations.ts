@@ -115,6 +115,10 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
 
   await app.register(async (a) => {
     a.addHook('preHandler', requireSuperAdmin);
+    // Konfigurasi & riwayat admin (nama aktor, nilai lama/baru) jangan disimpan cache browser/proxy.
+    a.addHook('onSend', async (_req, reply) => {
+      reply.header('cache-control', 'private, no-store');
+    });
 
     /** Riwayat saja (ringan, tanpa konfigurasi): filter `kind=` & `limit=` (tab Riwayat per integrasi). */
     a.get('/v1/admin/platform/integrations/history', async (req) => ({ data: await queryHistory(db, parseIntegrationHistoryQuery(req.query as any)) }));

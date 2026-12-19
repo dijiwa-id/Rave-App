@@ -160,6 +160,10 @@ export async function settingsRoutes(app: FastifyInstance, { db }: ServiceContex
   app.register(async (a) => {
     // Area Platform khusus Super Admin — termasuk membaca (tidak dapat didelegasikan lewat "Peran & Akses").
     a.addHook('preHandler', requireSuperAdmin);
+    // Konfigurasi & riwayat admin (nama aktor, nilai lama/baru) jangan disimpan cache browser/proxy.
+    a.addHook('onSend', async (_req, reply) => {
+      reply.header('cache-control', 'private, no-store');
+    });
 
     a.get('/v1/admin/platform/settings', async () => loadSettings(db));
 
