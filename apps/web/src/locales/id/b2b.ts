@@ -1415,6 +1415,7 @@ const b2b = {
       artistFallback: 'artis',
     },
     checkin: {
+      tabs: { aria: 'Bagian check-in', scan: 'Pindai', attendance: 'Kehadiran', offline: 'Perangkat offline', history: 'Riwayat' },
       reason: {
         INVALID: 'Tiket tidak valid',
         DUPLICATE: 'Sudah check-in sebelumnya',
@@ -1562,6 +1563,14 @@ const b2b = {
     },
   },
   pro: {
+    tabs: {
+      aria: 'Bagian RAVE Pro',
+      plans: 'Paket',
+      billing: 'Tagihan & invoice',
+      faq: 'FAQ',
+      pendingNotice: 'Ada tagihan RAVE Pro yang menunggu pembayaran.',
+      pendingGo: 'Lihat tagihan',
+    },
     nav: 'RAVE Pro',
     navInsights: 'Insight Pro',
     title: 'RAVE Pro',

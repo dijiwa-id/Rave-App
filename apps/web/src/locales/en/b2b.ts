@@ -1415,6 +1415,7 @@ const b2b: Shape<typeof id> = {
       artistFallback: 'the artist',
     },
     checkin: {
+      tabs: { aria: 'Check-in sections', scan: 'Scan', attendance: 'Attendance', offline: 'Offline device', history: 'History' },
       reason: {
         INVALID: 'Invalid ticket',
         DUPLICATE: 'Already checked in',
@@ -1562,6 +1563,14 @@ const b2b: Shape<typeof id> = {
     },
   },
   pro: {
+    tabs: {
+      aria: 'RAVE Pro sections',
+      plans: 'Plans',
+      billing: 'Billing & invoices',
+      faq: 'FAQ',
+      pendingNotice: 'A RAVE Pro invoice is waiting for payment.',
+      pendingGo: 'View billing',
+    },
     nav: 'RAVE Pro',
     navInsights: 'Pro Insights',
     title: 'RAVE Pro',

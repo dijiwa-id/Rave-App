@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import StatusMark from '@/components/reactbits/StatusMark';
 import { api, ApiError, fmt } from '@/lib/api';
 import { safeGet, safeSet } from '@/lib/storage';
-import { Button, Card, Field, Input, PageHeader, Select, Stat } from '@/components/ui';
+import { Button, Card, Field, Input, PageHeader, Select, Stat, Tabs, useTabParam, type TabDef } from '@/components/ui';
 import { BarList } from '@/components/b2b/charts';
 import { Empty, QueryState } from '@/components/b2b/common';
 import { useOrgEvents } from './Events';
@@ -16,6 +16,8 @@ import { admit, deviceId, indexPack, offlineStore, packUsable, validateOffline, 
 type Reason = 'INVALID' | 'DUPLICATE' | 'WRONG_EVENT' | 'EXPIRED_CODE' | 'NETWORK' | 'ERROR' | 'BAD_TIME' | 'PACK_EXPIRED';
 type Result = { ok: boolean; reason?: Reason; message?: string; offline?: boolean; ticket?: { id: string; type_name: string; holder_name: string; checked_in_at?: string | null; gate?: string | null } };
 type SyncResult = { client_id: string; ok: boolean; reason?: Reason; ticket?: { holder_name: string; type_name: string; checked_in_at?: string | null; gate?: string | null } };
+type CheckinTab = 'scan' | 'attendance' | 'offline' | 'history';
+const CHECKIN_TABS: readonly CheckinTab[] = ['scan', 'attendance', 'offline', 'history'];
 const SYNC_BATCH = 200;
 const PACK_REFRESH_MS = 5 * 60_000;
 
@@ -53,6 +55,7 @@ export default function Checkin() {
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<SyncResult[]>([]);
   const [camera, setCamera] = useState(false);
+  const [tab, setTab] = useTabParam<CheckinTab>('tab', CHECKIN_TABS, 'scan');
 
   useEffect(() => {
     const on = () => setOnline(true);
@@ -253,10 +256,13 @@ export default function Checkin() {
     );
 
   const ev = events.data?.data.find((e) => e.id === id);
-  return (
-    <div>
-      <PageHeader title={ev?.title ? t.eventTitle(ev.title) : t.title} subtitle={t.subtitle} />
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+  const tabs: TabDef[] = [
+    {
+      id: 'scan',
+      label: t.tabs.scan,
+      // Dirender hanya saat aktif: kamera (QrCameraScanner) otomatis berhenti di tab lain dan lanjut saat kembali;
+      // gate, payload & hasil terakhir disimpan di state halaman sehingga tidak hilang.
+      render: () => (
         <div className="space-y-6">
           <Card>
             <form onSubmit={check} className="flex flex-wrap items-end gap-3">
@@ -307,65 +313,84 @@ export default function Checkin() {
               )}
             </div>
           </Card>
+        </div>
+      ),
+    },
+    {
+      id: 'attendance',
+      label: t.tabs.attendance,
+      render: () => (
+        <div className="max-w-2xl space-y-3">
+          <Card title={t.arrivalsByGate}>
+            <BarList data={(stats.data?.by_gate ?? []).map((g) => ({ label: g.gate, value: g.count }))} unit={t.peopleUnit} />
+          </Card>
+          <p className="text-xs text-b2b-muted">{t.statsNote}</p>
+        </div>
+      ),
+    },
+    {
+      id: 'offline',
+      label: t.tabs.offline,
+      badge: pending || undefined,
+      render: () => (
+        <Card
+          className="max-w-2xl"
+          title={
+            <span className="flex items-center gap-2">
+              {online ? <Wifi className="size-4 text-emerald-700" /> : <CloudOff className="size-4 text-red-600" />} {t.offlineTitle} · {online ? t.online : t.offline}
+            </span>
+          }
+        >
+          <p className="text-sm text-b2b-muted">{t.offlineIntro}</p>
+          <p className="mt-3 text-sm" data-testid="pack-info">
+            {pack
+              ? packUsable(pack)
+                ? t.packInfo(fmt.num(pack.tickets.length), fmt.dateTime(pack.generated_at), fmt.dateTime(pack.valid_until))
+                : t.packExpired
+              : t.noPack}
+          </p>
+          {packError && <p className="mt-2 text-sm text-red-600">{packError}</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="ink" disabled={!online || packBusy} onClick={() => void downloadPack()}>
+              <RefreshCw className="size-4" /> {packBusy ? t.downloading : pack ? t.refreshPack : t.downloadPack}
+            </Button>
+            {pack && !pending && <Button onClick={() => void removePack()}>{t.removePack}</Button>}
+          </div>
+          <div className="mt-4 border-t border-b2b-line pt-3 text-sm">
+            <p className={pending ? 'font-semibold text-amber-700' : 'text-b2b-muted'} data-testid="pending-scans">
+              {pending ? t.pending(pending) : t.allSynced}
+            </p>
+            {syncMsg && <p className="mt-1 text-b2b-muted">{syncMsg}</p>}
+            {!!pending && (
+              <Button className="mt-2" disabled={!online || syncing} onClick={() => void sync()}>
+                {syncing ? t.syncing : t.syncNow}
+              </Button>
+            )}
+          </div>
+        </Card>
+      ),
+    },
+    {
+      id: 'history',
+      label: t.tabs.history,
+      badge: conflicts.length || undefined,
+      render: () => (
+        <div className="grid gap-6 lg:grid-cols-2">
           <Card title={t.gateHistory}>
             {!log.length ? (
               <p className="text-sm text-b2b-muted">{t.noScans}</p>
             ) : (
               <ul className="divide-y divide-b2b-line text-sm">
                 {log.map((l, i) => (
-                  <li key={i} className="flex justify-between py-2">
+                  <li key={i} className="flex justify-between gap-3 py-2">
                     <span className={l.ok ? 'font-semibold text-emerald-700' : 'font-semibold text-red-600'}>
                       {l.ok ? '✓' : '✕'} {l.text}
                     </span>
-                    <span className="text-xs text-b2b-muted">{new Date(l.at).toLocaleTimeString(localeTag())}</span>
+                    <span className="shrink-0 text-xs text-b2b-muted">{new Date(l.at).toLocaleTimeString(localeTag())}</span>
                   </li>
                 ))}
               </ul>
             )}
-          </Card>
-        </div>
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <Stat label={t.sold} value={fmt.num(stats.data?.sold)} />
-            <Stat label={t.entered} value={fmt.num(stats.data?.checked_in)} hint={stats.data?.sold ? `${Math.round((stats.data.checked_in / stats.data.sold) * 100)}%` : undefined} />
-          </div>
-          <Card title={t.arrivalsByGate}>
-            <BarList data={(stats.data?.by_gate ?? []).map((g) => ({ label: g.gate, value: g.count }))} unit={t.peopleUnit} />
-          </Card>
-          <p className="text-xs text-b2b-muted">{t.statsNote}</p>
-          <Card
-            title={
-              <span className="flex items-center gap-2">
-                {online ? <Wifi className="size-4 text-emerald-700" /> : <CloudOff className="size-4 text-red-600" />} {t.offlineTitle} · {online ? t.online : t.offline}
-              </span>
-            }
-          >
-            <p className="text-sm text-b2b-muted">{t.offlineIntro}</p>
-            <p className="mt-3 text-sm" data-testid="pack-info">
-              {pack
-                ? packUsable(pack)
-                  ? t.packInfo(fmt.num(pack.tickets.length), fmt.dateTime(pack.generated_at), fmt.dateTime(pack.valid_until))
-                  : t.packExpired
-                : t.noPack}
-            </p>
-            {packError && <p className="mt-2 text-sm text-red-600">{packError}</p>}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="ink" disabled={!online || packBusy} onClick={() => void downloadPack()}>
-                <RefreshCw className="size-4" /> {packBusy ? t.downloading : pack ? t.refreshPack : t.downloadPack}
-              </Button>
-              {pack && !pending && <Button onClick={() => void removePack()}>{t.removePack}</Button>}
-            </div>
-            <div className="mt-4 border-t border-b2b-line pt-3 text-sm">
-              <p className={pending ? 'font-semibold text-amber-700' : 'text-b2b-muted'} data-testid="pending-scans">
-                {pending ? t.pending(pending) : t.allSynced}
-              </p>
-              {syncMsg && <p className="mt-1 text-b2b-muted">{syncMsg}</p>}
-              {!!pending && (
-                <Button className="mt-2" disabled={!online || syncing} onClick={() => void sync()}>
-                  {syncing ? t.syncing : t.syncNow}
-                </Button>
-              )}
-            </div>
           </Card>
           {!!conflicts.length && (
             <Card title={t.conflictsTitle}>
@@ -382,7 +407,25 @@ export default function Checkin() {
             </Card>
           )}
         </div>
+      ),
+    },
+  ];
+  return (
+    <div>
+      <PageHeader
+        title={ev?.title ? t.eventTitle(ev.title) : t.title}
+        subtitle={t.subtitle}
+        actions={
+          <span className="inline-flex items-center gap-2 border border-b2b-line px-3 py-1.5 text-xs font-bold" role="status">
+            {online ? <Wifi className="size-4 text-emerald-700" aria-hidden /> : <CloudOff className="size-4 text-red-600" aria-hidden />} {online ? t.online : t.offline}
+          </span>
+        }
+      />
+      <div className="mb-6 grid max-w-xl grid-cols-2 gap-4">
+        <Stat label={t.sold} value={fmt.num(stats.data?.sold)} />
+        <Stat label={t.entered} value={fmt.num(stats.data?.checked_in)} hint={stats.data?.sold ? `${Math.round((stats.data.checked_in / stats.data.sold) * 100)}%` : undefined} />
       </div>
+      <Tabs label={t.tabs.aria} value={tab} onChange={(v, o) => setTab(v as CheckinTab, undefined, o)} tabs={tabs} />
     </div>
   );
 }
