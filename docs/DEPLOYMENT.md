@@ -277,6 +277,33 @@ Persiapan bucket: (1) privat, tanpa ACL/kebijakan publik; (2) aturan lifecycle k
 Tidak ada port baru di host dan tidak ada server S3 lokal: uji otomatis memakai S3 tiruan dalam proses; kecocokan nyata diuji sekali ke bucket uji vendor terpilih sebelum aktivasi.
 RAM: tidak ada dependensi baru, tidak ada service baru di produksi. Rollback: `STORAGE_DRIVER=local` + restart catalog.
 
+#### Migrasi berkas lama ke bucket (tahap 2a) — `npm run storage:migrate`
+
+Skrip `scripts/storage-migrate.ts` menyalin berkas upload lama dari `UPLOAD_DIR` ke `uploads/<nama>` di bucket lewat adapter yang sama dengan catalog
+(netral vendor, tanpa dependensi baru). Dijalankan dari checkout repo yang punya `node_modules` (mesin dev/CI atau container catalog; bukan wajib di VPS)
+dengan env `STORAGE_DRIVER=s3` + `S3_*` yang sama dengan produksi (kredensial tidak pernah dicetak). **Tidak menghapus berkas lokal.**
+
+Urutan (jangan lompati):
+1. `npm run storage:migrate -- --check` — PUT/HEAD/GET/DELETE objek uji di `_preflight/`; `bash scripts/prod-preflight.sh` menjalankan uji yang sama otomatis bila `STORAGE_DRIVER=s3` (butuh `tsx`; bila tak ada, dilewati dengan peringatan).
+2. `npm run storage:migrate -- --dry-run --dir <UPLOAD_DIR>` — laporan: berkas dipindai, akan dipindah, dilewati, konflik. Respons 403 membuat laporan berstatus gagal (izin/kredensial salah; hasil "tidak ada" tidak dapat dipercaya).
+3. Migrasi: `npm run storage:migrate -- --dir <UPLOAD_DIR> [--prefix <awalan>] [--concurrency 2]` (aman dihentikan dengan Ctrl-C lalu diulang). Tiap berkas diverifikasi setelah unggah (HEAD: ukuran + ETag=MD5 bila tersedia).
+4. Ulangi langkah 3 — harus melaporkan `dipindah: 0`, semua `dilewati`, `gagal: 0` (idempoten). Bandingkan jumlah/ukuran dengan tabel `uploads` (`completed_at IS NOT NULL`).
+5. Pasca-migrasi, jalankan sekali lagi tepat sebelum pergantian driver (menangkap upload yang masuk selama jendela migrasi), lalu set `STORAGE_DRIVER=s3` + restart catalog (jendela sepi). Rollback: `STORAGE_DRIVER=local` + restart.
+6. Volume lokal DIPERTAHANKAN sebagai cadangan sampai drill pemulihan dari bucket lulus. `--delete-local` sengaja belum ada (ditolak dengan pesan); penghapusan lokal = langkah terpisah di tahap berikutnya setelah verifikasi + drill.
+
+**Avatar = data pribadi (UU PDP Pasal 56) — tidak ikut secara bawaan.** Foto profil (`purpose='avatar'`) tersimpan di `UPLOAD_DIR` yang sama dan tak bisa dibedakan dari nama berkas,
+maka skrip membaca daftarnya dari `catalog.uploads` (baca-saja, `DATABASE_URL` wajib; tanpa itu → ditolak, exit 2) dan mengecualikannya (laporan `avatar dilewati`/`avatars_skipped`).
+`--include-avatars` hanya setelah keputusan lokasi data (Legal); ke endpoint non-loopback wajib disertai `--pdp-basis-recorded` (dasar transfer sudah dicatat). Berkas KYC tidak ditulis ke
+`UPLOAD_DIR` (iam/finance tidak menulis berkas; kontrak booking di `CONTRACT_DIR`, branding di `BRANDING_DIR` — tidak tersentuh skrip).
+**https dipaksa** pada `S3_ENDPOINT`/`S3_PUBLIC_ENDPOINT` (tanpa bergantung `NODE_ENV`); `http://` hanya untuk loopback atau `--allow-insecure`; URL berisi `user:pass@` ditolak.
+**`--overwrite`**: pada migrasi nyata wajib `--yes`, mencetak jumlah objek yang akan ditimpa lebih dulu, dan melaporkan `ditimpa`. **Aktifkan versioning bucket sebelum `--overwrite`** (timpaan tak bisa dibatalkan tanpa versi lama); pratinjau dengan `--dry-run --overwrite`.
+Pakai kunci khusus migrasi, terpisah dari kunci aplikasi: hanya Put/Get/Head/Delete di prefiks `uploads/` dan `_preflight/` bucket itu, bucket privat; cabut setelah migrasi selesai. Pesan galat jaringan menyamarkan host/IP; nama berkas yang dicetak dibersihkan dari karakter kontrol.
+
+Aturan skrip: hanya berkas tingkat atas `UPLOAD_DIR` (nama upload datar). Dilewati: subdirektori (`variants/`, `spectrum/`), artefak offline `ofl-*`/`*.rofl`, `*.part`, berkas tersembunyi — semuanya tetap lokal (ADR-0006).
+Berkas yang sudah ada di bucket dengan ukuran dan MD5 sama dilewati; bila ETag bukan MD5 (multipart/SSE-KMS) hanya ukuran yang dibandingkan dan jumlahnya dilaporkan. Nama sama tetapi ukuran/isi berbeda = **konflik**: dilaporkan gagal dan TIDAK ditimpa
+(`--overwrite --yes` hanya bila berkas lokal yang benar). Kode keluar 0 = bersih; 1 = ada gagal/403/belum selesai; 2 = salah konfigurasi/opsi. Opsi lain: `--json`, `--verbose`, `--allow-insecure`. `--concurrency` harus bilangan bulat positif. Preflight menjalankan `--check` dengan timeout 150 dtk (rc 124 = kemungkinan timeout/jaringan) dan kredensial hanya lewat env, bukan argv.
+Beban: aliran per berkas (tanpa buffering penuh), konkurensi bawaan 2 (maks 8) — RAM kecil; hitung MD5 membaca berkas dua kali, jalankan di luar jam sibuk bila disk VPS dipakai bersama Danantrex.
+
 ### Skala
 
 - Service stateless dapat direplikasi (`docker compose up -d --scale catalog=2`); rate limit & pengaturan sudah

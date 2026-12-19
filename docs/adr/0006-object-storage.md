@@ -75,6 +75,10 @@ lokal/Indonesia. Kode saat ini belum memisahkan avatar; pemisahan per-purpose ja
 1. UI/klien: web Studio, mobile, desktop memakai `direct` bila ada (progress langsung ke bucket), fallback `upload_url`.
 2. Migrasi berkas lama: skrip `storage:migrate` idempoten (HEAD-bandingkan ukuran → PUT), jalankan di VPS dengan `--dry-run` dulu;
    verifikasi hitungan/ukuran, baru aktifkan `STORAGE_DRIVER=s3`; volume lokal dipertahankan sebagai cadangan sampai drill pemulihan lulus.
+   **Kemajuan (2026-12-20, tahap 2a, netral vendor):** `scripts/storage-migrate.ts` + `npm run storage:migrate` selesai — `--dry-run`, `--prefix`, `--check`,
+   idempoten (ukuran + MD5/ETag), konflik tidak ditimpa, tidak menghapus lokal (`--delete-local` ditunda, ditolak); `prod-preflight.sh` memeriksa variabel S3
+   + uji PUT/HEAD/GET/DELETE di `_preflight/` (butir 6 sebagian). Diuji ke S3 tiruan; verifikasi ke bucket vendor terpilih (termasuk perilaku `content-length`
+   bertanda tangan, butir tahap 1) tetap menunggu keputusan vendor. Prosedur: docs/DEPLOYMENT.md §Migrasi berkas lama.
 3. Konsumen lokal lain (`offline.ts` artefak, `spectrum.ts`, `share.ts`, `admin.ts` pembacaan header gambar) memakai `ensureLocal`;
    eviction cache lokal (LRU/ukuran) agar disk VPS benar-benar berkurang.
 4. CDN di depan media publik (gambar, rendisi gratis) dengan domain sendiri; master/Premium tetap lewat catalog bertanda tangan.
