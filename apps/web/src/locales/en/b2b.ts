@@ -522,6 +522,7 @@ const b2b: Shape<typeof id> = {
     },
     artistSwitcher: 'Artist',
     epkEditor: {
+      tabs: { aria: 'EPK sections', bio: 'Bio & metrics', media: 'Media & quotes', team: 'Members & achievements', rider: 'Technical rider' },
       remove: 'Remove',
       add: 'Add',
       saved: 'EPK saved',
@@ -616,6 +617,7 @@ const b2b: Shape<typeof id> = {
       subtitle: 'Set up the team behind the scenes — management, label and fee splits. One management company can handle many artists.',
     },
     release: {
+      tabs: { aria: 'Release sections', tracks: 'Tracks & splits', details: 'Release details', summary: 'Metadata summary', label: 'Label', upc: 'UPC/EAN' },
       uploading: 'Uploading…',
       withdraw: 'Withdraw to edit',
       withdrawConfirm: 'Withdraw this release from review? It goes back to draft and must be resubmitted after editing.',
@@ -1750,6 +1752,7 @@ const b2b: Shape<typeof id> = {
     rosterFull: 'Roster is full — upgrade RAVE Pro to add artists.',
   },
   royalty: {
+    tabs: { aria: 'Royalty sections', overview: 'Overview', statements: 'Statements' },
     title: 'Royalties',
     subtitle: 'Monthly streaming royalties from qualified streams, calculated user-centrically: each listener’s revenue goes only to the tracks they played.',
     partyOrg: (name: string) => `${name} · Artist`,

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, FileText, Pencil, Play, Plus, Trash2, Undo2, Upload } from 'lucide-react';
 import { api, ApiError, fmt } from '@/lib/api';
 import type { Release, Split, Track, TrackAudio } from '@/lib/types';
-import { Badge, Button, Card, Field, Input, PageHeader, Select, toast } from '@/components/ui';
+import { Badge, Button, Card, Field, Input, PageHeader, Select, Tabs, toast, useTabParam, type TabDef } from '@/components/ui';
 import { GENRES, QueryState, useCurrentArtist, useReleaseTypeLabel } from '@/components/b2b/common';
 import { ReleaseStatusBadge } from './Releases';
 import { AUDIO_ACCEPT, audioDuration, SharesEditor } from './NewRelease';
@@ -12,6 +12,8 @@ import { uploadWithProgress } from '@/lib/upload';
 import { useDict } from '@/lib/i18n';
 import { ChangeRequestEditor, LyricsEditor, PendingChanges } from '@/components/studio/release-edit';
 
+type ReleaseTab = 'tracks' | 'details';
+const RELEASE_TABS: readonly ReleaseTab[] = ['tracks', 'details'];
 const EDITABLE: Release['status'][] = ['DRAFT', 'REJECTED'];
 const PUBLISHED: Release['status'][] = ['SCHEDULED', 'LIVE'];
 const PROCESSING: TrackAudio['transcode_status'][] = ['pending', 'processing'];
@@ -527,6 +529,7 @@ export default function ReleaseDetail() {
       query.state.data?.data.some((x) => x.id === id && x.tracks?.some((tr) => tr.audio && PROCESSING.includes(tr.audio.transcode_status))) ? 3000 : false,
   });
   const r = q.data?.data.find((x) => x.id === id);
+  const [tab, setTab] = useTabParam<ReleaseTab>('tab', RELEASE_TABS, 'tracks');
   const [busy, setBusy] = useState(false);
   const [editMeta, setEditMeta] = useState(false);
   const [requestChanges, setRequestChanges] = useState(false);
@@ -583,7 +586,10 @@ export default function ReleaseDetail() {
               {EDITABLE.includes(r.status) && (
                 <div className="flex gap-2">
                   {!editMeta && (
-                    <Button variant="outline-ink" icon={<Pencil className="size-4" />} onClick={() => setEditMeta(true)}>
+                    <Button variant="outline-ink" icon={<Pencil className="size-4" />} onClick={() => {
+                        setEditMeta(true);
+                        setTab('details');
+                      }}>
                       {t.editMeta}
                     </Button>
                   )}
@@ -598,14 +604,16 @@ export default function ReleaseDetail() {
                 </Button>
               )}
               {PUBLISHED.includes(r.status) && !requestChanges && (
-                <Button variant="outline-ink" icon={<Pencil className="size-4" />} onClick={() => setRequestChanges(true)}>
+                <Button variant="outline-ink" icon={<Pencil className="size-4" />} onClick={() => {
+                    setRequestChanges(true);
+                    setTab('details');
+                  }}>
                   {t.requestChanges}
                 </Button>
               )}
             </div>
             {r.status === 'IN_REVIEW' && <p className="mb-6 border-l-4 border-b2b-line bg-b2b-card px-3 py-2 text-sm text-b2b-muted">{t.inReviewHint}</p>}
             {PUBLISHED.includes(r.status) && !requestChanges && <PendingChanges r={r} />}
-            {requestChanges && <ChangeRequestEditor key={r.pending_changes?.submitted_at ?? 'new'} r={r} onDone={() => setRequestChanges(false)} />}
             {r.qc_reason && (
               <Card className="mb-6 border-red-200 bg-red-50">
                 <p className="text-xs font-bold tracking-wide text-red-700 uppercase">{r.status === 'REJECTED' ? t.rejectedByQc : r.status === 'TAKEN_DOWN' ? t.takenDown : t.qcNote}</p>
@@ -613,7 +621,6 @@ export default function ReleaseDetail() {
                 {r.status === 'REJECTED' && <p className="mt-2 text-xs text-red-700">{t.fixHint}</p>}
               </Card>
             )}
-            {editMeta && <ReleaseMetaEditor r={r} onDone={() => setEditMeta(false)} />}
             {errors.length > 0 && (
               <ul className="mb-6 space-y-1 rounded-none bg-red-50 p-3 text-sm text-red-700">
                 {errors.map((e, i) => (
@@ -624,15 +631,62 @@ export default function ReleaseDetail() {
                 ))}
               </ul>
             )}
-            <Card title={t.tracksSplits}>
-              <div className="space-y-3">
-                {r.tracks.map((tr) => (
-                  <TrackSplits key={tr.id} track={tr} editable={EDITABLE.includes(r.status)} lyricsEditable={r.status !== 'TAKEN_DOWN'} />
-                ))}
-                {!r.tracks.length && <p className="text-sm text-b2b-muted">{t.noTracks}</p>}
-                {EDITABLE.includes(r.status) && <AddTrack releaseId={r.id} />}
-              </div>
-            </Card>
+            <Tabs
+              label={t.tabs.aria}
+              value={tab}
+              onChange={(id, o) => setTab(id as ReleaseTab, undefined, o)}
+              tabs={
+                [
+                  {
+                    id: 'tracks',
+                    label: t.tabs.tracks,
+                    badge: r.tracks.length,
+                    keepMounted: true, // suntingan split & lagu baru yang belum disimpan tidak hilang saat pindah tab
+                    render: () => (
+                      <Card title={t.tracksSplits}>
+                        <div className="space-y-3">
+                          {r.tracks.map((tr) => (
+                            <TrackSplits key={tr.id} track={tr} editable={EDITABLE.includes(r.status)} lyricsEditable={r.status !== 'TAKEN_DOWN'} />
+                          ))}
+                          {!r.tracks.length && <p className="text-sm text-b2b-muted">{t.noTracks}</p>}
+                          {EDITABLE.includes(r.status) && <AddTrack releaseId={r.id} />}
+                        </div>
+                      </Card>
+                    ),
+                  },
+                  {
+                    id: 'details',
+                    label: t.tabs.details,
+                    keepMounted: true, // formulir metadata / pengajuan perubahan tetap terisi
+                    render: () => (
+                      <div className="space-y-6">
+                        {editMeta && <ReleaseMetaEditor r={r} onDone={() => setEditMeta(false)} />}
+                        {requestChanges && <ChangeRequestEditor key={r.pending_changes?.submitted_at ?? 'new'} r={r} onDone={() => setRequestChanges(false)} />}
+                        <Card title={t.tabs.summary}>
+                          <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                            {(
+                              [
+                                [t.type, typeLabel(r.type)],
+                                [t.genre, r.genre || '—'],
+                                [t.releaseDate, fmt.date(r.release_date)],
+                                [t.tabs.label, r.label || '—'],
+                                [t.tabs.upc, r.upc || '—'],
+                                [t.explicit, r.explicit ? t.yes : t.no],
+                              ] as [string, string][]
+                            ).map(([k, v]) => (
+                              <div key={k}>
+                                <dt className="text-xs font-bold tracking-wide text-b2b-muted uppercase">{k}</dt>
+                                <dd className="mt-1 font-semibold">{v}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </Card>
+                      </div>
+                    ),
+                  },
+                ] satisfies TabDef[]
+              }
+            />
           </>
         )}
       </QueryState>

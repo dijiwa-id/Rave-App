@@ -522,6 +522,7 @@ const b2b = {
     },
     artistSwitcher: 'Artis',
     epkEditor: {
+      tabs: { aria: 'Bagian EPK', bio: 'Bio & metrik', media: 'Media & kutipan', team: 'Personel & prestasi', rider: 'Rider teknis' },
       remove: 'Hapus',
       add: 'Tambah',
       saved: 'EPK disimpan',
@@ -616,6 +617,7 @@ const b2b = {
       subtitle: 'Atur tim di balik layarmu — manajemen, label, dan pembagian fee. Satu manajemen bisa mengurus banyak artis.',
     },
     release: {
+      tabs: { aria: 'Bagian rilis', tracks: 'Lagu & split', details: 'Detail rilis', summary: 'Ringkasan metadata', label: 'Label', upc: 'UPC/EAN' },
       uploading: 'Mengunggah…',
       withdraw: 'Tarik untuk diedit',
       withdrawConfirm: 'Tarik rilis dari antrean tinjauan? Rilis kembali menjadi draf dan perlu diajukan ulang setelah diedit.',
@@ -1750,6 +1752,7 @@ const b2b = {
     rosterFull: 'Roster penuh — upgrade RAVE Pro untuk menambah artis.',
   },
   royalty: {
+    tabs: { aria: 'Bagian royalti', overview: 'Ringkasan', statements: 'Pernyataan' },
     title: 'Royalti',
     subtitle: 'Royalti streaming bulanan dari stream qualified, dihitung user-centric: pendapatan tiap pendengar hanya dibagi ke lagu yang ia dengar.',
     partyOrg: (name: string) => `${name} · Artis`,
