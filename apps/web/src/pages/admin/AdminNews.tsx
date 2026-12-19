@@ -165,13 +165,13 @@ export function AdminNews() {
               </button>
             ))}
           </div>
-          <div className="mb-3 flex gap-2">
-            <label className="relative block min-w-0 flex-1">
+          <div className="mb-3 flex flex-wrap gap-2">
+            <label className="relative block min-w-[12rem] flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-b2b-muted" />
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t.search} className="pl-9" aria-label={t.search} />
+              <Input value={search} onChange={(e) => setSearch(e.target.value)} name="news-search" placeholder={t.search} className="pl-9" aria-label={t.search} />
             </label>
             <div className="w-40 shrink-0">
-              <Select value={category} onChange={(e) => setCategory(e.target.value as NewsCategory | '')} aria-label={t.fCategory}>
+              <Select name="news-category-filter" value={category} onChange={(e) => setCategory(e.target.value as NewsCategory | '')} aria-label={t.fCategory}>
                 <option value="">{t.allCategories}</option>
                 {NEWS_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -267,10 +267,10 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
   return (
     <Modal open onClose={onClose} title={t.create}>
       <div className="space-y-4">
-        <Field label={t.fTitle}>
+        <Field label={t.fTitle} name="title">
           <Input value={title} maxLength={NEWS_LIMITS.title} onChange={(e) => setTitle(e.target.value)} autoFocus onKeyDown={(e) => e.key === 'Enter' && title.trim() && submit()} />
         </Field>
-        <Field label={t.fCategory}>
+        <Field label={t.fCategory} name="category">
           <Select value={category} onChange={(e) => setCategory(e.target.value as NewsCategory)}>
             {NEWS_CATEGORIES.map((c) => (
               <option key={c} value={c}>
@@ -436,6 +436,7 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
                   <Upload className="size-3.5" /> {busy === 'image' ? t.uploading : form.image_url ? t.replaceImage : t.uploadImage}
                   <input
                     type="file"
+                    name="image"
                     accept={IMAGE_ACCEPT}
                     className="sr-only"
                     disabled={busy === 'image'}
@@ -455,7 +456,7 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
               <p className="mt-1 text-xs text-b2b-muted">{t.fImageHint}</p>
             </div>
             <div className="grid content-start gap-3 sm:grid-cols-2">
-              <Field label={t.fCategory}>
+              <Field label={t.fCategory} name="category">
                 <Select value={form.category} onChange={(e) => set({ category: e.target.value as NewsCategory })}>
                   {NEWS_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -464,19 +465,19 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
                   ))}
                 </Select>
               </Field>
-              <Field label={t.fAuthor}>
+              <Field label={t.fAuthor} name="author">
                 <Input value={form.author} maxLength={NEWS_LIMITS.author} onChange={(e) => set({ author: e.target.value })} />
               </Field>
               <div className="sm:col-span-2">
                 <Field label={t.fSlug} hint={t.fSlugHint(`/berita/${form.slug || '…'}`)} error={live && form.slug !== d.slug ? t.slugLiveWarn : undefined}>
                   <div className="flex gap-2">
-                    <Input value={form.slug} maxLength={NEWS_LIMITS.slug} onChange={(e) => set({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} className="font-mono text-sm" />
+                    <Input id="news-slug" name="slug" value={form.slug} maxLength={NEWS_LIMITS.slug} onChange={(e) => set({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} className="font-mono text-sm" />
                     <Button size="md" variant="outline-ink" icon={<Wand2 />} title={t.slugAuto} aria-label={t.slugAuto} onClick={() => set({ slug: slugify(form.content.id.title) || form.slug })} />
                   </div>
                 </Field>
               </div>
               <label className="flex cursor-pointer items-start gap-2.5 sm:col-span-2">
-                <input type="checkbox" className="mt-0.5 size-4 accent-current" checked={form.featured} onChange={(e) => set({ featured: e.target.checked })} />
+                <input type="checkbox" name="featured" className="mt-0.5 size-4 accent-current" checked={form.featured} onChange={(e) => set({ featured: e.target.checked })} />
                 <span>
                   <span className="flex items-center gap-1.5 text-sm font-bold">
                     <Star className="size-3.5" /> {t.featured}
@@ -525,13 +526,13 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
                   )}
                 </div>
               )}
-              <Field label={t.fTitle}>
+              <Field label={t.fTitle} name="title">
                 <Input value={text.title} maxLength={NEWS_LIMITS.title} placeholder={lang === 'en' ? form.content.id.title : undefined} onChange={(e) => setText(lang, { title: e.target.value })} className="text-base font-bold" />
               </Field>
-              <Field label={t.fExcerpt} hint={t.fExcerptHint}>
+              <Field label={t.fExcerpt} name="excerpt" hint={t.fExcerptHint}>
                 <Textarea rows={2} maxLength={NEWS_LIMITS.excerpt} value={text.excerpt} placeholder={lang === 'en' ? form.content.id.excerpt : undefined} onChange={(e) => setText(lang, { excerpt: e.target.value })} />
               </Field>
-              <Field label={t.fImageAlt} hint={t.fImageAltHint}>
+              <Field label={t.fImageAlt} name="image_alt" hint={t.fImageAltHint}>
                 <Input value={text.image_alt} maxLength={NEWS_LIMITS.imageAlt} placeholder={lang === 'en' ? form.content.id.image_alt : undefined} onChange={(e) => setText(lang, { image_alt: e.target.value })} />
               </Field>
               <div>
@@ -605,6 +606,7 @@ function BlockEditor({ blocks, onChange }: { blocks: NewsBlock[]; onChange: (b: 
               {kind === 'p' && (
                 <>
                   <Textarea
+                    name="block_paragraph"
                     rows={Math.min(10, Math.max(3, Math.ceil((b as { p: string }).p.length / 90)))}
                     maxLength={NEWS_LIMITS.block}
                     value={(b as { p: string }).p}
@@ -626,11 +628,11 @@ function BlockEditor({ blocks, onChange }: { blocks: NewsBlock[]; onChange: (b: 
                   )}
                 </>
               )}
-              {kind === 'h' && <Input value={(b as { h: string }).h} maxLength={200} onChange={(e) => update(i, { h: e.target.value })} className="font-bold" aria-label={t.blockHeading} placeholder={t.blockHeading} />}
+              {kind === 'h' && <Input name="block_heading" value={(b as { h: string }).h} maxLength={200} onChange={(e) => update(i, { h: e.target.value })} className="font-bold" aria-label={t.blockHeading} placeholder={t.blockHeading} />}
               {kind === 'quote' && (
                 <>
-                  <Textarea rows={2} maxLength={600} value={(b as { quote: string }).quote} onChange={(e) => update(i, { ...(b as { quote: string; by: string }), quote: e.target.value })} aria-label={t.blockQuote} placeholder={t.blockQuote} className="italic" />
-                  <Input value={(b as { by: string }).by} maxLength={NEWS_LIMITS.quoteBy} onChange={(e) => update(i, { ...(b as { quote: string; by: string }), by: e.target.value })} placeholder={t.quoteBy} aria-label={t.quoteBy} className="text-sm" />
+                  <Textarea name="block_quote" rows={2} maxLength={600} value={(b as { quote: string }).quote} onChange={(e) => update(i, { ...(b as { quote: string; by: string }), quote: e.target.value })} aria-label={t.blockQuote} placeholder={t.blockQuote} className="italic" />
+                  <Input name="block_quote_by" value={(b as { by: string }).by} maxLength={NEWS_LIMITS.quoteBy} onChange={(e) => update(i, { ...(b as { quote: string; by: string }), by: e.target.value })} placeholder={t.quoteBy} aria-label={t.quoteBy} className="text-sm" />
                 </>
               )}
             </div>
@@ -719,7 +721,7 @@ function ScheduleModal({ initial, onClose, onSubmit }: { initial: string | null;
     <Modal open onClose={onClose} title={t.scheduleTitle}>
       <div className="space-y-4">
         <p className="text-sm text-b2b-muted">{t.scheduleBody}</p>
-        <Field label={t.scheduleAt} error={value && !valid ? t.scheduleFuture : undefined}>
+        <Field label={t.scheduleAt} name="schedule_at" error={value && !valid ? t.scheduleFuture : undefined}>
           <Input type="datetime-local" value={value} min={toLocal(new Date())} onChange={(e) => setValue(e.target.value)} />
         </Field>
         {valid && at && <p className="text-xs text-b2b-muted">{t.scheduledFor(fmt.dateTime(at.toISOString()))}</p>}
