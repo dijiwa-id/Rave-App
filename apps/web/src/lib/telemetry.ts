@@ -1,4 +1,4 @@
-import { normalizeRoutePath } from '@rave/domain';
+import { normalizeRoutePath } from '@rave/domain/redact';
 import { installClientErrors, buildClientError, type ClientErrorPayload } from '@/lib/clientErrors';
 import { observeWebVitals, type VitalName } from '@/lib/webVitals';
 

@@ -14,6 +14,8 @@
     "./seed-ids": "./src/seed-ids.ts",
     "./genres": "./src/genres.ts",
     "./settings": "./src/settings.ts",
+    "./redact": "./src/redact.ts",
+    "./web-routes": "./src/web-routes.ts",
     "./ads": "./src/ads.ts",
     "./saweria": "./src/saweria.ts",
     "./landing": "./src/landing.ts",

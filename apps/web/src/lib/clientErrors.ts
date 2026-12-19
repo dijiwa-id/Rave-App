@@ -1,4 +1,4 @@
-import { normalizeRoutePath, redactString, stripUrls } from '@rave/domain';
+import { normalizeRoutePath, redactString, stripUrls } from '@rave/domain/redact';
 
 /**
  * Pelapor error browser (#37 tahap 2): window.onerror, unhandledrejection, dan error boundary rute. Tanpa dependensi.

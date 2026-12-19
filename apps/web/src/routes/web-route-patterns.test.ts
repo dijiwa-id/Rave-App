@@ -1,5 +1,5 @@
 // Penjaga #37: daftar pola rute di @rave/domain (allowlist label metrik telemetri) HARUS sama dengan rute router.
-import { WEB_ROUTE_PATTERNS } from '@rave/domain';
+import { WEB_ROUTE_PATTERNS } from '@rave/domain/web-routes';
 import { describe, expect, it } from 'vitest';
 import type { RouteObject } from 'react-router-dom';
 import { b2bRoutes } from './b2b';
