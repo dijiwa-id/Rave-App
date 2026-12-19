@@ -1,0 +1,203 @@
+# Aturan alert RAVE (#37). Disetel untuk VPS 2 GB dengan trafik kecil: rasio selalu punya syarat volume minimum, `for` panjang.
+# severity: page = langsung ke penerima & diulang; warn = tren/ambang yang perlu dilihat jam kerja. Runbook: docs/OPERATIONS.md.
+# RUM browser (rave_web_*) bukan sumber alert page; alert uang & playback memakai metrik server.
+groups:
+  - name: rave-availability
+    rules:
+      - alert: RaveTargetDown
+        expr: up{job="rave"} == 0
+        for: 3m
+        labels: { severity: page }
+        annotations:
+          summary: 'Target {{ $labels.instance }} tidak bisa di-scrape'
+          description: 'Service mati, /metrics tertutup (METRICS_ENABLED/METRICS_TOKEN salah: 404/401), atau jaringan compose bermasalah.'
+          runbook: 'OPERATIONS.md#alert-target-down'
+      - alert: RaveServiceCrashLoop
+        # >= 3 restart dalam 30 menit (uptime proses turun antar scrape).
+        expr: sum by (service) (sum_over_time(((rave_process_uptime_seconds - rave_process_uptime_seconds offset 30s) < bool 0)[30m:30s])) >= 3
+        labels: { severity: page }
+        annotations:
+          summary: 'Service {{ $labels.service }} restart berulang'
+          description: '{{ $value | printf "%.0f" }} restart dalam 30 menit (crash/OOM kill).'
+          runbook: 'OPERATIONS.md#alert-crash-loop'
+      - alert: RaveMemoryNearLimit
+        # RSS proses Node vs mem_limit compose (512m default => 400 MB; catalog/booking/live 1g => 800 MB). Memori host = monitor:prod.
+        expr: |
+          (rave_process_resident_memory_bytes{service!~"catalog|booking|live"} > 400e6)
+          or (rave_process_resident_memory_bytes{service=~"catalog|booking|live"} > 800e6)
+        for: 10m
+        labels: { severity: warn }
+        annotations:
+          summary: 'RSS {{ $labels.service }} {{ $value | humanize1024 }}B mendekati mem_limit'
+          description: 'Risiko OOM kill. Cek kebocoran/beban (rave-deploy mem); naikkan limit hanya setelah menilai RAM host.'
+          runbook: 'OPERATIONS.md#alert-memori'
+      - alert: RaveEventLoopLag
+        expr: max by (service) (rave_eventloop_lag_p99_seconds) > 0.2
+        for: 10m
+        labels: { severity: warn }
+        annotations:
+          summary: 'Lag event loop p99 {{ $labels.service }} {{ $value | humanizeDuration }}'
+          description: 'Kerja CPU sinkron / CPU host jenuh.'
+          runbook: 'OPERATIONS.md#alert-latensi'
+      - alert: RaveDbPoolWaiting
+        expr: max by (service) (rave_db_pool_waiting) > 0
+        for: 5m
+        labels: { severity: warn }
+        annotations:
+          summary: 'Pool DB {{ $labels.service }} antre ({{ $value | printf "%.0f" }} menunggu)'
+          description: 'Naikkan DB_POOL_MAX (cek max_connections PG) atau cari query lambat.'
+          runbook: 'OPERATIONS.md#alert-latensi'
+
+  - name: rave-errors-latency
+    rules:
+      - alert: RaveHttp5xxWarn
+        expr: |
+          (sum by (service) (rate(rave_http_requests_total{status=~"5.."}[5m])) / sum by (service) (rate(rave_http_requests_total[5m])) > 0.02)
+          and (sum by (service) (increase(rave_http_requests_total[5m])) >= 100)
+        for: 5m
+        labels: { severity: warn }
+        annotations:
+          summary: '5xx {{ $labels.service }} {{ $value | humanizePercentage }} (>2%)'
+          runbook: 'OPERATIONS.md#alert-5xx'
+      - alert: RaveHttp5xxPage
+        expr: |
+          (sum by (service) (rate(rave_http_requests_total{status=~"5.."}[5m])) / sum by (service) (rate(rave_http_requests_total[5m])) > 0.10)
+          and (sum by (service) (increase(rave_http_requests_total[5m])) >= 100)
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: '5xx {{ $labels.service }} {{ $value | humanizePercentage }} (>10%)'
+          runbook: 'OPERATIONS.md#alert-5xx'
+      - alert: RaveLatencyP95High
+        # p95 per service di semua rute, 1 detik (bukan target SLO; sinyal "lambat" kasar). Min 100 req/10 mnt.
+        expr: |
+          (histogram_quantile(0.95, sum by (service, le) (rate(rave_http_request_duration_seconds_bucket[10m]))) > 1)
+          and on (service) (sum by (service) (increase(rave_http_requests_total[10m])) >= 100)
+        for: 15m
+        labels: { severity: warn }
+        annotations:
+          summary: 'p95 {{ $labels.service }} {{ $value | humanizeDuration }} (>1 dtk)'
+          runbook: 'OPERATIONS.md#alert-latensi'
+      - alert: RaveTicketOrderP95High
+        # Target #36: order tiket p95 < 500 ms. Min 20 order/15 mnt agar tidak berisik.
+        expr: |
+          (histogram_quantile(0.95, sum by (le) (rate(rave_http_request_duration_seconds_bucket{service="ticketing",method="POST",route="/v1/ticketing/orders"}[15m]))) > 0.5)
+          and (sum(increase(rave_http_requests_total{service="ticketing",method="POST",route="/v1/ticketing/orders"}[15m])) >= 20)
+        for: 15m
+        labels: { severity: warn }
+        annotations:
+          summary: 'p95 order tiket {{ $value | humanizeDuration }} (target < 500 ms)'
+          description: 'Cek ruang tunggu (#36), pool DB ticketing, dan beban Midtrans.'
+          runbook: 'OPERATIONS.md#alert-latensi'
+      - alert: RaveGatewayUpstreamDown
+        expr: sum by (upstream) (increase(rave_gateway_upstream_5xx_total{status=~"503|504"}[5m])) > 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: 'Gateway: upstream {{ $labels.upstream }} mati/macet (503/504)'
+          runbook: 'OPERATIONS.md#alert-target-down'
+      - alert: RaveGatewayUpstream5xxWarn
+        expr: |
+          (sum(rate(rave_gateway_upstream_5xx_total[5m])) / sum(rate(rave_http_requests_total{service="gateway"}[5m])) > 0.02)
+          and (sum(increase(rave_http_requests_total{service="gateway"}[5m])) >= 100)
+        for: 5m
+        labels: { severity: warn }
+        annotations: { summary: '5xx upstream gateway {{ $value | humanizePercentage }} (>2%)', runbook: 'OPERATIONS.md#alert-5xx' }
+      - alert: RaveGatewayUpstream5xxPage
+        expr: |
+          (sum(rate(rave_gateway_upstream_5xx_total[5m])) / sum(rate(rave_http_requests_total{service="gateway"}[5m])) > 0.10)
+          and (sum(increase(rave_http_requests_total{service="gateway"}[5m])) >= 100)
+        for: 5m
+        labels: { severity: page }
+        annotations: { summary: '5xx upstream gateway {{ $value | humanizePercentage }} (>10%)', runbook: 'OPERATIONS.md#alert-5xx' }
+
+  - name: rave-business
+    rules:
+      - alert: RaveCheckoutFailWarn
+        expr: |
+          (sum by (flow) (increase(rave_business_flow_total{flow=~".*_checkout",outcome="server_error"}[10m])) / sum by (flow) (increase(rave_business_flow_total{flow=~".*_checkout"}[10m])) > 0.02)
+          and (sum by (flow) (increase(rave_business_flow_total{flow=~".*_checkout"}[10m])) >= 20)
+        for: 10m
+        labels: { severity: warn }
+        annotations: { summary: 'Checkout {{ $labels.flow }} gagal {{ $value | humanizePercentage }} (>2%)', runbook: 'OPERATIONS.md#alert-checkout' }
+      - alert: RaveCheckoutFailPage
+        expr: |
+          (sum by (flow) (increase(rave_business_flow_total{flow=~".*_checkout",outcome="server_error"}[10m])) / sum by (flow) (increase(rave_business_flow_total{flow=~".*_checkout"}[10m])) > 0.05)
+          and (sum by (flow) (increase(rave_business_flow_total{flow=~".*_checkout"}[10m])) >= 20)
+        for: 10m
+        labels: { severity: page }
+        annotations: { summary: 'Checkout {{ $labels.flow }} gagal {{ $value | humanizePercentage }} (>5%)', runbook: 'OPERATIONS.md#alert-checkout' }
+      - alert: RavePaymentWebhookFailWarn
+        expr: sum(increase(rave_business_flow_total{flow="payment_webhook",outcome="server_error"}[10m])) >= 1
+        labels: { severity: warn }
+        annotations: { summary: 'Webhook pembayaran gagal ({{ $value | printf "%.0f" }} dalam 10 mnt)', description: 'Dana masuk bisa belum tercatat; Midtrans mengulang notifikasi.', runbook: 'OPERATIONS.md#alert-checkout' }
+      - alert: RavePaymentWebhookFailPage
+        expr: sum(increase(rave_business_flow_total{flow="payment_webhook",outcome="server_error"}[10m])) >= 5
+        labels: { severity: page }
+        annotations: { summary: 'Webhook pembayaran gagal berulang ({{ $value | printf "%.0f" }} dalam 10 mnt)', runbook: 'OPERATIONS.md#alert-checkout' }
+      - alert: RavePlaybackStartFailWarn
+        expr: |
+          (sum(increase(rave_business_flow_total{flow="playback_start",outcome="server_error"}[10m])) / sum(increase(rave_business_flow_total{flow="playback_start"}[10m])) > 0.01)
+          and (sum(increase(rave_business_flow_total{flow="playback_start"}[10m])) >= 50)
+        for: 10m
+        labels: { severity: warn }
+        annotations: { summary: 'Mulai playback gagal di server {{ $value | humanizePercentage }} (>1%)', runbook: 'OPERATIONS.md#alert-playback' }
+      - alert: RavePlaybackStartFailPage
+        expr: |
+          (sum(increase(rave_business_flow_total{flow="playback_start",outcome="server_error"}[10m])) / sum(increase(rave_business_flow_total{flow="playback_start"}[10m])) > 0.03)
+          and (sum(increase(rave_business_flow_total{flow="playback_start"}[10m])) >= 50)
+        for: 10m
+        labels: { severity: page }
+        annotations: { summary: 'Mulai playback gagal di server {{ $value | humanizePercentage }} (>3%)', runbook: 'OPERATIONS.md#alert-playback' }
+      - alert: RaveObjectStoreDenied
+        expr: sum(increase(rave_objectstore_denied_total[15m])) > 5
+        labels: { severity: warn }
+        annotations:
+          summary: 'Object storage menolak akses ({{ $value | printf "%.0f" }} dalam 15 mnt)'
+          description: 'Kredensial salah/kedaluwarsa, izin dicabut, atau bucket salah (#38).'
+          runbook: 'OPERATIONS.md#alert-objectstore'
+
+  # Tren pengalaman browser (RUM): tersampel & bisa diracuni, jadi hanya warn, tidak pernah page.
+  - name: rave-web-rum
+    rules:
+      - alert: RaveWebPlaybackStartFailBrowser
+        expr: |
+          (sum(increase(rave_web_playback_start_total{outcome="fail"}[15m])) / sum(increase(rave_web_playback_start_total[15m])) > 0.03)
+          and (sum(increase(rave_web_playback_start_total[15m])) >= 50)
+        for: 15m
+        labels: { severity: warn }
+        annotations: { summary: 'Mulai playback gagal di browser {{ $value | humanizePercentage }} (>3%)', description: 'Bandingkan dengan alert server; hanya browser = CDN/tunnel/HLS/codec.', runbook: 'OPERATIONS.md#alert-playback' }
+      - alert: RaveWebPlaybackStartSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(rave_web_playback_start_ms_bucket[30m]))) > 2000
+        for: 30m
+        labels: { severity: warn }
+        annotations: { summary: 'p95 latensi mulai putar {{ $value | printf "%.0f" }} ms (>2000)', runbook: 'OPERATIONS.md#alert-latensi' }
+      - alert: RaveWebVitalsPoor
+        expr: |
+          (histogram_quantile(0.75, sum by (le) (rate(rave_web_lcp_ms_bucket[1h]))) > 2500 and sum(increase(rave_web_lcp_ms_count[1h])) >= 100)
+          or (histogram_quantile(0.75, sum by (le) (rate(rave_web_inp_ms_bucket[1h]))) > 200 and sum(increase(rave_web_inp_ms_count[1h])) >= 100)
+          or (histogram_quantile(0.75, sum by (le) (rate(rave_web_ttfb_ms_bucket[1h]))) > 800 and sum(increase(rave_web_ttfb_ms_count[1h])) >= 100)
+        for: 1h
+        labels: { severity: warn }
+        annotations: { summary: 'Web vitals p75 melewati ambang web.dev selama 1 jam', runbook: 'OPERATIONS.md#alert-web-vitals' }
+      - alert: RaveWebErrorSpike
+        expr: sum(rate(rave_web_errors_total[15m])) > 0.05 and sum(rate(rave_web_errors_total[15m])) > 3 * sum(rate(rave_web_errors_total[24h]))
+        for: 15m
+        labels: { severity: warn }
+        annotations: { summary: 'Lonjakan error browser ({{ $value | printf "%.2f" }}/dtk)', description: 'Rilis web baru? Bandingkan /v1/version; rollback bila tepat setelah deploy.', runbook: 'OPERATIONS.md#alert-web-vitals' }
+
+  - name: rave-monitoring-self
+    rules:
+      - alert: RaveAlertNotificationsFailing
+        expr: sum by (integration) (increase(alertmanager_notifications_failed_total[15m])) > 0
+        for: 15m
+        labels: { severity: warn }
+        annotations:
+          summary: 'Alertmanager gagal mengirim via {{ $labels.integration }}'
+          description: 'Kredensial kanal salah/kedaluwarsa. Alert tetap terlihat di UI Alertmanager dan monitor:prod berjalan terpisah.'
+          runbook: 'OPERATIONS.md#alert-kanal'
+      - alert: RaveMonitoringDown
+        expr: up{job=~"prometheus|alertmanager"} == 0
+        for: 5m
+        labels: { severity: warn }
+        annotations: { summary: '{{ $labels.job }} tidak sehat', runbook: 'OPERATIONS.md#alert-kanal' }

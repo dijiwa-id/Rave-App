@@ -1,0 +1,27 @@
+# Prometheus RAVE (profil compose "monitoring"). Docs: docs/OPERATIONS.md "Prometheus + Alertmanager (#37)".
+# Tanpa substitusi env di berkas ini; token metrik dibaca dari berkas yang ditulis entrypoint (infra/monitoring/prometheus-entrypoint.sh).
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+rule_files: ['/etc/prometheus/rules/*.yml']
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ['alertmanager:9093'] }]
+
+scrape_configs:
+  # Semua service RAVE (port internal jaringan compose; tidak ada port metrik di host). /metrics butuh METRICS_ENABLED=1
+  # dan header X-Metrics-Token = METRICS_TOKEN (di gateway `Authorization: Bearer` tidak bisa dipakai, jadi header khusus).
+  - job_name: rave
+    metrics_path: /metrics
+    http_headers:
+      X-Metrics-Token: { files: ['/tmp/metrics_token'] }
+    static_configs:
+      - targets: ['gateway:8080', 'iam:4001', 'catalog:4002', 'library:4003', 'playback:4004', 'booking:4005',
+                  'finance:4006', 'ticketing:4007', 'notification:4008', 'platform:4009', 'live:4010', 'ads:4011']
+  - job_name: prometheus
+    static_configs: [{ targets: ['127.0.0.1:9090'] }]
+  - job_name: alertmanager
+    static_configs: [{ targets: ['alertmanager:9093'] }]

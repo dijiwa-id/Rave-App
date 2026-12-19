@@ -241,6 +241,14 @@ RPO: dump harian (≤ 24 jam + interval sinkron 6 jam) dan storage ≤ interval 
 Catatan: tanpa `BACKUP_OFFSITE_STORAGE=1`, backup-offsite hanya menyalin **dump database**; file di volume `storage` (upload audio,
 kontrak PDF, branding) harus diaktifkan lewat flag itu (atau dicadangkan terpisah). Volume `storage/live` (HLS) memang tidak dicadangkan.
 
+### Pemantauan Prometheus + Alertmanager (opt-in, #37 tahap 3)
+
+Profil compose `monitoring` (tidak ikut deploy default). Env baru (semua opsional, bawaan di compose): `PROMETHEUS_PORT` (19090), `ALERTMANAGER_PORT` (19093), keduanya hanya `127.0.0.1`;
+`PROMETHEUS_MEM` (256m), `ALERTMANAGER_MEM` (64m), `PROMETHEUS_RETENTION` (7d), `PROMETHEUS_RETENTION_SIZE` (512MB), `MONITOR_ENV_FILE` (`/etc/rave/monitor.env`, kanal alert). Wajib: `METRICS_ENABLED=1` + `METRICS_TOKEN` di `.env.production`.
+Prasyarat: Compose >= 2.24 (`env_file` `required: false`) — periksa `docker compose version` di VPS dulu. RAM tambahan ±55 MiB terukur (batas keras 320 MiB); disk puluhan MB (retensi 7 hari, maks 512 MB).
+Aktivasi: set env metrik -> deploy (service membaca env saat start) -> `PROFILES=monitoring scripts/prod.sh up`. Rollback: `docker compose --profile monitoring stop prometheus alertmanager && docker compose --profile monitoring rm -f prometheus alertmanager`
+(dan `METRICS_ENABLED` boleh dibiarkan; endpoint tetap tertutup tanpa token). Detail, alert, runbook: docs/OPERATIONS.md "Prometheus + Alertmanager".
+
 ### Skala
 
 - Service stateless dapat direplikasi (`docker compose up -d --scale catalog=2`); rate limit & pengaturan sudah
