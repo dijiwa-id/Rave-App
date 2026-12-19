@@ -139,7 +139,7 @@ function KpiCard({ id, value, label, basis, info, to, hint, icon, size = 'md', a
         <p className="flex min-w-0 items-center gap-1.5 text-[12px] leading-snug font-bold text-b2b-muted">
           {alert && <span aria-hidden className={cx('size-2 shrink-0 rounded-full', alert === 'on' ? 'bg-amber-500 ring-4 ring-amber-500/20' : 'bg-b2b-line')} />}
           {icon && <span aria-hidden className="shrink-0 [&>svg]:size-4">{icon}</span>}
-          <span className="line-clamp-2">{label}</span>
+          <span className="line-clamp-2" title={label}>{label}</span>
         </p>
         {basis === 'ESTIMATED' && <Badge tone="amber">{t.basis[basis]}</Badge>}
         {info && (
@@ -155,7 +155,7 @@ function KpiCard({ id, value, label, basis, info, to, hint, icon, size = 'md', a
           </button>
         )}
       </div>
-      <div className="mt-3 flex items-end justify-between gap-2">
+      <div className="mt-auto flex items-end justify-between gap-2 pt-3">
         <p
           title={full}
           className={cx(
@@ -273,7 +273,7 @@ function SummaryTab({ range }: { range: InsightRange }) {
             </section>
             <section aria-labelledby="ins-u">
               <h2 id="ins-u" className={h2}>{t.sections.users}</h2>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-6">{USER_KPIS.map((k) => card(k))}</div>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 2xl:grid-cols-6">{USER_KPIS.map((k) => card(k))}</div>
             </section>
             <section aria-labelledby="ins-c">
               <h2 id="ins-c" className={h2}>{t.sections.content}</h2>
