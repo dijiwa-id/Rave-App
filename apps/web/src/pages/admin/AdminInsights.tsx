@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, ArrowRight, Info, RefreshCw } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, Info, ListChecks, RefreshCw, Scale, ShieldCheck } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
 import { useDict } from '@/lib/i18n';
 import { Badge, Button, Card, cx, ErrorState, PageHeader, Tabs, useTabParam, type TabDef } from '@/components/ui';
@@ -122,13 +122,26 @@ function Load<T extends { generated_at: string; partial: string[] }>({
   );
 }
 
-function KpiCard({ id, value, label, basis, info, to, hint }: { id: string; value: string; label: string; basis?: 'ACTUAL' | 'ESTIMATED'; info?: ReactNode; to?: string; hint?: string }) {
+/**
+ * Kartu stat ringkas (bento): label kecil di atas, angka besar tabular di bawah. `to` = seluruh kartu jadi tautan
+ * (label aria menyebut nama + angka). `alert` = titik status bila angka > 0 (butuh tindakan); angka 0 diredam.
+ */
+function KpiCard({ id, value, label, basis, info, to, hint, icon, size = 'md', alert, className, full }: {
+  id: string; value: string; label: string; basis?: 'ACTUAL' | 'ESTIMATED'; info?: ReactNode; to?: string; hint?: string;
+  icon?: ReactNode; size?: 'md' | 'lg'; alert?: 'on' | 'off'; className?: string; full?: string;
+}) {
   const t = useDict('insights');
   const [open, setOpen] = useState(false);
+  const calm = alert === 'off';
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <p className="min-h-[2.75em] text-[12px] leading-snug font-bold text-b2b-muted line-clamp-2">{label}</p>
+        <p className="flex min-w-0 items-center gap-1.5 text-[12px] leading-snug font-bold text-b2b-muted">
+          {alert && <span aria-hidden className={cx('size-2 shrink-0 rounded-full', alert === 'on' ? 'bg-amber-500 ring-4 ring-amber-500/20' : 'bg-b2b-line')} />}
+          {icon && <span aria-hidden className="shrink-0 [&>svg]:size-4">{icon}</span>}
+          <span className="line-clamp-2">{label}</span>
+        </p>
+        {basis === 'ESTIMATED' && <Badge tone="amber">{t.basis[basis]}</Badge>}
         {info && (
           <button
             type="button"
@@ -142,14 +155,18 @@ function KpiCard({ id, value, label, basis, info, to, hint }: { id: string; valu
           </button>
         )}
       </div>
-      <p className="mt-2 truncate text-[clamp(1.4rem,2.6vw,1.85rem)] leading-none font-extrabold tracking-tight text-b2b-ink tabular-nums">{value}</p>
-      <div className="mt-2 flex min-h-5 items-center justify-between gap-2">
-        {basis ? <Badge tone={basis === 'ACTUAL' ? 'green' : 'amber'}>{t.basis[basis]}</Badge> : <span />}
-        {to && (
-          <span className="inline-flex items-center gap-1 text-xs font-bold text-b2b-ink">
-            {hint} <ArrowRight className="size-3.5" aria-hidden />
-          </span>
-        )}
+      <div className="mt-3 flex items-end justify-between gap-2">
+        <p
+          title={full}
+          className={cx(
+            'min-w-0 truncate leading-none font-black tracking-tight tabular-nums',
+            size === 'lg' ? 'text-[clamp(2rem,4.2vw,3rem)]' : 'text-[clamp(1.6rem,3vw,2.25rem)]',
+            calm ? 'text-b2b-muted' : 'text-b2b-ink',
+          )}
+        >
+          {value}
+        </p>
+        {to && <ArrowRight className="mb-0.5 size-4 shrink-0 text-b2b-muted transition group-hover:translate-x-0.5 group-hover:text-b2b-ink motion-reduce:transition-none" aria-hidden />}
       </div>
       {info && open && (
         <div id={`kpi-${id}`} className="mt-3 border-t border-dashed border-b2b-line pt-3 text-xs text-b2b-muted">
@@ -158,9 +175,13 @@ function KpiCard({ id, value, label, basis, info, to, hint }: { id: string; valu
       )}
     </>
   );
-  const cls = 'b2b-surface b2b-accent-top min-w-0 rounded-none border border-b2b-line p-4 pt-5';
+  const cls = cx('b2b-surface flex min-w-0 flex-col justify-between rounded-none border border-b2b-line p-3.5', size === 'lg' && 'b2b-accent-top pt-4.5', calm && 'bg-b2b-bg/40', className);
   return to ? (
-    <Link to={to} className={cx(cls, 'block transition hover:border-b2b-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-b2b-ink')}>
+    <Link
+      to={to}
+      aria-label={`${label}: ${value}. ${hint ?? ''}`.trim()}
+      className={cx(cls, 'group transition hover:border-b2b-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-b2b-ink')}
+    >
       {body}
     </Link>
   ) : (
@@ -181,14 +202,16 @@ function SummaryTab({ range }: { range: InsightRange }) {
   return (
     <Load q={q} skeleton={<><Skel n={6} /><Skel n={4} h="h-64" /></>}>
       {(s) => {
-        const card = (k: string) => {
+        const card = (k: string, extra?: { size?: 'md' | 'lg'; className?: string }) => {
           const def = definitionFor(s.definitions?.kpis, k);
           return (
             <KpiCard
               key={k}
               id={k}
+              {...extra}
               label={t.kpi[k] ?? k}
-              value={kpiText(k, s.kpis[k], fmt.idr, fmt.num, t.noValue)}
+              value={kpiText(k, s.kpis[k], extra?.size === 'lg' ? fmt.idr : fmt.idrShort, fmt.num, t.noValue)}
+              full={kpiText(k, s.kpis[k], fmt.idr, fmt.num, t.noValue)}
               basis={def?.label}
               info={
                 def && (
@@ -204,7 +227,6 @@ function SummaryTab({ range }: { range: InsightRange }) {
             />
           );
         };
-        const grid = 'grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-4';
         const series = {
           signups: toPoints(s.iam?.users.signups),
           dau: toPoints(s.iam?.active.series),
@@ -212,42 +234,54 @@ function SummaryTab({ range }: { range: InsightRange }) {
           revenue: toPoints(s.finance?.revenue_series),
           tickets: toPoints(s.ticketing?.tickets_sold.series),
         };
+        // Bento: kolom 2 (HP) → 4 (md); kartu pertama bagian uang lebar 2 → total sel selalu genap, tanpa lubang.
+        const bento = 'grid grid-flow-dense grid-cols-2 gap-3 md:grid-cols-4 md:gap-4';
+        const h2 = 'mb-3 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase';
+        const queue = (k: string, to: string, hint: string, icon: ReactNode) => {
+          const n = s.kpis[k];
+          return <KpiCard key={k} id={k} icon={icon} label={t.kpi[k]!} value={kpiText(k, n, fmt.idr, fmt.num, t.noValue)} to={to} hint={hint} alert={n == null ? undefined : n > 0 ? 'on' : 'off'} />;
+        };
         return (
           <div className="space-y-8">
+            <section aria-labelledby="ins-m">
+              <h2 id="ins-m" className={h2}>{t.sections.money}</h2>
+              <div className={bento}>
+                {MONEY_ORDER.map((k, i) => (i === 0 ? card(k, { size: 'lg', className: 'col-span-2' }) : card(k)))}
+              </div>
+            </section>
             <section aria-labelledby="ins-q">
-              <h2 id="ins-q" className="mb-3 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.sections.queues}</h2>
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <KpiCard id="kyc_pending" label={t.kpi.kyc_pending!} value={kpiText('kyc_pending', s.kpis.kyc_pending, fmt.idr, fmt.num, t.noValue)} to="/admin/kyc" hint={t.queueLinks.kyc} />
-                <KpiCard id="releases_in_review" label={t.kpi.releases_in_review!} value={kpiText('releases_in_review', s.kpis.releases_in_review, fmt.idr, fmt.num, t.noValue)} to="/admin/qc" hint={t.queueLinks.qc} />
-                <KpiCard id="disputes_open" label={t.kpi.disputes_open!} value={kpiText('disputes_open', s.kpis.disputes_open, fmt.idr, fmt.num, t.noValue)} to="/admin/disputes" hint={t.queueLinks.disputes} />
-                <Link to="/admin/platform" className="b2b-surface flex min-w-0 flex-col justify-between rounded-none border border-b2b-line p-4 transition hover:border-b2b-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-b2b-ink">
-                  <p className="flex items-center gap-2 text-[12px] font-bold text-b2b-muted">
+              <h2 id="ins-q" className={h2}>{t.sections.queues}</h2>
+              <div className={bento}>
+                {queue('kyc_pending', '/admin/kyc', t.queueLinks.kyc, <ShieldCheck />)}
+                {queue('releases_in_review', '/admin/qc', t.queueLinks.qc, <ListChecks />)}
+                {queue('disputes_open', '/admin/disputes', t.queueLinks.disputes, <Scale />)}
+                <Link
+                  to="/admin/platform"
+                  aria-label={`${t.sections.health}: ${status.data ? (status.data.ok ? t.healthOk : t.healthBad) : t.noValue}. ${t.healthLink}`}
+                  className="b2b-surface group flex min-w-0 flex-col justify-between rounded-none border border-b2b-line p-3.5 transition hover:border-b2b-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-b2b-ink"
+                >
+                  <p className="flex items-center gap-1.5 text-[12px] font-bold text-b2b-muted">
+                    <span aria-hidden className={cx('size-2 shrink-0 rounded-full', status.data ? (status.data.ok ? 'bg-emerald-500' : 'bg-red-500') : 'bg-b2b-line')} />
                     <Activity className="size-4" aria-hidden /> {t.sections.health}
                   </p>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    {status.data ? <Badge tone={status.data.ok ? 'green' : 'red'}>{status.data.ok ? 'OK' : '!'}</Badge> : <span className="text-b2b-muted">{t.noValue}</span>}
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-b2b-ink">
-                      {t.healthLink} <ArrowRight className="size-3.5" aria-hidden />
-                    </span>
+                  <div className="mt-3 flex items-end justify-between gap-2">
+                    <p className="text-[clamp(1.6rem,3vw,2.25rem)] leading-none font-black tracking-tight text-b2b-ink">{status.data ? (status.data.ok ? t.healthOk : t.healthBad) : t.noValue}</p>
+                    <ArrowRight className="mb-0.5 size-4 shrink-0 text-b2b-muted transition group-hover:translate-x-0.5 group-hover:text-b2b-ink motion-reduce:transition-none" aria-hidden />
                   </div>
                 </Link>
               </div>
             </section>
             <section aria-labelledby="ins-u">
-              <h2 id="ins-u" className="mb-3 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.sections.users}</h2>
-              <div className={grid}>{USER_KPIS.map(card)}</div>
-            </section>
-            <section aria-labelledby="ins-m">
-              <h2 id="ins-m" className="mb-3 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.sections.money}</h2>
-              <div className={grid}>{MONEY_ORDER.map(card)}</div>
+              <h2 id="ins-u" className={h2}>{t.sections.users}</h2>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-6">{USER_KPIS.map((k) => card(k))}</div>
             </section>
             <section aria-labelledby="ins-c">
-              <h2 id="ins-c" className="mb-3 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.sections.content}</h2>
-              <div className={grid}>{CONTENT_KPIS.map(card)}</div>
+              <h2 id="ins-c" className={h2}>{t.sections.content}</h2>
+              <div className={bento}>{CONTENT_KPIS.map((k) => card(k))}</div>
             </section>
             <section aria-labelledby="ins-t">
-              <h2 id="ins-t" className="mb-3 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">{t.sections.trends}</h2>
-              <div className="grid gap-4 lg:grid-cols-2">
+              <h2 id="ins-t" className={h2}>{t.sections.trends}</h2>
+              <div className="grid gap-3 md:gap-4 lg:grid-cols-2 lg:[&>*:last-child:nth-child(odd)]:col-span-2">
                 <TrendCard title={t.trendTitles.signups} data={series.signups} available={!!s.iam} />
                 <TrendCard title={t.trendTitles.dau} data={series.dau} available={!!s.iam} note={s.iam ? t.trendNote(s.iam.active.series_days) : undefined} />
                 <TrendCard title={t.trendTitles.streams} data={series.streams} available={!!s.playback} />
