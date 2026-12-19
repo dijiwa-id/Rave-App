@@ -274,8 +274,8 @@ kolom `wajar`, latensinya di baris `langkah [409]`). Exit `1` bila ada galat/ove
 yang sama, `GET` byte pertama (`Range: bytes=0-65535`) → `POST /v1/events/play` (start) → jeda → `POST
 /v1/events/play` (progress, `played_ms` 15 000). TTFA = sesi + resolusi stream (+ byte pertama media lokal).
 Progress sengaja di bawah ambang *qualified stream* (30 dtk) → **tidak menambah royalti / stream qualified**; yang
-bertambah hanya `playback.sessions`, `play_events`, dan hitungan *starts* agregat artis. Lagu demo seed mengarah ke
-origin eksternal (soundhelix.com) — byte media tidak diambil kecuali `--fetch-media` (jangan membebani pihak ketiga).
+bertambah hanya `playback.sessions`, `play_events`, dan hitungan *starts* agregat artis. Lagu demo seed memakai nada WAV
+lokal kecil dari catalog (`/v1/catalog/demo-audio/…`, tanpa internet); media di origin eksternal (data lama) tidak diambil kecuali `--fetch-media` (jangan membebani pihak ketiga).
 
 **checkout** — membuat event uji `LOADTEST …` di org promotor demo (login `promotor@rave.id`), kuota `--quota`
 (default VU×2, sengaja bisa habis agar perebutan kuota teruji), `max_per_account` 20. Per iterasi:

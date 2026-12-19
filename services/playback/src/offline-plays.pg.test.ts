@@ -363,7 +363,11 @@ describe.skipIf(!PG_URL)('playback offline-plays (Postgres asli)', () => {
     let stop = false;
     const probe = (async () => {
       while (!stop) {
-        const w = await pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`);
+        // Hanya kunci milik laporan offline ini: pg_stat_activity mencakup seluruh cluster, dan berkas uji pg lain yang berjalan
+        // paralel (mis. migrate() mengambil advisory lock sendiri) tidak boleh dihitung sebagai "penunggu".
+        const w = await pool.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND query LIKE '%playback.offline-plays%'`,
+        );
         waiters = Math.max(waiters, w.rows[0].n);
         await new Promise((ok) => setTimeout(ok, 10));
       }

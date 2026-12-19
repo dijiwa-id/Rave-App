@@ -218,12 +218,15 @@ describe('playback: POST /v1/events/offline-plays', () => {
     a.inject({ method: 'POST', url: '/v1/events/offline-plays', headers: await authAs({ sub: user, city: 'Bandung' } as any), payload: body });
   /** Seperti klien: 429 (batch lain akun sedang diproses) → kirim ulang batch yang sama. */
   const sendRetry = async (a: any, body: object, user = U1) => {
-    for (let i = 0; i < 50; i++) {
+    // Berbasis tenggat, bukan jumlah percobaan: lamanya batch pemenang bergantung beban mesin (suite penuh berjalan paralel),
+    // jadi 50 × 1 ms kadang habis sebelum pemenang selesai → "masih 429" palsu.
+    const deadline = Date.now() + 15_000;
+    for (;;) {
       const r = await send(a, body, user);
       if (r.statusCode !== 429) return r;
-      await new Promise((ok) => setTimeout(ok, 1));
+      if (Date.now() > deadline) throw new Error('masih 429');
+      await new Promise((ok) => setTimeout(ok, 5));
     }
-    throw new Error('masih 429');
   };
 
   it('tanpa token → 401; body tidak valid / > 200 event → 400', async () => {

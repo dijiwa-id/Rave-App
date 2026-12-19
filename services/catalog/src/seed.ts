@@ -1,9 +1,9 @@
-import { SEED, SEED_ARTIST_COVER, SEED_ARTIST_IMAGE, SEED_RELEASES, demoArt, seedId } from '@rave/domain';
+import { SEED, SEED_ARTIST_COVER, SEED_ARTIST_IMAGE, SEED_RELEASES, demoArt, demoAudio, seedId } from '@rave/domain';
 import type { ServiceContext } from '@rave/service-kit';
 import { publishArtist } from './artists.js';
 import { BIOS, CATEGORIES, GENRES, LYRICS, MONTHLY_LISTENERS, SHOWS, VERIFIED } from './seed-data.js';
 
-const SH = (n: number) => `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${((n - 1) % 16) + 1}.mp3`;
+const SH = demoAudio;
 
 /** Seed katalog demo (idempoten). */
 export async function seed({ db, log }: ServiceContext) {

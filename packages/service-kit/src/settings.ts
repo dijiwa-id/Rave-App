@@ -100,7 +100,6 @@ export function startSettingsListener(from: string, opts: { debounceMs?: number;
   const debounceMs = opts.debounceMs ?? 200;
   let client: pg.Client | null = null;
   let closed = false;
-  let connectedOnce = false;
   let backoff = 1000;
   let debounce: NodeJS.Timeout | null = null;
   let retry: NodeJS.Timeout | null = null;
@@ -113,10 +112,14 @@ export function startSettingsListener(from: string, opts: { debounceMs?: number;
     try {
       do {
         again = false;
-        // Platform sesaat tak terjangkau → coba ulang singkat; selebihnya ditangani refresh berkala.
-        for (let i = 0; i < 3 && !closed; i++) {
+        // Platform sesaat tak terjangkau/lambat (cold start, beban tinggi, timeout 3 dtk) → coba lagi dengan backoff naik
+        // (0,5 → 8 dtk, ±1 menit total) sampai berhasil. Dulu hanya 3× @ 1 dtk lalu menunggu polling 30 dtk, sehingga satu
+        // fetch lambat membuat saklar (mis. maintenance) tertinggal puluhan detik di gateway.
+        let delay = 500;
+        for (let i = 0; i < 10 && !closed; i++) {
           if (await refreshSettings(from)) break;
-          await new Promise((r) => setTimeout(r, 1000).unref());
+          await new Promise((r) => setTimeout(r, delay).unref());
+          delay = Math.min(delay * 2, 8000);
         }
       } while (again && !closed);
     } finally {
@@ -134,7 +137,8 @@ export function startSettingsListener(from: string, opts: { debounceMs?: number;
 
   async function connect() {
     if (closed) return;
-    const c = new pg.Client({ connectionString: config.databaseUrl, application_name: `rave-${from}-settings`.slice(0, 63) });
+    // connectionTimeoutMillis: koneksi yang menggantung tidak boleh membuat listener macet tanpa sambung ulang.
+    const c = new pg.Client({ connectionString: config.databaseUrl, application_name: `rave-${from}-settings`.slice(0, 63), connectionTimeoutMillis: 10_000 });
     let gone = false;
     const lost = (err?: Error) => {
       if (gone) return;
@@ -156,8 +160,8 @@ export function startSettingsListener(from: string, opts: { debounceMs?: number;
       if (closed) return void (await c.end().catch(() => {}));
       client = c;
       backoff = 1000;
-      if (connectedOnce) trigger(); // kejar perubahan selama terputus
-      connectedOnce = true;
+      // Kejar perubahan yang terjadi sebelum LISTEN aktif (start) atau selama terputus (sambung ulang): NOTIFY yang lewat tak terkirim ulang.
+      trigger();
     } catch (e: any) {
       lost(e);
     }

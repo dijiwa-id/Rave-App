@@ -5,6 +5,7 @@ import { type ArtistAction, forbidden, HttpError, isPublicMediaFile, canActForAr
 import { ARTIST_SUMMARY_COLS, EPISODE_COLS, EPISODE_VISIBLE, RELEASE_SUMMARY_SELECT, SHOW_COLS, SHOW_VISIBLE, TRACK_SELECT, isUuid, releaseFull } from './queries.js';
 import { UPLOAD_DIR } from './storage.js';
 import { demoArtFile, QueueFullError } from './demo-art.js';
+import { DEMO_AUDIO_RE, demoAudioBuffer } from './demo-audio.js';
 import { DEFAULT_MAX_WIDTH, imageVariant, isRasterImage, shouldOptimize, snapWidth } from './image-variants.js';
 import { GENRES } from '@rave/domain';
 
@@ -277,6 +278,24 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
     if (!path) throw notFound('Gambar');
     reply.header('content-type', 'image/jpeg').header('cache-control', 'public, max-age=31536000, immutable');
     return reply.send(createReadStream(path));
+  });
+
+  // ---------- Audio demo lokal untuk data seed (pengganti MP3 pihak ketiga; mendukung Range untuk pratinjau #8) ----------
+  app.get('/v1/catalog/demo-audio/:file', async (req, reply) => {
+    const { file } = req.params as { file: string };
+    const m = DEMO_AUDIO_RE.exec(file);
+    const buf = m ? demoAudioBuffer(Number(m[1])) : null;
+    if (!buf) throw notFound('Media');
+    const size = buf.length;
+    reply.header('content-type', 'audio/wav').header('accept-ranges', 'bytes').header('cache-control', 'public, max-age=31536000, immutable');
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start >= size || start > end) return reply.header('content-range', `bytes */${size}`).status(416).send();
+      return reply.status(206).header('content-range', `bytes ${start}-${end}/${size}`).header('content-length', end - start + 1).send(buf.subarray(start, end + 1));
+    }
+    return reply.header('content-length', size).send(buf);
   });
 
   // ---------- Media hasil upload (dev; produksi: CDN/object storage) ----------

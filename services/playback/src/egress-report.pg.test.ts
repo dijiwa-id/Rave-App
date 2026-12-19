@@ -1,6 +1,6 @@
 // Laporan Streaming: estimasi egress per kualitas dari sesi putar (Postgres ASLI, RAVE_PG_TEST_URL).
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrate, uuidv7, type Db, type ServiceContext } from '@rave/service-kit';
 import { authAs, testApp } from '@rave/service-kit/testing';
 import { reportRoutes } from './reports.js';
@@ -23,6 +23,9 @@ describe.skipIf(!PG_URL)('playback: laporan estimasi egress (Postgres asli)', ()
     );
 
   beforeAll(async () => {
+    // Panggilan antar-service (iam/catalog) tidak ada di tes ini: gagalkan seketika. Tanpa ini hasilnya bergantung lingkungan —
+    // port yang tak berpendengar bisa langsung ditolak (cepat) atau menggantung sampai timeout 5 dtk (sandbox/firewall/WSL).
+    vi.stubGlobal('fetch', async () => { throw new TypeError('fetch failed (tes: service lain tidak ada)'); });
     pool = new pg.Pool({ connectionString: PG_URL, max: 3, options: `-c search_path=${schema},public` });
     await pool.query(`CREATE SCHEMA ${schema}`);
     db = {
@@ -42,6 +45,7 @@ describe.skipIf(!PG_URL)('playback: laporan estimasi egress (Postgres asli)', ()
     await ses(null, 'normal', 'AAC 160', 5 * H, true); // pratinjau tamu tidak dihitung
   }, 60_000);
   afterAll(async () => {
+    vi.unstubAllGlobals();
     await pool?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
     await pool?.end();
   });
