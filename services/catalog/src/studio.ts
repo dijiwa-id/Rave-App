@@ -32,7 +32,7 @@ import {
 import { isUuid, releaseFull, releasesFull } from './queries.js';
 import { publishOfflineRevoked } from './offline.js';
 import { canAdminArtist, canManageArtist } from './routes.js';
-import { contentTypeOf, imageSize, INCOMING_PREFIX, store, UPLOAD_DIR, UPLOADS_PREFIX, uploadsBytes, wavInfo } from './storage.js';
+import { contentTypeOf, forgetMissing, imageSize, INCOMING_PREFIX, store, UPLOAD_DIR, UPLOADS_PREFIX, uploadsBytes, wavInfo } from './storage.js';
 import { compactToWebp } from './image-variants.js';
 import { ffmpegPath, initialTranscodeStatus, probeAudio } from './audio.js';
 import { AUDIO_UPLOAD_TYPES, type AudioMeta } from '@rave/domain/audio';
@@ -872,7 +872,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       reply.status(201);
       // Driver s3: klien boleh mengunggah LANGSUNG ke bucket (karantina `incoming/`) lalu memanggil `complete_url`; `upload_url`
       // (PUT lewat server) tetap berlaku sebagai jalur cadangan. Content-Type pada PUT presigned wajib sama persis (ikut ditandatangani).
-      const direct = store ? { ...store.presignPut(`${INCOMING_PREFIX}${stored}`, b.content_type.toLowerCase()), complete_url: `/v1/studio/uploads/${id}/complete` } : undefined;
+      const direct = store ? { ...store.presignPut(`${INCOMING_PREFIX}${stored}`, b.content_type.toLowerCase(), b.size), complete_url: `/v1/studio/uploads/${id}/complete` } : undefined;
       return { upload_id: id, upload_url: `/v1/studio/uploads/${id}`, public_url: `/v1/catalog/media/${stored}`, ...(direct ? { direct } : {}) };
     });
 
@@ -887,21 +887,27 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         id,
         async (part, u) => {
           const key = `${INCOMING_PREFIX}${u.stored_name}`;
+          // `keepIncoming`: kegagalan yang BUKAN bukti objek buruk (belum ada / 403 bucket) tidak boleh menghapus objek karantina.
+          const keep = (m: string) => Object.assign(unprocessable(m), { keepIncoming: true });
           const info = await st.head(key);
-          if (!info) throw unprocessable('Berkas belum diunggah ke penyimpanan (PUT presigned belum selesai atau kedaluwarsa)');
-          if (info.size !== Number(u.size)) {
-            await st.delete(key).catch(() => {});
-            throw unprocessable(`Ukuran berkas (${info.size} B) tidak sama dengan yang dideklarasikan (${u.size} B); unggahan dibuang — buat upload baru`);
-          }
+          if (!info) throw keep('Berkas belum diunggah ke penyimpanan (PUT presigned belum selesai atau kedaluwarsa)');
+          if (info.size !== Number(u.size)) throw unprocessable(`Ukuran berkas (${info.size} B) tidak sama dengan yang dideklarasikan (${u.size} B); unggahan dibuang — buat upload baru`);
           const maxMb = uploadMaxMb(u.purpose, u.kind);
-          if (info.size > maxMb * 1024 * 1024) {
-            await st.delete(key).catch(() => {});
-            throw unprocessable(`Ukuran file melebihi batas ${maxMb} MB`);
-          }
-          const o = await st.get(key);
-          if (!o) throw unprocessable('Berkas belum diunggah ke penyimpanan');
+          if (info.size > maxMb * 1024 * 1024) throw unprocessable(`Ukuran file melebihi batas ${maxMb} MB`);
+          // If-Match etag dari HEAD: objek yang ditimpa antara HEAD dan GET (PUT presigned masih berlaku) → 412, bukan diproses.
+          let o;
           try {
-            return await receiveUpload(o.stream, part, maxMb);
+            o = await st.get(key, undefined, info.etag ?? undefined);
+          } catch (e) {
+            if ((e as { status?: number }).status === 412) throw conflict('Berkas berubah saat diperiksa; ulangi konfirmasi');
+            throw e;
+          }
+          if (!o) throw keep('Berkas belum diunggah ke penyimpanan');
+          try {
+            const got = await receiveUpload(o.stream, part, maxMb);
+            // Byte yang benar-benar diterima harus persis sama dengan deklarasi (jangan percaya Content-Length HEAD saja).
+            if (got.bytes !== Number(u.size)) throw unprocessable(`Ukuran berkas diterima (${got.bytes} B) tidak sama dengan yang dideklarasikan (${u.size} B)`);
+            return got;
           } catch (e) {
             o.stream.destroy();
             throw e;
@@ -936,10 +942,23 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       direct: boolean,
     ) {
       if (!isUuid(id)) throw notFound('Upload');
-      const u = await db.one(`SELECT * FROM uploads WHERE id = $1 AND user_id = $2`, [id, userId]);
-      if (!u) throw notFound('Upload');
-      // URL media disajikan immutable & bisa sudah lolos QC: file yang selesai tidak boleh ditimpa — buat upload baru.
-      if (u.completed_at) throw conflict('Upload ini sudah selesai; buat upload baru untuk mengganti file');
+      // Klaim atomik: hanya SATU pemanggil (complete/PUT, termasuk paralel) yang memproses upload ini; klaim basi (>10 mnt, proses mati) boleh direbut.
+      const u = await db.one(
+        `UPDATE uploads SET completing_at = now()
+          WHERE id = $1 AND user_id = $2 AND completed_at IS NULL AND (completing_at IS NULL OR completing_at < now() - interval '10 minutes')
+          RETURNING *`,
+        [id, userId],
+      );
+      if (!u) {
+        const cur = await db.one(`SELECT completed_at FROM uploads WHERE id = $1 AND user_id = $2`, [id, userId]);
+        if (!cur) throw notFound('Upload');
+        // URL media disajikan immutable & bisa sudah lolos QC: file yang selesai tidak boleh ditimpa — buat upload baru.
+        throw conflict(cur.completed_at ? 'Upload ini sudah selesai; buat upload baru untuk mengganti file' : 'Upload ini sedang diproses; coba lagi sebentar');
+      }
+      let finalized = false;
+      let renamed = false;
+      const storedNameRef: { v: string | null } = { v: null };
+      try {
       const part = join(UPLOAD_DIR, `${u.stored_name}.${uuidv7()}.part`);
       const warnings: string[] = [];
       let meta: Record<string, unknown> = {};
@@ -980,7 +999,8 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
           audioMeta = await inspectAudio(part, head, warnings, u.purpose);
           meta = { ...audioMeta };
         }
-        await rename(part, join(UPLOAD_DIR, u.stored_name)); // atomik: file final tidak pernah setengah jadi
+        await rename(part, join(UPLOAD_DIR, u.stored_name));
+        renamed = true; // atomik: file final tidak pernah setengah jadi
         // Gambar non-master (sampul playlist/podcast, foto berita, iklan) disimpan sebagai WebP ≤ 2560 px — hemat disk & egress.
         // Artwork rilis tetap asli (master distribusi). Gagal/tidak lebih kecil → berkas asli dipakai apa adanya.
         if (u.kind === 'artwork' && u.purpose !== 'release') {
@@ -988,6 +1008,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
           if (webpName !== u.stored_name && (await compactToWebp(join(UPLOAD_DIR, u.stored_name), join(UPLOAD_DIR, webpName)))) {
             await rm(join(UPLOAD_DIR, u.stored_name), { force: true });
             storedName = webpName;
+            storedNameRef.v = webpName;
             size = statSync(join(UPLOAD_DIR, webpName)).size;
           }
         }
@@ -1000,20 +1021,30 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       } catch (e) {
         await rm(part, { force: true }).catch(() => {});
         // Validasi gagal → buang objek karantina (sisa lain dibersihkan aturan lifecycle bucket `incoming/`).
-        if (direct && store) await store.delete(`${INCOMING_PREFIX}${u.stored_name}`).catch(() => {});
+        if (direct && store && !(e as { keepIncoming?: boolean }).keepIncoming) await store.delete(`${INCOMING_PREFIX}${u.stored_name}`).catch(() => {});
         throw e;
       }
       // Audio episode & iklan diputar dari berkas aslinya (tanpa rendisi) — hemat CPU worker transcoding.
       const transcode = u.kind === 'audio' && audioMeta && u.purpose !== 'podcast' && u.purpose !== 'ad' ? initialTranscodeStatus() : 'none';
-      await db.query(`UPDATE uploads SET completed_at = now(), size = $2, audio_meta = $3, transcode_status = $4, stored_name = $5 WHERE id = $1`, [
-        id,
-        size,
-        audioMeta ? JSON.stringify(audioMeta) : null,
-        transcode,
-        storedName,
-      ]);
+      const upd = await db.one(
+        `UPDATE uploads SET completed_at = now(), completing_at = NULL, size = $2, audio_meta = $3, transcode_status = $4, stored_name = $5
+          WHERE id = $1 AND completed_at IS NULL RETURNING id`,
+        [id, size, audioMeta ? JSON.stringify(audioMeta) : null, transcode, storedName],
+      );
+      if (!upd) throw conflict('Upload ini sudah selesai; buat upload baru untuk mengganti file');
+      finalized = true;
+      forgetMissing(storedName);
+      forgetMissing(u.stored_name);
       if (transcode === 'pending') await wakeJob(db, 'audio-transcode');
       return { public_url: `/v1/catalog/media/${storedName}`, meta, warnings, transcode_status: transcode };
+      } catch (e) {
+        if (!finalized) {
+          // Gagal sebelum selesai: lepas klaim (agar bisa dicoba lagi) dan buang berkas final lokal yang sempat di-rename (bukan milik upload lain: klaim eksklusif).
+          if (renamed) await Promise.all([u.stored_name, storedNameRef.v].map((n) => (n ? rm(join(UPLOAD_DIR, n), { force: true }).catch(() => {}) : null)));
+          await db.query(`UPDATE uploads SET completing_at = NULL WHERE id = $1 AND completed_at IS NULL`, [id]).catch(() => {});
+        }
+        throw e;
+      }
     }
 
     // Body biner upload (audio/artwork) diteruskan sebagai stream mentah — parser hanya berlaku di scope ini, rute JSON lain tidak terpengaruh.

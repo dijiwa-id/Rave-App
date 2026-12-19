@@ -267,6 +267,11 @@ sampai migrasi, rute media tetap menemukannya di cache lokal sehingga tidak putu
 | `S3_PATH_STYLE` | `1` | `0` = virtual-hosted (`bucket.host`) |
 | `S3_PRESIGN_TTL_S` | `900` | umur URL presigned PUT (60–3600) |
 
+Pemantauan & izin: kunci aplikasi sebaiknya punya `ListBucket` (agar kunci hilang = 404, bukan 403). Setiap 403 dari bucket menaikkan
+`rave_objectstore_denied_total` di `/metrics` catalog — **alert bila naik terus** (kredensial salah/kedaluwarsa, izin dicabut, bucket salah).
+Self-check manual sebelum aktivasi: dengan kredensial aplikasi, PUT lalu HEAD lalu DELETE satu objek `incoming/_selfcheck` (prefiks
+karantina), pastikan sukses. `S3_PUBLIC_ENDPOINT` wajib `https://` di produksi. Avatar ikut bucket → butuh keputusan Legal (Pasal 56 UU PDP) sebelum aktivasi dengan vendor luar negeri (ADR-0006).
+
 Persiapan bucket: (1) privat, tanpa ACL/kebijakan publik; (2) aturan lifecycle kedaluwarsa 1 hari untuk prefiks `incoming/` (karantina);
 (3) CORS: izinkan `PUT` dari origin web (header `Content-Type`), `ETag` exposed; (4) versioning bila vendor mendukung.
 Tidak ada port baru di host; dev/e2e memakai `docker-compose.dev-storage.yml` (MinIO, 127.0.0.1:9000, hanya dev).

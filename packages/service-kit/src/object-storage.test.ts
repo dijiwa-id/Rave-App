@@ -58,6 +58,7 @@ describe('createObjectStore', () => {
   it('produksi wajib https', () => {
     const e = { STORAGE_DRIVER: 's3', NODE_ENV: 'production', S3_ENDPOINT: 'http://x:9000', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'a', S3_SECRET_ACCESS_KEY: 's' };
     expect(() => createObjectStore(e)).toThrow(/https/);
+    expect(() => createObjectStore({ ...e, S3_ENDPOINT: 'https://x', S3_PUBLIC_ENDPOINT: 'http://pub' })).toThrow(/S3_PUBLIC_ENDPOINT/);
     expect(createObjectStore({ ...e, NODE_ENV: 'development' })).toBeInstanceOf(ObjectStore);
   });
 });
@@ -71,6 +72,8 @@ describe('ObjectStore terhadap server S3 tiruan', () => {
     srv = http.createServer((req, res) => {
       seen.push({ method: req.method!, auth: String(req.headers.authorization ?? '') });
       const key = decodeURIComponent((req.url ?? '').split('?')[0]!.replace(/^\/bkt\//, ''));
+      if (key.startsWith('forbidden/')) return void res.writeHead(403).end();
+      if (key.startsWith('boom/')) return void res.writeHead(500).end('<Error><Code>InternalError</Code><Message>bucket rahasia-bkt key secret-name.wav</Message></Error>');
       if (req.method === 'PUT') {
         const parts: Buffer[] = [];
         req.on('data', (c) => parts.push(c));
@@ -86,12 +89,14 @@ describe('ObjectStore terhadap server S3 tiruan', () => {
         objs.delete(key);
         return void res.writeHead(204).end();
       }
-      if (req.method === 'HEAD') return void res.writeHead(200, { 'content-length': o.body.length, 'content-type': o.ct }).end();
+      if (req.method === 'HEAD') return void res.writeHead(200, { 'content-length': o.body.length, 'content-type': o.ct, etag: '"e1"' }).end();
       const m = /^bytes=(\d+)-(\d+)$/.exec(String(req.headers.range ?? ''));
       if (m) {
         const part = o.body.subarray(Number(m[1]), Number(m[2]) + 1);
         return void res.writeHead(206, { 'content-length': part.length, 'content-range': `bytes ${m[1]}-${m[2]}/${o.body.length}` }).end(part);
       }
+      const im = req.headers['if-match'];
+      if (im && im !== '"e1"') return void res.writeHead(412).end();
       res.writeHead(200, { 'content-length': o.body.length, 'content-type': o.ct }).end(o.body);
     });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -120,10 +125,27 @@ describe('ObjectStore terhadap server S3 tiruan', () => {
     expect(await store.get('nope')).toBeNull();
     expect(seen.every((s) => s.auth.startsWith('AWS4-HMAC-SHA256 Credential=' + AK + '/'))).toBe(true);
   });
+  it('403 = tidak ada, tetapi dihitung & dicatat tanpa kunci; 412 If-Match; galat tanpa XML mentah', async () => {
+    const seen2: string[] = [];
+    store.onDenied = (op) => seen2.push(op);
+    expect(await store.head('forbidden/secret-name.wav')).toBeNull();
+    expect(await store.get('forbidden/secret-name.wav')).toBeNull();
+    expect(seen2).toEqual(['HEAD', 'GET']);
+    await store.put('uploads/etag.wav', Buffer.from('abc'), 3, 'audio/wav');
+    await expect(store.get('uploads/etag.wav', undefined, '"salah"')).rejects.toMatchObject({ status: 412 });
+    const info = await store.head('uploads/etag.wav');
+    const ok = await store.get('uploads/etag.wav', undefined, info!.etag!);
+    ok!.stream.resume();
+    const err = (await store.put('boom/secret-name.wav', Buffer.from('x'), 1, 'audio/wav').catch((e) => e)) as Error;
+    expect(err.message).toBe('PUT: 500 InternalError');
+    expect(err.message).not.toContain('secret-name');
+    expect(err.message).not.toContain('<');
+  });
   it('presignPut menandatangani content-type & tidak membocorkan secret', () => {
-    const p = store.presignPut('incoming/x.wav', 'audio/wav', 600);
-    expect(p.headers).toEqual({ 'content-type': 'audio/wav' });
-    expect(p.url).toMatch(/X-Amz-SignedHeaders=content-type%3Bhost/);
+    const p = store.presignPut('incoming/x.wav', 'audio/wav', 1234, 600);
+    expect(p.headers).toEqual({ 'content-type': 'audio/wav', 'content-length': '1234' });
+    // content-length WAJIB ikut ditandatangani: bucket menolak PUT dengan ukuran lain dari deklarasi.
+    expect(p.url).toMatch(/X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost/);
     expect(p.url).toContain('X-Amz-Expires=600');
     expect(p.url).not.toContain(SK);
   });

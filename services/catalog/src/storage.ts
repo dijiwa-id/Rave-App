@@ -34,12 +34,35 @@ export const MIME: Record<string, string> = {
 };
 export const contentTypeOf = (name: string) => MIME[name.slice(name.lastIndexOf('.')).toLowerCase()] ?? 'application/octet-stream';
 
+/**
+ * Negative cache nama media yang tidak ada di bucket (±60 dtk, maks 2000 entri, FIFO): GET publik tanpa login ke nama acak
+ * tidak boleh memicu panggilan bucket berulang. Dibersihkan saat upload dengan nama itu selesai (`forgetMissing`).
+ */
+const MISSING_TTL_MS = 60_000;
+const MISSING_MAX = 2000;
+const missing = new Map<string, number>();
+export function isKnownMissing(name: string, now = Date.now()): boolean {
+  const exp = missing.get(name);
+  if (exp === undefined) return false;
+  if (exp > now) return true;
+  missing.delete(name);
+  return false;
+}
+export function markMissing(name: string, now = Date.now()) {
+  missing.delete(name);
+  missing.set(name, now + MISSING_TTL_MS);
+  while (missing.size > MISSING_MAX) missing.delete(missing.keys().next().value as string);
+}
+export const forgetMissing = (name: string) => void missing.delete(name);
+
 /** Pastikan berkas ada di UPLOAD_DIR (unduh dari bucket bila hilang dari cache). false = tidak ada di mana pun. */
 export async function ensureLocal(name: string): Promise<boolean> {
   const path = join(UPLOAD_DIR, name);
   if (existsSync(path)) return true;
-  if (!store) return false;
-  return store.downloadTo(`${UPLOADS_PREFIX}${name}`, path, `${path}.${uuidv7()}.part`);
+  if (!store || isKnownMissing(name)) return false;
+  const ok = await store.downloadTo(`${UPLOADS_PREFIX}${name}`, path, `${path}.${uuidv7()}.part`);
+  if (!ok) markMissing(name);
+  return ok;
 }
 
 /** Salin berkas hasil olahan lokal (rendisi, dll.) ke bucket; no-op pada driver local. */

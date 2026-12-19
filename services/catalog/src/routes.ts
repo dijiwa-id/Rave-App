@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { type ArtistAction, forbidden, HttpError, isPublicMediaFile, canActForArtist, notFound, reqLocale, verifyMediaSig, z, type AuthUser, type ServiceContext } from '@rave/service-kit';
 import { ARTIST_SUMMARY_COLS, EPISODE_COLS, EPISODE_VISIBLE, RELEASE_SUMMARY_SELECT, SHOW_COLS, SHOW_VISIBLE, TRACK_SELECT, isUuid, releaseFull } from './queries.js';
-import { ensureLocal, MIME, store, UPLOAD_DIR, UPLOADS_PREFIX } from './storage.js';
+import { ensureLocal, isKnownMissing, markMissing, MIME, store, UPLOAD_DIR, UPLOADS_PREFIX } from './storage.js';
 import { demoArtFile, QueueFullError } from './demo-art.js';
 import { DEMO_AUDIO_RE, demoAudioBuffer } from './demo-audio.js';
 import { DEFAULT_MAX_WIDTH, imageVariant, isRasterImage, shouldOptimize, snapWidth } from './image-variants.js';
@@ -290,7 +290,13 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
     if (!/^[\w.-]+$/.test(file)) throw notFound('Media');
     // Gambar upload non-master dipadatkan jadi `<id>.webp` saat upload selesai; klien yang masih memegang URL lama
     // (`<id>.png|jpg` dari POST /v1/studio/uploads) diarahkan ke berkas barunya.
-    const has = async (n: string) => existsSync(join(UPLOAD_DIR, n)) || (store ? !!(await store.head(`${UPLOADS_PREFIX}${n}`)) : false);
+    const has = async (n: string) => {
+      if (existsSync(join(UPLOAD_DIR, n))) return true;
+      if (!store || isKnownMissing(n)) return false;
+      const ok = !!(await store.head(`${UPLOADS_PREFIX}${n}`));
+      if (!ok) markMissing(n);
+      return ok;
+    };
     if (isRasterImage(file) && !file.endsWith('.webp') && !(await has(file))) {
       const alt = `${file.replace(/\.[^.]+$/, '')}.webp`;
       if (await has(alt)) {
@@ -306,7 +312,7 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
     const p = join(UPLOAD_DIR, file);
     if (!existsSync(p) || !statSync(p).isFile()) {
       // Cache lokal tidak punya berkas ini: driver s3 → ambil dari bucket (akses SUDAH divalidasi di atas; bucket tidak pernah publik).
-      if (!store) throw notFound('Media');
+      if (!store || isKnownMissing(file)) throw notFound('Media');
       // Gambar kecil → jadikan cache lokal agar varian WebP/`?w=` memakai jalur yang sama; selain itu (master/rendisi besar) alirkan langsung.
       if (isRasterImage(file)) {
         if (!(await ensureLocal(file))) throw notFound('Media');
@@ -319,7 +325,10 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
           if ((e as { status?: number }).status === 416) return reply.status(416).send();
           throw e;
         }
-        if (!o) throw notFound('Media');
+        if (!o) {
+          markMissing(file);
+          throw notFound('Media');
+        }
         const ext = file.slice(file.lastIndexOf('.')).toLowerCase();
         reply.header('content-type', MIME[ext] ?? 'application/octet-stream').header('accept-ranges', 'bytes');
         reply.header('cache-control', signed ? 'private, max-age=3600' : 'public, max-age=31536000, immutable');

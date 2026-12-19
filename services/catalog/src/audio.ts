@@ -384,7 +384,8 @@ export const transcodeJob: Job = {
     await Promise.all(
       jobs.map(async (j) => {
         const src = join(UPLOAD_DIR, j.stored_name);
-        await ensureLocal(j.stored_name).catch(() => false); // cache hilang → unduh dari bucket (driver s3)
+        // Cache hilang → unduh dari bucket (driver s3). Gagal unduh dicatat (bukan senyap); langkah berikutnya melaporkan "berkas master tidak ditemukan".
+        await ensureLocal(j.stored_name).catch((e) => log.warn({ uploadId: j.id, err: (e as Error).message }, 'ensureLocal master gagal'));
         // Kebijakan: FLAC hanya dibuat bila mode eager atau sudah diminta Premium; rendisi yang sudah ada tidak di-encode ulang.
         const have = j.renditions ?? {};
         // QC dulu (sekali per upload): resolusi efektif memengaruhi rencana rendisi lossless. Tidak pernah melempar.

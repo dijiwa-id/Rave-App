@@ -16,8 +16,10 @@ process.env.UPLOAD_DIR = UP;
 
 // S3 tiruan: path-style /bkt/<key>; mencatat objek & mengabaikan verifikasi tanda tangan (diuji terpisah dengan vektor AWS).
 const objs = new Map<string, { body: Buffer; ct: string }>();
+const calls: string[] = [];
 const mock = http.createServer((req, res) => {
   const key = decodeURIComponent((req.url ?? '').split('?')[0]!.replace(/^\/bkt\//, ''));
+  calls.push(`${req.method} ${key}`);
   if (req.method === 'PUT') {
     const parts: Buffer[] = [];
     req.on('data', (c) => parts.push(c));
@@ -76,7 +78,12 @@ describe.skipIf(!PG_URL)('catalog: object storage s3 (Postgres asli + S3 tiruan)
     expect(c.statusCode).toBe(201);
     return c.json() as any;
   };
-  const putDirect = async (direct: any, body: Buffer) => fetch(direct.url, { method: 'PUT', headers: direct.headers, body: new Uint8Array(body) });
+  const putDirect = async (direct: any, body: Buffer, mismatch = false) => {
+    // fetch menetapkan Content-Length sendiri dari body; header bertanda tangan dibuang agar bisa mensimulasikan ukuran berbeda
+    // (S3 sungguhan menolaknya karena content-length ikut ditandatangani; S3 tiruan tidak memverifikasi tanda tangan).
+    const { 'content-length': _l, ...hd } = direct.headers;
+    return fetch(direct.url, { method: 'PUT', headers: mismatch ? hd : direct.headers, body: new Uint8Array(body) });
+  };
 
   beforeAll(async () => {
     await new Promise<void>((r) => mock.listen(0, '127.0.0.1', r));
@@ -128,7 +135,7 @@ describe.skipIf(!PG_URL)('catalog: object storage s3 (Postgres asli + S3 tiruan)
     expect(c.direct.url).toContain(`/bkt/incoming/${c.upload_id}.wav?`);
     expect(c.direct.url).toContain('X-Amz-Signature=');
     expect(c.direct.url).not.toContain('bucketsecret');
-    expect(c.direct.headers).toEqual({ 'content-type': 'audio/wav' });
+    expect(c.direct.headers).toEqual({ 'content-type': 'audio/wav', 'content-length': String(body.length) });
     expect(c.direct.complete_url).toBe(`/v1/studio/uploads/${c.upload_id}/complete`);
     expect((await putDirect(c.direct, body)).status).toBe(200);
     expect(objs.has(`incoming/${c.upload_id}.wav`)).toBe(true);
@@ -170,7 +177,7 @@ describe.skipIf(!PG_URL)('catalog: object storage s3 (Postgres asli + S3 tiruan)
   it('ukuran objek ≠ deklarasi → 422 dan objek karantina dibuang', async () => {
     const body = wav(1);
     const c = await create(body.length);
-    await putDirect(c.direct, Buffer.concat([body, Buffer.alloc(10)]));
+    await putDirect(c.direct, Buffer.concat([body, Buffer.alloc(10)]), true);
     const r = await app.inject({ method: 'POST', url: c.direct.complete_url, headers: h });
     expect(r.statusCode).toBe(422);
     expect(objs.has(`incoming/${c.upload_id}.wav`)).toBe(false);
@@ -185,7 +192,43 @@ describe.skipIf(!PG_URL)('catalog: object storage s3 (Postgres asli + S3 tiruan)
     expect(r.statusCode).toBe(422);
     expect(objs.has(`uploads/${c.upload_id}.wav`)).toBe(false);
     expect(objs.has(`incoming/${c.upload_id}.wav`)).toBe(false);
-    expect((await row(`SELECT completed_at FROM uploads WHERE id = $1`, [c.upload_id])).completed_at).toBeNull();
+    const r2 = await row(`SELECT completed_at, completing_at FROM uploads WHERE id = $1`, [c.upload_id]);
+    expect(r2.completed_at).toBeNull();
+    expect(r2.completing_at).toBeNull(); // klaim dilepas saat gagal
+  });
+
+  it('complete paralel: tepat satu berhasil, sisanya 409', async () => {
+    const body = wav(2);
+    const c = await create(body.length);
+    await putDirect(c.direct, body);
+    const rs = await Promise.all(Array.from({ length: 5 }, () => app.inject({ method: 'POST', url: c.direct.complete_url, headers: h })));
+    const codes = rs.map((r) => r.statusCode).sort();
+    expect(codes).toEqual([200, 409, 409, 409, 409]);
+    expect(objs.get(`uploads/${c.upload_id}.wav`)?.body.equals(body)).toBe(true);
+    expect((await row(`SELECT completing_at, completed_at FROM uploads WHERE id = $1`, [c.upload_id])).completing_at).toBeNull();
+  });
+
+  it('klaim basi (>10 mnt) bisa direbut; klaim segar → 409', async () => {
+    const body = wav(1);
+    const c = await create(body.length);
+    await putDirect(c.direct, body);
+    await pool.query(`UPDATE uploads SET completing_at = now() WHERE id = $1`, [c.upload_id]);
+    expect((await app.inject({ method: 'POST', url: c.direct.complete_url, headers: h })).statusCode).toBe(409);
+    await pool.query(`UPDATE uploads SET completing_at = now() - interval '11 minutes' WHERE id = $1`, [c.upload_id]);
+    expect((await app.inject({ method: 'POST', url: c.direct.complete_url, headers: h })).statusCode).toBe(200);
+  });
+
+  it('negative cache: nama media yang tidak ada tidak memicu panggilan bucket berulang', async () => {
+    const name = `${uuidv7()}.webp`;
+    calls.length = 0;
+    for (let i = 0; i < 6; i++) expect((await app.inject({ method: 'GET', url: `/v1/catalog/media/${name}` })).statusCode).toBe(404);
+    expect(calls.filter((c) => c.endsWith(name))).toHaveLength(1);
+  });
+
+  it('presigned PUT menandatangani content-length sesuai deklarasi', async () => {
+    const c = await create(4321);
+    expect(decodeURIComponent(c.direct.url)).toContain('X-Amz-SignedHeaders=content-length;content-type;host');
+    expect(c.direct.headers['content-length']).toBe('4321');
   });
 
   it('complete tanpa PUT → 422; milik akun lain → 404', async () => {

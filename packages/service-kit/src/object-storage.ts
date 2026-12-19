@@ -4,6 +4,7 @@ import { rename, rm, stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import type { Readable } from 'node:stream';
+import { bumpCounter } from './metrics.js';
 import { pipeline } from 'node:stream/promises';
 
 /**
@@ -137,8 +138,9 @@ export class ObjectStore {
     return { url: `${t.origin}${t.path}?${qs}&X-Amz-Signature=${signature}`, headers: send };
   }
 
-  presignPut(key: string, contentType: string, ttlS = this.presignTtlS): PresignedPut {
-    const p = this.presign('PUT', key, ttlS, { 'content-type': contentType });
+  /** `contentLength` ikut ditandatangani: bucket menolak PUT yang ukurannya berbeda dari deklarasi (SignatureDoesNotMatch). */
+  presignPut(key: string, contentType: string, contentLength: number, ttlS = this.presignTtlS): PresignedPut {
+    const p = this.presign('PUT', key, ttlS, { 'content-type': contentType, 'content-length': String(contentLength) });
     return { method: 'PUT', url: p.url, headers: p.headers, expires_in: ttlS };
   }
 
@@ -168,32 +170,56 @@ export class ObjectStore {
     });
   }
 
-  private static async drain(res: http.IncomingMessage): Promise<string> {
+  /** Hanya kode galat S3 (`<Code>…</Code>`) — isi XML mentah (bisa memuat nama bucket/kunci/request id) tidak ikut ke pesan. */
+  private static async errCode(res: http.IncomingMessage): Promise<string> {
     const parts: Buffer[] = [];
-    for await (const c of res) parts.push(c as Buffer);
-    return Buffer.concat(parts).toString('utf8').slice(0, 400);
+    let n = 0;
+    for await (const c of res) if (n < 4096) (parts.push(c as Buffer), (n += (c as Buffer).length));
+    const m = /<Code>([A-Za-z0-9_.-]{1,64})<\/Code>/.exec(Buffer.concat(parts).toString('utf8'));
+    return m ? m[1]! : 'unknown';
   }
+
+  /**
+   * S3/R2 tanpa izin ListBucket menjawab 403 (bukan 404) untuk kunci yang tidak ada → diperlakukan "tidak ada", TAPI kredensial/izin yang
+   * salah tampil identik. Maka dihitung (`rave_objectstore_denied_total`) dan dicatat tanpa kunci objek; alert pada counter ini.
+   * Pemanggil TIDAK boleh menghapus objek berdasarkan hasil null ini.
+   */
+  private denied(op: string): null {
+    bumpCounter('rave_objectstore_denied_total', 'Respons 403 dari bucket (diperlakukan tidak ada) — periksa izin/kredensial bucket.');
+    this.onDenied?.(op);
+    return null;
+  }
+  onDenied?: (op: string) => void;
 
   async head(key: string): Promise<ObjectInfo | null> {
     const res = await this.request('HEAD', key);
     res.resume();
-    if (res.statusCode === 404 || res.statusCode === 403 /* S3 tanpa ListBucket → 403 utk kunci tak ada */) return null;
-    if (res.statusCode !== 200) throw new ObjectStoreError(`HEAD ${key}: ${res.statusCode}`, res.statusCode ?? 502);
+    if (res.statusCode === 404) return null;
+    if (res.statusCode === 403) return this.denied('HEAD');
+    if (res.statusCode !== 200) throw new ObjectStoreError(`HEAD: ${res.statusCode}`, res.statusCode ?? 502);
     return { size: Number(res.headers['content-length'] ?? 0), contentType: (res.headers['content-type'] as string) ?? null, etag: (res.headers.etag as string) ?? null };
   }
 
   /** GET (opsional Range). Pemanggil WAJIB menghabiskan/menghancurkan `stream`. null = tidak ada. */
-  async get(key: string, range?: string): Promise<ObjectBody | null> {
-    const res = await this.request('GET', key, { headers: range ? { range } : {} });
-    if (res.statusCode === 404 || res.statusCode === 403) {
+  async get(key: string, range?: string, ifMatch?: string): Promise<ObjectBody | null> {
+    const res = await this.request('GET', key, { headers: { ...(range ? { range } : {}), ...(ifMatch ? { 'if-match': ifMatch } : {}) } });
+    if (res.statusCode === 404) {
       res.resume();
       return null;
+    }
+    if (res.statusCode === 403) {
+      res.resume();
+      return this.denied('GET');
+    }
+    if (res.statusCode === 412) {
+      res.resume();
+      throw new ObjectStoreError('objek berubah sejak diperiksa (If-Match)', 412);
     }
     if (res.statusCode === 416) {
       res.resume();
       throw new ObjectStoreError('range tidak dapat dipenuhi', 416);
     }
-    if (res.statusCode !== 200 && res.statusCode !== 206) throw new ObjectStoreError(`GET ${key}: ${res.statusCode} ${await ObjectStore.drain(res)}`, res.statusCode ?? 502);
+    if (res.statusCode !== 200 && res.statusCode !== 206) throw new ObjectStoreError(`GET: ${res.statusCode} ${await ObjectStore.errCode(res)}`, res.statusCode ?? 502);
     const h = res.headers;
     return {
       status: res.statusCode,
@@ -204,7 +230,7 @@ export class ObjectStore {
 
   async put(key: string, body: Buffer | Readable, length: number, contentType: string): Promise<void> {
     const res = await this.request('PUT', key, { body, length, headers: { 'content-type': contentType } });
-    if (res.statusCode !== 200) throw new ObjectStoreError(`PUT ${key}: ${res.statusCode} ${await ObjectStore.drain(res)}`, res.statusCode ?? 502);
+    if (res.statusCode !== 200) throw new ObjectStoreError(`PUT: ${res.statusCode} ${await ObjectStore.errCode(res)}`, res.statusCode ?? 502);
     res.resume();
   }
 
@@ -216,7 +242,7 @@ export class ObjectStore {
   async delete(key: string): Promise<void> {
     const res = await this.request('DELETE', key);
     res.resume();
-    if (res.statusCode !== 204 && res.statusCode !== 200 && res.statusCode !== 404) throw new ObjectStoreError(`DELETE ${key}: ${res.statusCode}`, res.statusCode ?? 502);
+    if (res.statusCode !== 204 && res.statusCode !== 200 && res.statusCode !== 404) throw new ObjectStoreError(`DELETE: ${res.statusCode}`, res.statusCode ?? 502);
   }
 
   /** Unduh objek ke berkas (ke .part lalu rename atomik). false = tidak ada. */
@@ -247,6 +273,8 @@ export function createObjectStore(env: NodeJS.ProcessEnv = process.env): ObjectS
   const endpoint = need('S3_ENDPOINT');
   const prod = !['', 'development', 'dev', 'test'].includes((env.NODE_ENV ?? '').trim().toLowerCase());
   if (prod && !endpoint.startsWith('https://')) throw new Error('S3_ENDPOINT wajib https:// di produksi');
+  const pubEp = env.S3_PUBLIC_ENDPOINT?.trim();
+  if (prod && pubEp && !pubEp.startsWith('https://')) throw new Error('S3_PUBLIC_ENDPOINT wajib https:// di produksi');
   return new ObjectStore({
     endpoint,
     publicEndpoint: env.S3_PUBLIC_ENDPOINT?.trim() || undefined,
