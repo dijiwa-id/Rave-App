@@ -18,7 +18,9 @@ warn() { echo "${c_warn}!${c_0} $*"; warns=$((warns + 1)); }
 get() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
 
 # 1. Versi
-PKG_VERSION="$(node -p "require('$ROOT/package.json').version")"
+# Host VPS cukup Docker (tanpa Node): fallback baca "version" tingkat atas package.json dengan sed.
+if command -v node >/dev/null 2>&1; then PKG_VERSION="$(node -p "require('$ROOT/package.json').version")"
+else PKG_VERSION="$(sed -nE 's/^  "version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$ROOT/package.json" | head -1)"; fi
 V="$(get RAVE_VERSION)"
 if [ -z "$V" ]; then err "RAVE_VERSION kosong"; elif [ "$V" != "$PKG_VERSION" ]; then warn "RAVE_VERSION=$V ≠ package.json $PKG_VERSION (boleh untuk rollback/pin versi lama)"; else ok "RAVE_VERSION=$V"; fi
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || err "RAVE_VERSION bukan SemVer: '$V'"
