@@ -11,3 +11,9 @@ DROP TRIGGER IF EXISTS consent_events_no_update_delete ON consent_events;
 CREATE TRIGGER consent_events_no_update_delete
   BEFORE UPDATE OR DELETE ON consent_events
   FOR EACH ROW EXECUTE FUNCTION consent_events_immutable();
+
+-- TRUNCATE tidak memicu trigger baris: tutup juga lewat trigger statement.
+DROP TRIGGER IF EXISTS consent_events_no_truncate ON consent_events;
+CREATE TRIGGER consent_events_no_truncate
+  BEFORE TRUNCATE ON consent_events
+  FOR EACH STATEMENT EXECUTE FUNCTION consent_events_immutable();

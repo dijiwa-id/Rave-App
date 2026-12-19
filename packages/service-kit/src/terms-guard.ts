@@ -13,6 +13,7 @@ export const TERMS_NOT_ACCEPTED = 'TERMS_NOT_ACCEPTED';
 const TTL_MS = 60_000;
 const MAX_CACHE = 5000;
 const accepted = new Map<string, { version: string; at: number }>();
+const inflight = new Map<string, Promise<TermsStatus>>();
 
 export type TermsStatus = { terms_version: string | null; accepted_version: string | null; accepted: boolean };
 type Fetcher = (from: string, userId: string) => Promise<TermsStatus>;
@@ -20,6 +21,18 @@ const defaultFetch: Fetcher = (from, userId) => callService<TermsStatus>(from, '
 
 export function resetTermsGuardCache() {
   accepted.clear();
+  inflight.clear();
+}
+
+/** Simpan hasil "setuju"; saat penuh, buang entri kedaluwarsa lalu entri tertua (Map menjaga urutan sisip). */
+function remember(sub: string, version: string) {
+  accepted.delete(sub);
+  if (accepted.size >= MAX_CACHE) {
+    const now = Date.now();
+    for (const [k, v] of accepted) if (now - v.at >= TTL_MS) accepted.delete(k);
+    while (accepted.size >= MAX_CACHE) accepted.delete(accepted.keys().next().value as string);
+  }
+  accepted.set(sub, { version, at: Date.now() });
 }
 
 export async function requireTermsAccepted(
@@ -32,12 +45,20 @@ export async function requireTermsAccepted(
   if (!user || !isUuid(user.sub) || user.roles?.includes('service')) return; // aktor mesin: bukan pihak yang menyetujui
   const hit = accepted.get(user.sub);
   if (hit && hit.version === version && Date.now() - hit.at < TTL_MS) return;
-  const st = await fetcher(from, user.sub);
+  // Single-flight per pengguna: permintaan paralel (cold cache, penjualan serbu) berbagi satu panggilan ke iam.
+  // Galat tidak di-cache; entri inflight dibuang saat selesai sehingga permintaan berikutnya mencoba lagi.
+  let p = inflight.get(user.sub);
+  if (!p) {
+    p = fetcher(from, user.sub).finally(() => inflight.delete(user.sub));
+    inflight.set(user.sub, p);
+  }
+  const st = await p;
+  // iam sudah mengosongkan versi (replika lokal belum menerima perubahan): tidak ada kewajiban → lolos, tanpa cache.
+  if (st.accepted && !(st.terms_version ?? '').trim()) return;
   // Versi otoritatif = versi di iam bila ada (replika bisa sesaat berbeda setelah Super Admin menaikkan versi).
   const required = (st.terms_version ?? '').trim() || version;
   if (st.accepted && st.accepted_version === required) {
-    if (accepted.size >= MAX_CACHE) accepted.clear();
-    accepted.set(user.sub, { version: required, at: Date.now() });
+    remember(user.sub, required);
     return;
   }
   accepted.delete(user.sub);

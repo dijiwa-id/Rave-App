@@ -130,6 +130,7 @@ describe.skipIf(!PG_URL)('Persetujuan S&K berversi — iam (Postgres asli)', () 
     const id = (await login(dest, { accept_terms_version: '1.0' })).json().user.id;
     await expect(pool.query(`UPDATE consent_events SET granted=false WHERE user_id=$1`, [id])).rejects.toMatchObject({ code: '23001' });
     await expect(pool.query(`DELETE FROM consent_events WHERE user_id=$1`, [id])).rejects.toMatchObject({ code: '23001' });
+    await expect(pool.query(`TRUNCATE consent_events`)).rejects.toMatchObject({ code: '23001' });
     expect(await events(id)).toHaveLength(1);
   });
 

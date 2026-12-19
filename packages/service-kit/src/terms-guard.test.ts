@@ -46,4 +46,41 @@ describe('requireTermsAccepted', () => {
     await requireTermsAccepted('t', null, f);
     expect(f).not.toHaveBeenCalled();
   });
+
+  it('iam sudah reset versi (accepted tanpa terms_version) → lolos dan tidak di-cache', async () => {
+    settings.apply({ 'legal.terms_version': '1.0' });
+    const f = vi.fn(async () => ({ terms_version: null, accepted_version: null, accepted: true }));
+    await requireTermsAccepted('t', U, f);
+    await requireTermsAccepted('t', U, f);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it('single-flight: permintaan paralel satu pengguna hanya memanggil iam sekali; galat tidak mengunci', async () => {
+    settings.apply({ 'legal.terms_version': '1.0' });
+    let n = 0;
+    const f = vi.fn(async () => {
+      n++;
+      await new Promise((r) => setTimeout(r, 20));
+      if (n === 1) throw new Error('iam down');
+      return { terms_version: '1.0', accepted_version: '1.0', accepted: true };
+    });
+    const first = await Promise.allSettled(Array.from({ length: 10 }, () => requireTermsAccepted('t', U, f)));
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(first.every((r) => r.status === 'rejected')).toBe(true);
+    await requireTermsAccepted('t', U, f); // pulih: coba lagi, berhasil
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it('cache penuh → entri tertua dibuang, bukan seluruh cache', async () => {
+    settings.apply({ 'legal.terms_version': '1.0' });
+    const ok = vi.fn(async () => ({ terms_version: '1.0', accepted_version: '1.0', accepted: true }));
+    const id = (i: number) => `0190b1c2-0000-7000-8000-${String(i).padStart(12, '0')}`;
+    for (let i = 0; i < 5001; i++) await requireTermsAccepted('t', { sub: id(i) }, ok);
+    expect(ok).toHaveBeenCalledTimes(5001);
+    await requireTermsAccepted('t', { sub: id(5000) }, ok); // terbaru masih di cache
+    await requireTermsAccepted('t', { sub: id(2500) }, ok);
+    expect(ok).toHaveBeenCalledTimes(5001);
+    await requireTermsAccepted('t', { sub: id(0) }, ok); // tertua sudah dibuang
+    expect(ok).toHaveBeenCalledTimes(5002);
+  });
 });
