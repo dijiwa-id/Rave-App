@@ -51,12 +51,14 @@ function check(name: string, cond: boolean, info?: unknown) {
 
 /** Endpoint OTP dibatasi per IP di gateway (security.rate_limit_otp_per_minute); e2e login banyak akun dari satu IP → tunggu jendela berikutnya. */
 async function callOtpClass(method: string, path: string, body: unknown) {
+  // Tunggu sesuai Retry-After gateway (detik) bila ada; cadangan: angka di pesan, lalu 30 dtk. Batas 6 percobaan agar tidak menggantung.
   for (let attempt = 0; ; attempt++) {
     const r = await call(null, method, path, body);
-    if (r.status !== 429 || attempt >= 2) return r;
-    const wait = Number(/(\d+) detik/.exec(r.data?.detail ?? '')?.[1] ?? 30) + 1;
+    if (r.status !== 429 || attempt >= 5) return r;
+    const hdr = Number(r.headers.get('retry-after'));
+    const wait = (Number.isFinite(hdr) && hdr > 0 ? hdr : Number(/(\d+) detik/.exec(r.data?.detail ?? '')?.[1] ?? 30)) + 1;
     console.log(`  … rate limit OTP gateway, menunggu ${wait} dtk`);
-    await new Promise((res) => setTimeout(res, wait * 1000));
+    await new Promise((res) => setTimeout(res, Math.min(wait, 70) * 1000));
   }
 }
 
@@ -111,6 +113,16 @@ async function until<T>(fn: () => Promise<T>, ok: (v: T) => boolean, ms = 20000,
     v = await fn();
   }
   return v;
+}
+
+/**
+ * Tunggu sampai gateway BENAR-BENAR tidak lagi memblokir tulis (mode pemeliharaan sudah dicabut di salinan pengaturannya).
+ * Reset di platform baru merambat ke gateway lewat NOTIFY + fetch; tanpa menunggu, langkah berikutnya bisa kena 503 palsu.
+ * Probe tanpa token ke endpoint yang butuh login: 503 = masih pemeliharaan, selain itu (401) = gateway sudah meneruskan.
+ */
+async function waitGatewayWritable() {
+  const r = await until(() => call(null, 'POST', '/v1/library/playlists', {}), (x) => x.status !== 503, 30_000, 250);
+  if (r.status === 503) console.log('  ! gateway masih pemeliharaan 30 dtk setelah reset');
 }
 
 console.log('\n▶ Status & auth');
@@ -928,6 +940,7 @@ const cfg = await call(null, 'GET', '/v1/platform/config');
 check('config publik memuat status pemeliharaan', cfg.data?.settings?.['maintenance.enabled'] === true, cfg.data);
 const reset = await call(S, 'POST', '/v1/admin/platform/settings/reset', { keys: ['maintenance.enabled'], reason: 'selesai uji e2e' });
 check('reset ke default', reset.data?.values?.['maintenance.enabled'] === false, reset.data?.values?.['maintenance.enabled']);
+await waitGatewayWritable();
 const setHist = await call(S, 'GET', '/v1/admin/platform/settings/history?key=maintenance.enabled');
 check('riwayat perubahan tercatat', setHist.data?.data?.length >= 2, setHist.data?.data?.length);
 
@@ -2736,6 +2749,7 @@ console.log('\n▶ Langganan Premium (B2C)');
   const mCo = await until(() => call(TC, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'YEARLY' }, true), (r) => r.status === 503, 12000);
   const mPlans = await call(null, 'GET', '/v1/premium/plans');
   await call(SA, 'POST', '/v1/admin/platform/settings/reset', { keys: ['maintenance.enabled'], reason: 'selesai uji pemeliharaan Premium' });
+  await waitGatewayWritable();
   check('pemeliharaan: checkout Premium 503, paket tetap terbaca', mCo.status === 503 && mPlans.status === 200, [mCo.status, mPlans.status]);
   const reconEnd = await call(SA, 'GET', '/v1/admin/finance/reconciliation');
   check('ledger seimbang setelah seluruh skenario Premium', reconEnd.data?.balanced === true, reconEnd.data && { d: reconEnd.data.total_debit, c: reconEnd.data.total_credit });

@@ -1,7 +1,7 @@
 // #24: jam tenang ditegakkan worker pengiriman + tautan berhenti langganan (Postgres ASLI, RAVE_PG_TEST_URL).
 import pg from 'pg';
 import Fastify from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrate, uuidv7, type Db } from '@rave/service-kit';
 import { deliveryJob } from './delivery.js';
 import { routes } from './routes.js';
@@ -37,6 +37,9 @@ describe.skipIf(!PG_URL)('notification: jam tenang & berhenti langganan (Postgre
   const state = async (id: string) => (await q(`SELECT status, next_attempt_at, (next_attempt_at - now()) AS wait FROM deliveries WHERE id=$1`, [id]))[0];
 
   beforeAll(async () => {
+    // Panggilan antar-service (iam/catalog) tidak ada di tes ini: gagalkan seketika. Tanpa ini hasilnya bergantung lingkungan —
+    // port yang tak berpendengar bisa langsung ditolak (cepat) atau menggantung sampai timeout 5 dtk (sandbox/firewall/WSL).
+    vi.stubGlobal('fetch', async () => { throw new TypeError('fetch failed (tes: service lain tidak ada)'); });
     pool = new pg.Pool({ connectionString: PG_URL, max: 4, options: `-c search_path=${schema},public` });
     await pool.query(`CREATE SCHEMA ${schema}`);
     db = {
@@ -54,6 +57,7 @@ describe.skipIf(!PG_URL)('notification: jam tenang & berhenti langganan (Postgre
     await migrate(db, new URL('../migrations/', import.meta.url), () => {});
   }, 60_000);
   afterAll(async () => {
+    vi.unstubAllGlobals();
     await pool.query(`DROP SCHEMA ${schema} CASCADE`);
     await pool.end();
   });

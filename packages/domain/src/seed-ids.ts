@@ -68,8 +68,13 @@ export const SEED_ARTIST_IDS = SEED.artists.map((a) => a.id);
 export const SEED_CITIES = ['Jakarta', 'Bandung', 'Yogyakarta', 'Surabaya', 'Malang', 'Bali', 'Medan', 'Semarang', 'Makassar', 'Solo'];
 
 // ---------------- Katalog demo deterministik ----------------
-// Audio demo: SoundHelix (CC, contoh publik). Produksi: rendisi HLS/DASH ber-DRM dari CDN.
-const audio = (n: number) => `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${((n - 1) % 16) + 1}.mp3`;
+// Audio demo: nada sinus WAV kecil yang dihasilkan lokal oleh service catalog (tanpa internet; uji e2e deterministik).
+// Produksi: rendisi HLS/DASH ber-DRM dari CDN.
+/** Jumlah nada demo berbeda (nomor lagu/episode dibungkus). */
+export const DEMO_AUDIO_COUNT = 16;
+/** URL audio demo lokal (service catalog) — pengganti contoh MP3 pihak ketiga yang tak selalu terjangkau. */
+export const demoAudio = (n: number) => `/v1/catalog/demo-audio/rave-demo-${((n - 1) % DEMO_AUDIO_COUNT) + 1}.wav`;
+const audio = demoAudio;
 /** Karya demo lokal (service catalog) — bukan host pihak ketiga yang bisa tidak terjangkau. */
 export const demoArt = (seed: string, w = 640, h = w) => `/v1/catalog/demo-art/rave-${seed}-${w}x${h}.jpg`;
 const img = (seed: string, size = 640) => demoArt(seed, size);

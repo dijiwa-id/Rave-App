@@ -40,8 +40,8 @@ for (const [name, port] of Object.entries(SERVICES)) {
 }
 for (const d of ['uploads', 'backups', 'branding', 'live']) mkdirSync(join(storage, d), { recursive: true });
 
-const psql = (sql: string) =>
-  execFileSync('psql', ['-h', PG.host, '-p', PG.port, '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-qc', sql], { stdio: 'pipe' });
+const psql = (sql: string, db = 'postgres') =>
+  execFileSync('psql', ['-h', PG.host, '-p', PG.port, '-U', 'postgres', '-d', db, '-v', 'ON_ERROR_STOP=1', '-qc', sql], { stdio: 'pipe' });
 
 function run(cmd: string, args: string[], opts: { detached?: boolean; quiet?: boolean } = {}): ChildProcess {
   return spawn(cmd, args, { cwd: ROOT, env, stdio: opts.quiet ? ['ignore', 'ignore', 'inherit'] : 'inherit', detached: opts.detached });
@@ -74,6 +74,15 @@ psql(`CREATE DATABASE ${DB} OWNER rave`);
 
 console.log('▶ migrasi + seed');
 if ((await exited(run('node', ['--import', 'tsx', 'scripts/seed-all.ts'], { quiet: true }))) !== 0) process.exit(1);
+
+// Batas OTP per IP di gateway (bawaan 10/mnt) dirancang untuk satu klien nyata; e2e login puluhan akun dari satu IP dan
+// sering menabraknya (429 beruntun). Khusus stack UJI ini dilonggarkan lewat pengaturan platform (baris di schema platform,
+// dibaca gateway saat start) — default registri & produksi tidak berubah. Maks. yang diizinkan registri = 100.
+psql(
+  `INSERT INTO platform.settings (key, value, updated_by) VALUES ('security.rate_limit_otp_per_minute', '100'::jsonb, 'e2e-isolated')
+   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+  DB,
+);
 
 console.log(`▶ menjalankan service (gateway :${8080 + OFFSET})`);
 const stack = run('node', ['--import', 'tsx', 'scripts/dev-services.ts'], { detached: true, quiet: true });
