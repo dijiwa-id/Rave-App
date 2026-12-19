@@ -118,7 +118,7 @@ export const deliveryJob: Job = {
             await finish(d.id, 'SKIPPED', { error: 'pengguna tidak punya nomor WhatsApp' });
             continue;
           }
-          const r = await sendWhatsApp({ to: contact.phone, text: `${msg.title}\n${msg.body}${link ? `\n${link}` : ''}` });
+          const r = await sendWhatsApp({ to: contact.phone, text: `${msg.title}\n${msg.body}${link ? `\n${link}` : ''}`, lang: toLoc(contact.locale), notify: { title: msg.title, body: msg.body, link } });
           await finish(d.id, 'SENT', { provider: r.provider, ref: r.id });
         } else {
           await finish(d.id, 'SKIPPED', { error: `kanal tidak dikenal: ${d.channel}` });

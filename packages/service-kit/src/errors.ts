@@ -42,6 +42,12 @@ const EN_DETAIL: Record<string, string> = {
   'Layanan sedang sibuk, coba lagi sebentar': 'The service is busy, please try again shortly',
   'Token tidak valid atau kedaluwarsa': 'Invalid or expired token',
   'Setujui Syarat & Ketentuan versi terbaru sebelum melakukan transaksi': 'Accept the latest Terms & Conditions before making a transaction',
+  // Integrasi WhatsApp
+  'Tanda tangan webhook tidak valid': 'Invalid webhook signature',
+  'Verifikasi webhook WhatsApp ditolak': 'WhatsApp webhook verification rejected',
+  'Batas pesan uji WhatsApp tercapai, coba lagi nanti': 'WhatsApp test message limit reached, try again later',
+  'Nomor tujuan WhatsApp tidak valid': 'Invalid WhatsApp destination number',
+  'Provider webhook tidak punya uji koneksi; isi nomor tujuan untuk mengirim pesan uji': 'The webhook provider has no connection test; enter a destination number to send a test message',
   // Unduhan offline (P-7)
   ...OFFLINE_MESSAGES_EN,
 };

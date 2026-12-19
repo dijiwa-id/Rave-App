@@ -1864,6 +1864,96 @@ console.log('\n▶ Akses per peran (fan, artis, manajer, promotor, admin, Super 
   const resetEmail = await call(S, 'DELETE', '/v1/admin/platform/integrations/email', { reason: 'selesai uji e2e' });
   check('integrasi email dikembalikan ke env', resetEmail.data?.source === 'env', resetEmail.data?.source);
 
+  // WhatsApp: provider webhook (BSP) untuk OTP + pesan uji; lalu Meta untuk webhook status masuk (tanpa memanggil Graph asli).
+  {
+    const WA_SECRET = 'e2e-wa-relay-' + Date.now();
+    const waGot: { to: string; type: string; otp?: string; sigOk: boolean }[] = [];
+    const waRelay = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        const ts = String(req.headers['x-rave-timestamp'] ?? '');
+        const sigOk = req.headers['x-rave-signature'] === createHmac('sha256', WA_SECRET).update(`${ts}.${body}`).digest('hex');
+        try {
+          const m = JSON.parse(body);
+          waGot.push({ to: m.to, type: m.type, otp: m.otpCode, sigOk });
+        } catch {}
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{"id":"wa-relay-ok"}');
+      });
+    });
+    await new Promise<void>((r) => waRelay.listen(0, '127.0.0.1', () => r()));
+    const waUrl = `http://127.0.0.1:${(waRelay.address() as any).port}/wa`;
+
+    const opsWa = await call(admin.access_token, 'PUT', '/v1/admin/platform/integrations/whatsapp', { provider: 'webhook', config: { WHATSAPP_WEBHOOK_URL: waUrl }, secrets: {}, reason: 'uji akses e2e' });
+    check('integrasi WhatsApp khusus Super Admin (admin OPS 403)', opsWa.status === 403, opsWa.status);
+    const badWa = await call(S, 'PUT', '/v1/admin/platform/integrations/whatsapp', { provider: 'meta', config: { WA_PHONE_NUMBER_ID: '12345678' }, secrets: {}, reason: 'uji validasi e2e' });
+    check('WhatsApp meta tanpa access token ditolak (400)', badWa.status === 400 && badWa.data?.errors?.some((e: any) => e.path === 'WA_ACCESS_TOKEN'), badWa.data?.errors);
+    const badId = await call(S, 'PUT', '/v1/admin/platform/integrations/whatsapp', { provider: 'meta', config: { WA_PHONE_NUMBER_ID: 'abc' }, secrets: { WA_ACCESS_TOKEN: 'EAAGe2e0000' }, reason: 'uji validasi e2e' });
+    check('WhatsApp meta: Phone Number ID non-numerik ditolak (400)', badId.status === 400 && badId.data?.errors?.some((e: any) => e.path === 'WA_PHONE_NUMBER_ID'), badId.data?.errors);
+
+    const putWa = await call(S, 'PUT', '/v1/admin/platform/integrations/whatsapp', { provider: 'webhook', config: { WHATSAPP_WEBHOOK_URL: waUrl }, secrets: { WHATSAPP_WEBHOOK_SECRET: WA_SECRET }, reason: 'uji relay WhatsApp e2e' });
+    check('WhatsApp (webhook BSP) disimpan; rahasia termasking', putWa.status === 200 && putWa.data?.source === 'dashboard' && putWa.data?.secrets?.WHATSAPP_WEBHOOK_SECRET === `••••${WA_SECRET.slice(-4)}` && !JSON.stringify(putWa.data).includes(WA_SECRET), putWa.data);
+    const waPhone = `0812${String(Date.now()).slice(-8)}`;
+    const waDelivered = await until(
+      async () => {
+        await callOtpClass('POST', '/v1/auth/otp', { channel: 'whatsapp', destination: waPhone });
+        return waGot.find((g) => g.to === `62${waPhone.slice(1)}` && g.type === 'whatsapp' && !!g.otp);
+      },
+      (g) => !!g,
+      40000,
+      8000,
+    );
+    check('OTP WhatsApp terkirim lewat relay dari dasbor (nomor E.164, HMAC valid, kode tidak kosong)', !!waDelivered && waDelivered.sigOk && /^\d{6}$/.test(waDelivered.otp ?? ''), waGot.slice(-3));
+    const badTo = await call(S, 'POST', '/v1/admin/platform/integrations/whatsapp/test', { to: '12' });
+    check('pesan uji WhatsApp: nomor tidak valid → 400', badTo.status === 400, badTo.status);
+    const noTo = await call(S, 'POST', '/v1/admin/platform/integrations/whatsapp/test', {});
+    check('provider webhook tanpa nomor tujuan → 400 (tidak ada uji koneksi)', noTo.status === 400, noTo.status);
+    const waTest = await call(S, 'POST', '/v1/admin/platform/integrations/whatsapp/test', { to: '081200000001' });
+    check('pesan uji WhatsApp dari dasbor terkirim (nomor termasking di respons)', waTest.data?.ok === true && waGot.some((g) => g.to === '6281200000001' && g.sigOk) && !JSON.stringify(waTest.data).includes('81200000001'), waTest.data);
+    const opsTest = await call(admin.access_token, 'POST', '/v1/admin/platform/integrations/whatsapp/test', { to: '081200000001' });
+    check('pesan uji WhatsApp: admin OPS 403', opsTest.status === 403, opsTest.status);
+
+    // Webhook status masuk dari Meta (tanda tangan app secret).
+    const APP_SECRET = 'e2e-app-secret-' + Date.now();
+    const VERIFY = 'e2e-verify-' + Date.now();
+    const putMeta = await call(S, 'PUT', '/v1/admin/platform/integrations/whatsapp', {
+      provider: 'meta',
+      config: { WA_PHONE_NUMBER_ID: '106540352242922', WA_OTP_TEMPLATE: 'rave_otp', WA_TEMPLATE_LANG: 'id' },
+      secrets: { WA_ACCESS_TOKEN: 'EAAGe2e' + Date.now(), WA_APP_SECRET: APP_SECRET, WA_VERIFY_TOKEN: VERIFY },
+      reason: 'uji webhook Meta e2e',
+    });
+    const metaJson = JSON.stringify(putMeta.data);
+    check('WhatsApp meta disimpan; token/app secret/verify token tidak ada di respons', putMeta.status === 200 && putMeta.data?.provider === 'meta' && !metaJson.includes(APP_SECRET) && !metaJson.includes(VERIFY) && !metaJson.includes('EAAGe2e'), putMeta.data?.secrets);
+    const listWa = await call(S, 'GET', '/v1/admin/platform/integrations');
+    const listJson = JSON.stringify(listWa.data);
+    check('daftar integrasi memuat URL webhook WhatsApp & tidak membocorkan rahasia', listWa.data?.whatsapp_webhook_url?.endsWith('/v1/webhooks/whatsapp') && !listJson.includes(APP_SECRET) && !listJson.includes(VERIFY) && !listJson.includes('EAAGe2e'));
+    const hub = (t: string) => fetch(`${BASE}/v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(t)}&hub.challenge=987654`);
+    // Cache konfigurasi service notification ±15 dtk.
+    let hv = await hub(VERIFY);
+    for (let i = 0; i < 12 && hv.status !== 200; i++) {
+      await wait(3000);
+      hv = await hub(VERIFY);
+    }
+    check('webhook Meta GET: verify token benar → 200 + challenge', hv.status === 200 && (await hv.text()) === '987654', hv.status);
+    check('webhook Meta GET: verify token salah → 403', (await hub('salah')).status === 403);
+    const wamid = `wamid.E2E${Date.now()}`;
+    const waBody = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: 'W', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', statuses: [{ id: wamid, status: 'delivered', timestamp: String(Math.floor(Date.now() / 1000)), recipient_id: '6281200000002' }] } }] }] });
+    const postWa = (body: string, sig?: string) => fetch(`${BASE}/v1/webhooks/whatsapp`, { method: 'POST', headers: { 'content-type': 'application/json', ...(sig ? { 'x-hub-signature-256': sig } : {}) }, body });
+    const goodSig = 'sha256=' + createHmac('sha256', APP_SECRET).update(waBody).digest('hex');
+    check('webhook Meta POST tanpa tanda tangan → 401', (await postWa(waBody)).status === 401);
+    check('webhook Meta POST tanda tangan salah → 401', (await postWa(waBody, 'sha256=' + createHmac('sha256', 'lain').update(waBody).digest('hex'))).status === 401);
+    const ok1 = await postWa(waBody, goodSig);
+    check('webhook Meta POST bertanda tangan sah → 200 diproses', ok1.status === 200 && (await ok1.json()).processed === 1, ok1.status);
+    const ok2 = await postWa(waBody, goodSig);
+    check('webhook Meta POST diulang (replay) → 200 idempoten', ok2.status === 200);
+    const stats = await until(() => call(S, 'GET', '/v1/admin/platform/integrations/whatsapp/delivery'), (r) => (r.data?.last_24h?.delivered ?? 0) >= 1, 10000, 1000);
+    check('ringkasan status pengiriman 24 jam di dasbor (delivered = 1, bukan 2)', stats.data?.last_24h?.delivered === 1, stats.data);
+
+    const resetWa = await call(S, 'DELETE', '/v1/admin/platform/integrations/whatsapp', { reason: 'selesai uji WhatsApp e2e' });
+    check('integrasi WhatsApp dikembalikan ke env', resetWa.data?.source === 'env', resetWa.data?.source);
+    waRelay.close();
+  }
+
   // Payment gateway: Midtrans (sandbox) dengan server key uji — pembayaran dikonfirmasi lewat notifikasi bertanda tangan.
   const SK = 'SB-Mid-server-e2e' + Date.now();
   const badPg = await call(S, 'PUT', '/v1/admin/platform/integrations/payment', { provider: 'midtrans', config: { MIDTRANS_MODE: 'sandbox' }, secrets: {}, reason: 'uji validasi e2e' });

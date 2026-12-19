@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { settings } from './settings.js';
-import { brandedEmail, DeliveryError, messagingStatus, sendEmail, sendEmailWith, sendWhatsApp, setMessagingLogger } from './messaging.js';
+import { brandedEmail, DeliveryError, messagingStatus, sendEmail, sendEmailWith, sendWhatsApp, setMessagingLogger, whatsappSettings } from './messaging.js';
 import { invalidateIntegration, setIntegrationLoader } from './integrations.js';
 
-const KEYS = ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'MAILGUN_API_KEY', 'MAILGUN_DOMAIN', 'POSTMARK_SERVER_TOKEN', 'EMAIL_WEBHOOK_URL', 'WHATSAPP_PROVIDER', 'WA_PHONE_NUMBER_ID', 'WA_ACCESS_TOKEN', 'WHATSAPP_WEBHOOK_URL'];
+const KEYS = ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'MAILGUN_API_KEY', 'MAILGUN_DOMAIN', 'POSTMARK_SERVER_TOKEN', 'EMAIL_WEBHOOK_URL', 'WHATSAPP_PROVIDER', 'WA_PHONE_NUMBER_ID', 'WA_ACCESS_TOKEN', 'WHATSAPP_WEBHOOK_URL', 'WA_GRAPH_BASE_URL'];
 const saved: Record<string, string | undefined> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -148,5 +148,96 @@ describe('adapter email log', () => {
     await sendEmailWith({ provider: 'log', get: () => undefined }, { to: 'user@example.com', subject: '482913 adalah kode masuk RAVE', text: 'kode 482913', html: '<b>482913</b>', tag: 'otp' });
     expect(logged.length).toBe(1);
     expect(logged.join('')).not.toContain('482913');
+  });
+
+  describe('whatsapp dasbor + normalisasi + galat', () => {
+    const dash = (provider: string, config: Record<string, string>, secrets: Record<string, string> = {}) => {
+      setIntegrationLoader(async () => ({ kind: 'whatsapp', provider, config, secrets, updated_at: '' }));
+      invalidateIntegration();
+    };
+
+    it('konfigurasi dasbor menang atas env; tanpa dasbor → env', async () => {
+      Object.assign(process.env, { WHATSAPP_PROVIDER: 'meta', WA_PHONE_NUMBER_ID: 'env_id', WA_ACCESS_TOKEN: 'env_tok' });
+      expect(await whatsappSettings()).toMatchObject({ source: 'env', provider: 'meta' });
+      await sendWhatsApp({ to: '081234567890', text: 'x', otpCode: '111111' });
+      expect(fetchMock.mock.calls[0]![0]).toBe('https://graph.facebook.com/v21.0/env_id/messages');
+
+      dash('meta', { WA_PHONE_NUMBER_ID: '999', WA_OTP_TEMPLATE: 'tpl_dash', WA_TEMPLATE_LANG: 'en_US' }, { WA_ACCESS_TOKEN: 'dash_tok' });
+      expect((await whatsappSettings()).source).toBe('dashboard');
+      await sendWhatsApp({ to: '081234567890', text: 'x', otpCode: '222222' });
+      const [url, init] = fetchMock.mock.calls[1]!;
+      expect(url).toBe('https://graph.facebook.com/v21.0/999/messages');
+      expect((init.headers as any).authorization).toBe('Bearer dash_tok');
+      expect(JSON.parse(init.body as string).template).toMatchObject({ name: 'tpl_dash', language: { code: 'en_US' } });
+    });
+
+    it('dasbor provider log menimpa env meta (tidak memanggil jaringan)', async () => {
+      Object.assign(process.env, { WHATSAPP_PROVIDER: 'meta', WA_PHONE_NUMBER_ID: '1', WA_ACCESS_TOKEN: 't' });
+      dash('log', {});
+      expect(await sendWhatsApp({ to: '081234567890', text: 'x' })).toEqual({ provider: 'log' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('nomor lokal 08xx dikirim sebagai 628xx; nomor tak valid = galat permanen tanpa panggilan jaringan', async () => {
+      dash('meta', { WA_PHONE_NUMBER_ID: '1' }, { WA_ACCESS_TOKEN: 't' });
+      await sendWhatsApp({ to: '0812-3456-7890', text: 'x', otpCode: '123456' });
+      expect(JSON.parse(fetchMock.mock.calls[0]![1].body as string).to).toBe('6281234567890');
+      const e = await sendWhatsApp({ to: '0812', text: 'x' }).catch((x) => x);
+      expect(e).toBeInstanceOf(DeliveryError);
+      expect(e.retryable).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('galat Graph: 429/5xx/kode laju = sementara; 131026, 401, 400 lain = permanen; token tak bocor di pesan', async () => {
+      dash('meta', { WA_PHONE_NUMBER_ID: '1' }, { WA_ACCESS_TOKEN: 'EAAGsecret' });
+      const fail = async (status: number, error: object) => {
+        fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error }), { status }));
+        return sendWhatsApp({ to: '081234567890', text: 'x', otpCode: '123456' }).catch((x) => x as DeliveryError);
+      };
+      expect(await fail(429, { code: 4, message: 'rate' })).toMatchObject({ retryable: true });
+      expect(await fail(503, { message: 'down' })).toMatchObject({ retryable: true });
+      expect(await fail(400, { code: 130429, message: 'throughput' })).toMatchObject({ retryable: true });
+      expect(await fail(400, { code: 131026, message: 'Message undeliverable' })).toMatchObject({ retryable: false });
+      const unauth: any = await fail(401, { code: 190, message: 'Invalid token EAAGsecret' });
+      expect(unauth.retryable).toBe(false);
+      expect(unauth.message).not.toContain('EAAGsecret');
+      fetchMock.mockRejectedValueOnce(new Error('ECONNRESET EAAGsecret'));
+      const net = await sendWhatsApp({ to: '081234567890', text: 'x' }).catch((x) => x);
+      expect(net.retryable).toBe(true);
+      expect(net.message).not.toContain('EAAGsecret');
+    });
+
+    it('meta tanpa kredensial = galat permanen; Graph dapat dialihkan lewat env hanya untuk uji', async () => {
+      dash('meta', {}, {});
+      const e = await sendWhatsApp({ to: '081234567890', text: 'x' }).catch((x) => x);
+      expect(e.retryable).toBe(false);
+      process.env.WA_GRAPH_BASE_URL = 'http://127.0.0.1:9/';
+      dash('meta', { WA_PHONE_NUMBER_ID: '5' }, { WA_ACCESS_TOKEN: 't' });
+      await sendWhatsApp({ to: '081234567890', text: 'x' });
+      expect(fetchMock.mock.calls[0]![0]).toBe('http://127.0.0.1:9/v21.0/5/messages');
+    });
+
+    it('notifikasi: templat bila dikonfigurasi (parameter tanpa baris baru), selain itu pesan bebas; bahasa Inggris memakai kode bahasa EN', async () => {
+      dash('meta', { WA_PHONE_NUMBER_ID: '1', WA_NOTIFY_TEMPLATE: 'rave_notifikasi', WA_TEMPLATE_LANG_EN: 'en' }, { WA_ACCESS_TOKEN: 't' });
+      await sendWhatsApp({ to: '081234567890', text: 'fallback', lang: 'en', notify: { title: 'Judul\nbaris', body: 'Isi\t\tpesan', link: 'https://rave.id/x' } });
+      const t = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
+      expect(t.type).toBe('template');
+      expect(t.template).toMatchObject({ name: 'rave_notifikasi', language: { code: 'en' } });
+      expect(t.template.components[0].parameters.map((p: any) => p.text)).toEqual(['Judul baris', 'Isi pesan', 'https://rave.id/x']);
+      dash('meta', { WA_PHONE_NUMBER_ID: '1' }, { WA_ACCESS_TOKEN: 't' });
+      await sendWhatsApp({ to: '081234567890', text: 'halo', notify: { title: 'J', body: 'B' } });
+      expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)).toMatchObject({ type: 'text', text: { body: 'halo' } });
+    });
+
+    it('webhook BSP: URL & secret dari dasbor; tanda tangan memakai secret dasbor', async () => {
+      dash('webhook', { WHATSAPP_WEBHOOK_URL: 'https://bsp.example/send' }, { WHATSAPP_WEBHOOK_SECRET: 'bsp-secret' });
+      await sendWhatsApp({ to: '081234567890', text: 'x', otpCode: '1' });
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe('https://bsp.example/send');
+      const h = init.headers as Record<string, string>;
+      const { createHmac } = await import('node:crypto');
+      expect(h['x-rave-signature']).toBe(createHmac('sha256', 'bsp-secret').update(`${h['x-rave-timestamp']}.${init.body}`).digest('hex'));
+      expect(JSON.parse(init.body as string).to).toBe('6281234567890');
+    });
   });
 });

@@ -4,8 +4,8 @@
  * (EMAIL_FROM, RESEND_API_KEY, MIDTRANS_SERVER_KEY, …) sehingga konfigurasi dasbor dan env saling menggantikan.
  */
 
-export type IntegrationKind = 'email' | 'payment' | 'social';
-export const INTEGRATION_KINDS: IntegrationKind[] = ['email', 'payment', 'social'];
+export type IntegrationKind = 'email' | 'whatsapp' | 'payment' | 'social';
+export const INTEGRATION_KINDS: IntegrationKind[] = ['email', 'whatsapp', 'payment', 'social'];
 
 export interface IntegrationField {
   key: string;
@@ -83,6 +83,43 @@ export const INTEGRATION_PROVIDERS: Record<IntegrationKind, Record<string, Integ
       ],
     },
   },
+  whatsapp: {
+    log: { label: 'Log (tidak mengirim)', description: 'Pesan WhatsApp hanya dicatat di log server (tanpa isi kode). Hanya untuk development.', fields: [], inert: true },
+    meta: {
+      label: 'Meta WhatsApp Cloud API',
+      description: 'API resmi Meta (tanpa BSP). OTP lewat templat autentikasi yang disetujui; status terkirim/dibaca diterima lewat webhook.',
+      docs: 'https://developers.facebook.com/docs/whatsapp/cloud-api/get-started',
+      fields: [
+        { key: 'WA_PHONE_NUMBER_ID', label: 'Phone Number ID', type: 'text', required: true, placeholder: '106540352242922', hint: 'Meta Business → WhatsApp Manager → API Setup. Bukan nomor telepon, melainkan ID numerik nomor pengirim.' },
+        { key: 'WA_WABA_ID', label: 'WhatsApp Business Account ID (WABA)', type: 'text', placeholder: '102290129340398', hint: 'Dipakai uji koneksi untuk memeriksa status templat. Boleh kosong, tetapi templat tidak dapat diperiksa.' },
+        { key: 'WA_ACCESS_TOKEN', label: 'Access token', type: 'secret', required: true, placeholder: 'EAAG…', hint: 'Token System User permanen (izin whatsapp_business_messaging & whatsapp_business_management). Jangan pakai token uji 24 jam.' },
+        { key: 'WA_OTP_TEMPLATE', label: 'Nama templat OTP', type: 'text', default: 'rave_otp', placeholder: 'rave_otp', hint: 'Templat kategori Authentication yang berstatus APPROVED (huruf kecil, angka, garis bawah).' },
+        {
+          key: 'WA_TEMPLATE_LANG',
+          label: 'Bahasa templat (bawaan)',
+          type: 'select',
+          default: 'id',
+          options: [
+            { value: 'id', label: 'Indonesia (id)' },
+            { value: 'en', label: 'English (en)' },
+            { value: 'en_US', label: 'English US (en_US)' },
+          ],
+        },
+        { key: 'WA_TEMPLATE_LANG_EN', label: 'Kode bahasa untuk pengguna berbahasa Inggris', type: 'text', placeholder: 'en', hint: 'Opsional. Bila diisi, pengguna ber-locale Inggris menerima templat berbahasa ini (templat dengan nama yang sama harus ada & disetujui).' },
+        { key: 'WA_NOTIFY_TEMPLATE', label: 'Nama templat notifikasi', type: 'text', placeholder: 'rave_notifikasi', hint: 'Opsional. Templat Utility dengan 3 variabel teks: {{1}} judul, {{2}} isi, {{3}} tautan. Tanpa ini notifikasi dikirim sebagai pesan bebas, yang hanya diterima bila pengguna membalas dalam 24 jam terakhir.' },
+        { key: 'WA_APP_SECRET', label: 'App secret', type: 'secret', hint: 'Meta App → Settings → Basic. Dipakai memverifikasi tanda tangan webhook (X-Hub-Signature-256). Tanpa ini status pengiriman ditolak.' },
+        { key: 'WA_VERIFY_TOKEN', label: 'Verify token webhook', type: 'secret', hint: 'Teks rahasia pilihanmu sendiri; isi sama persis di Meta → WhatsApp → Configuration → Webhook → Verify token.' },
+      ],
+    },
+    webhook: {
+      label: 'Webhook (BSP / relay sendiri)',
+      description: 'RAVE mengirim JSON bertanda tangan HMAC ke gateway BSP/relay Anda, yang meneruskannya ke WhatsApp.',
+      fields: [
+        { key: 'WHATSAPP_WEBHOOK_URL', label: 'URL relay', type: 'url', required: true, placeholder: 'https://bsp.example.id/wa/send' },
+        { key: 'WHATSAPP_WEBHOOK_SECRET', label: 'Secret HMAC', type: 'secret', hint: 'Header x-rave-signature = HMAC-SHA256(secret, "<x-rave-timestamp>.<body>"). Kosong = MESSAGING_WEBHOOK_SECRET / INTERNAL_SERVICE_SECRET.' },
+      ],
+    },
+  },
   social: {
     off: { label: 'Nonaktif', description: 'Hanya login OTP email. Tombol Google/Facebook/Apple disembunyikan.', fields: [], inert: true },
     oauth: {
@@ -128,7 +165,7 @@ export const INTEGRATION_PROVIDERS: Record<IntegrationKind, Record<string, Integ
   },
 };
 
-export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { email: 'Email (OTP & notifikasi)', payment: 'Payment gateway', social: 'Login sosial (Google, Facebook, Apple)' };
+export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { email: 'Email (OTP & notifikasi)', whatsapp: 'WhatsApp (OTP & notifikasi)', payment: 'Payment gateway', social: 'Login sosial (Google, Facebook, Apple)' };
 
 /** Provider login sosial & field kredensial wajibnya (provider aktif bila semua field ini terisi). */
 export type SocialProvider = 'google' | 'facebook' | 'apple';
@@ -175,6 +212,13 @@ export function validateIntegration(kind: IntegrationKind, provider: string, con
       const n = f.filter(has).length;
       if (n > 0 && n < f.length) for (const k of f.filter((k) => !has(k))) errors.push({ path: k, message: 'Wajib diisi agar provider ini aktif' });
     }
+  }
+  if (kind === 'whatsapp' && provider === 'meta') {
+    if (config.WA_PHONE_NUMBER_ID && !/^\d{5,25}$/.test(config.WA_PHONE_NUMBER_ID)) errors.push({ path: 'WA_PHONE_NUMBER_ID', message: 'Phone Number ID hanya berisi angka' });
+    if (config.WA_WABA_ID && !/^\d{5,25}$/.test(config.WA_WABA_ID)) errors.push({ path: 'WA_WABA_ID', message: 'WABA ID hanya berisi angka' });
+    for (const k of ['WA_OTP_TEMPLATE', 'WA_NOTIFY_TEMPLATE'])
+      if (config[k] && !/^[a-z0-9_]{1,512}$/.test(config[k]!)) errors.push({ path: k, message: 'Nama templat: huruf kecil, angka, dan garis bawah saja' });
+    if (config.WA_TEMPLATE_LANG_EN && !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(config.WA_TEMPLATE_LANG_EN)) errors.push({ path: 'WA_TEMPLATE_LANG_EN', message: 'Kode bahasa Meta, mis. en atau en_US' });
   }
   if (kind === 'email' && config.EMAIL_FROM && !/[^\s@<]+@[^\s@>]+\.[^\s@>]+/.test(config.EMAIL_FROM)) errors.push({ path: 'EMAIL_FROM', message: 'Alamat pengirim harus memuat email, mis. RAVE <no-reply@rave.id>' });
   return errors;

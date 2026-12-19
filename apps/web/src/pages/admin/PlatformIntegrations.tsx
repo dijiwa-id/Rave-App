@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Copy, CreditCard, Eye, EyeOff, ExternalLink, KeyRound, LogIn, Mail, PlugZap, RotateCcw, Send, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, CreditCard, Eye, EyeOff, ExternalLink, KeyRound, LogIn, Mail, MessageCircle, PlugZap, Wand2, RotateCcw, Send, XCircle } from 'lucide-react';
 import { INTEGRATION_PROVIDERS, type IntegrationField, type IntegrationKind } from '@rave/domain/integrations';
 import { api, ApiError, fmt } from '@/lib/api';
-import { useDict } from '@/lib/i18n';
+import { useDict, useLocale } from '@/lib/i18n';
 import { useAuth } from '@/stores/auth';
 import { Badge, Button, Card, cx, Field, Input, PageHeader, Select, Textarea, toast } from '@/components/ui';
 import { QueryState } from '@/components/b2b/common';
@@ -29,10 +29,11 @@ interface IntegrationsResponse {
   data: IntegrationView[];
   history: { kind: string; provider: string; changed: string[]; reason: string; actor_name: string | null; at: string }[];
   webhook_url: string;
+  whatsapp_webhook_url?: string;
   oauth_redirects?: Record<string, string>;
 }
 
-const ICON: Record<IntegrationKind, ComponentType<{ className?: string }>> = { email: Mail, payment: CreditCard, social: LogIn };
+const ICON: Record<IntegrationKind, ComponentType<{ className?: string }>> = { email: Mail, whatsapp: MessageCircle, payment: CreditCard, social: LogIn };
 
 export function PlatformIntegrations() {
   const t = useDict('admin').integrations;
@@ -44,7 +45,7 @@ export function PlatformIntegrations() {
         {q.data && (
           <div className="space-y-6">
             {q.data.data.map((v) => (
-              <IntegrationCard key={v.kind} view={v} webhookUrl={q.data!.webhook_url} oauthRedirects={q.data!.oauth_redirects ?? {}} />
+              <IntegrationCard key={v.kind} view={v} webhookUrl={q.data!.webhook_url} waWebhookUrl={q.data!.whatsapp_webhook_url ?? ''} oauthRedirects={q.data!.oauth_redirects ?? {}} />
             ))}
             {q.data.history.length > 0 && (
               <Card title={t.history}>
@@ -69,8 +70,9 @@ export function PlatformIntegrations() {
   );
 }
 
-function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: IntegrationView; webhookUrl: string; oauthRedirects: Record<string, string> }) {
+function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { view: IntegrationView; webhookUrl: string; waWebhookUrl: string; oauthRedirects: Record<string, string> }) {
   const t = useDict('admin').integrations;
+  const locale = useLocale((s) => s.locale);
   const qc = useQueryClient();
   const me = useAuth((s) => s.user);
   const defs = INTEGRATION_PROVIDERS[view.kind];
@@ -85,7 +87,10 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<'' | 'save' | 'test' | 'reset'>('');
   const [testTo, setTestTo] = useState(me?.email ?? '');
-  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string; message_en?: string } | null>(null);
+  const [waTo, setWaTo] = useState('');
+  const [waMode, setWaMode] = useState<'template' | 'text'>('template');
+  const shown = (r: { message: string; message_en?: string }) => (locale === 'en' && r.message_en ? r.message_en : r.message);
 
   // Muat ulang form saat data server berubah (setelah simpan / reset).
   useEffect(() => {
@@ -127,11 +132,12 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
       setBusy('');
     }
   }
-  async function test() {
+  async function test(waSend = false) {
     setBusy('test');
     setTestResult(null);
     try {
-      const r = await api<{ ok: boolean; message: string }>(`/v1/admin/platform/integrations/${view.kind}/test`, { body: view.kind === 'email' ? { to: testTo || undefined } : {} });
+      const body = view.kind === 'email' ? { to: testTo || undefined } : view.kind === 'whatsapp' && waSend ? { to: waTo, mode: waMode } : {};
+      const r = await api<{ ok: boolean; message: string; message_en?: string }>(`/v1/admin/platform/integrations/${view.kind}/test`, { body });
       setTestResult(r);
       qc.invalidateQueries({ queryKey: ['platform-integrations'] });
     } catch (e) {
@@ -242,6 +248,21 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
                       <button type="button" onClick={() => setReveal({ ...reveal, [f.key]: !reveal[f.key] })} className="absolute top-1/2 right-2 -translate-y-1/2 p-1 text-b2b-muted hover:text-b2b-ink" aria-label={t.toggleReveal}>
                         {reveal[f.key] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                       </button>
+                      {f.key === 'WA_VERIFY_TOKEN' && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="mt-2"
+                          icon={<Wand2 className="size-3.5" />}
+                          onClick={() => {
+                            const b = crypto.getRandomValues(new Uint8Array(24));
+                            setSecrets({ ...secrets, [f.key]: Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('') });
+                            setReveal({ ...reveal, [f.key]: true });
+                          }}
+                        >
+                          {t.waGenerate}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </Field>
@@ -298,6 +319,20 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
           )}
         </div>
       )}
+      {/* WhatsApp (Meta): URL callback webhook + langkah pendaftaran */}
+      {view.kind === 'whatsapp' && provider === 'meta' && waWebhookUrl && (
+        <div className="mt-5 space-y-2">
+          <p className="text-sm font-bold">{t.waWebhookTitle}</p>
+          <div className="flex items-center gap-2">
+            <code className="flex h-10 min-w-0 flex-1 items-center truncate border border-b2b-line bg-b2b-card px-3 text-xs">{waWebhookUrl}</code>
+            <Button size="sm" variant="outline-ink" icon={<Copy className="size-3.5" />} onClick={() => navigator.clipboard.writeText(waWebhookUrl).then(() => toast.success(t.copied), () => toast.info(waWebhookUrl))}>
+              {t.copy}
+            </Button>
+          </div>
+          <p className="text-xs text-b2b-muted">{t.waWebhookHint}</p>
+          {view.source === 'dashboard' && view.provider === 'meta' && <WaDeliveryStats />}
+        </div>
+      )}
       {/* Login sosial: Redirect URI yang didaftarkan di konsol tiap provider */}
       {view.kind === 'social' && provider === 'oauth' && (
         <div className="mt-5">
@@ -316,7 +351,7 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
           <p className="mt-1 text-xs text-b2b-muted">{t.redirectHint}</p>
         </div>
       )}
-      {def.inert && <p className="mt-4 flex items-start gap-2 text-sm text-amber-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {view.kind === 'email' ? t.inertEmail : view.kind === 'social' ? t.inertSocial : t.inertPayment}</p>}
+      {def.inert && <p className="mt-4 flex items-start gap-2 text-sm text-amber-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {view.kind === 'email' ? t.inertEmail : view.kind === 'whatsapp' ? t.inertWhatsapp : view.kind === 'social' ? t.inertSocial : t.inertPayment}</p>}
 
       {/* Simpan */}
       <div className="mt-6 grid gap-3 border-t border-b2b-line pt-5 md:grid-cols-[1fr_auto] md:items-end">
@@ -338,7 +373,7 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
       {/* Uji */}
       <div className="mt-5 border border-dashed border-b2b-line p-4">
         <p className="flex items-center gap-2 text-sm font-bold">
-          <PlugZap className="size-4" /> {view.kind === 'email' ? t.testEmailTitle : view.kind === 'social' ? t.testSocialTitle : t.testPaymentTitle}
+          <PlugZap className="size-4" /> {view.kind === 'email' ? t.testEmailTitle : view.kind === 'whatsapp' ? t.testWaTitle : view.kind === 'social' ? t.testSocialTitle : t.testPaymentTitle}
         </p>
         {view.source !== 'dashboard' || dirty ? (
           <p className="mt-1 text-sm text-b2b-muted">{t.saveFirst}</p>
@@ -349,16 +384,38 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
                 <Input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="nama@email.com" aria-label={t.testTo} />
               </div>
             )}
-            <Button variant="outline-ink" icon={<Send className="size-4" />} loading={busy === 'test'} onClick={test}>
-              {view.kind === 'email' ? t.sendTest : view.kind === 'social' ? t.checkConfig : t.testConnection}
-            </Button>
+            {!(view.kind === 'whatsapp' && provider === 'webhook') && (
+              <Button variant="outline-ink" icon={<Send className="size-4" />} loading={busy === 'test'} onClick={() => test()}>
+                {view.kind === 'email' ? t.sendTest : view.kind === 'social' ? t.checkConfig : t.testConnection}
+              </Button>
+            )}
+          </div>
+        )}
+        {view.kind === 'whatsapp' && view.source === 'dashboard' && !dirty && !def.inert && (
+          <div className="mt-4 border-t border-dashed border-b2b-line pt-4">
+            <p className="text-sm font-bold">{t.waSendTitle}</p>
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <div className="min-w-56 flex-1">
+                <Input type="tel" inputMode="tel" value={waTo} onChange={(e) => setWaTo(e.target.value)} placeholder="08123456789 / +62…" aria-label={t.waTo} />
+              </div>
+              {provider === 'meta' && (
+                <Select value={waMode} onChange={(e) => setWaMode(e.target.value as 'template' | 'text')} aria-label={t.waMode}>
+                  <option value="template">{t.waModeTemplate}</option>
+                  <option value="text">{t.waModeText}</option>
+                </Select>
+              )}
+              <Button variant="outline-ink" icon={<Send className="size-4" />} loading={busy === 'test'} disabled={waTo.replace(/\D/g, '').length < 8} onClick={() => test(true)}>
+                {t.sendTest}
+              </Button>
+            </div>
+            <p className="mt-1 text-xs text-b2b-muted">{t.waSendHint}</p>
           </div>
         )}
         {(testResult ?? (view.last_test && !dirty ? view.last_test : null)) && (
           <p className={cx('mt-3 flex items-start gap-2 text-sm', (testResult ?? view.last_test)!.ok ? 'text-emerald-700' : 'text-red-600')}>
             {(testResult ?? view.last_test)!.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <XCircle className="mt-0.5 size-4 shrink-0" />}
             <span className="whitespace-pre-line">
-              {(testResult ?? view.last_test)!.message}
+              {shown((testResult ?? view.last_test)!)}
               {!testResult && view.last_test && <span className="ml-1 text-xs text-b2b-muted">· {fmt.dateTime(view.last_test.at)}</span>}
             </span>
           </p>
@@ -368,5 +425,23 @@ function IntegrationCard({ view, webhookUrl, oauthRedirects }: { view: Integrati
         <p className="mt-3 text-xs text-b2b-muted">{t.updated(fmt.dateTime(view.updated_at), view.updated_by ?? '—')}</p>
       )}
     </Card>
+  );
+}
+
+/** Ringkasan status pengiriman WhatsApp 24 jam terakhir (dari webhook Meta). */
+function WaDeliveryStats() {
+  const t = useDict('admin').integrations;
+  const q = useQuery({
+    queryKey: ['platform-integrations', 'wa-delivery'],
+    queryFn: () => api<{ last_24h: Record<string, number>; last_event_at: string | null; unavailable?: boolean }>('/v1/admin/platform/integrations/whatsapp/delivery'),
+    refetchInterval: 60_000,
+  });
+  if (!q.data) return null;
+  const d = q.data;
+  return (
+    <p className="text-xs text-b2b-muted">
+      <span className="font-bold text-b2b-ink">{t.waStatsTitle}:</span>{' '}
+      {d.unavailable ? t.waStatsUnavailable : d.last_event_at ? `${(['sent', 'delivered', 'read', 'failed'] as const).map((k) => `${t.waStatus[k]} ${d.last_24h[k] ?? 0}`).join(' · ')} · ${t.waLastEvent(fmt.dateTime(d.last_event_at))}` : t.waNoEvents}
+    </p>
   );
 }

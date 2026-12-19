@@ -23,7 +23,7 @@
 | `/v1/booking`, `/v1/admin/disputes` | booking | 4005 | `booking` |
 | `/v1/finance`, `/v1/webhooks/pg`, `/v1/admin/finance`, `/v1/pro`, `/v1/premium` (selain di atas), `/v1/admin/premium`, `/v1/admin/reports/premium` | finance | 4006 | `finance` |
 | `/v1/ticketing` | ticketing | 4007 | `ticketing` |
-| `/v1/notifications` | notification | 4008 | `notify` |
+| `/v1/notifications`, `/v1/webhooks/whatsapp` | notification | 4008 | `notify` |
 | `/v1/platform`, `/v1/admin/platform` | platform | 4009 | `platform` |
 | `/v1/live`, `/v1/admin/live` | live | 4010 | `live` |
 | `/v1/ads`, `/v1/admin/ads` | ads | 4011 | `ads` |
@@ -631,6 +631,37 @@ Ticket = { id, event: EventSummary, type_name, status: "VALID"|"CHECKED_IN"|"REF
 
 `GET /v1/notifications?unread=` → `{ data: { id, category, title, body, link, read_at, created_at }[] }` — `title`/`body` dirender sesuai header `Accept-Language` (`en*` → Inggris, selain itu/tanpa header → Indonesia); notifikasi lama tanpa template tetap berbahasa Indonesia (#69) · `GET /v1/notifications/unread-count` · `POST /v1/notifications/:id/read` · `POST /v1/notifications/read-all` · `GET|PUT /v1/notifications/preferences`.
 
+### 8.1 Integrasi WhatsApp (Super Admin → Integrasi → WhatsApp)
+
+Kind integrasi `whatsapp` (selain `email`, `payment`, `social`) memakai endpoint `/v1/admin/platform/integrations/:kind` yang sama (§9). Provider: `meta` (WhatsApp Cloud API), `webhook` (BSP/relay sendiri; JSON bertanda tangan HMAC `x-rave-timestamp`/`x-rave-signature`), `log` (hanya dev). **Konfigurasi dasbor menang atas env** (`WHATSAPP_PROVIDER`, `WA_*`); tanpa baris dasbor → env. Perubahan berlaku ≤ ±15 detik tanpa restart (cache `getIntegration`).
+
+| Field (`config`, non-rahasia) | Keterangan |
+|---|---|
+| `WA_PHONE_NUMBER_ID` (wajib), `WA_WABA_ID` | angka; WABA dipakai uji koneksi untuk memeriksa templat |
+| `WA_OTP_TEMPLATE` (bawaan `rave_otp`), `WA_TEMPLATE_LANG` (`id`/`en`/`en_US`), `WA_TEMPLATE_LANG_EN` | templat Authentication; kode bahasa khusus pengguna berlocale Inggris (opsional) |
+| `WA_NOTIFY_TEMPLATE` | opsional; templat Utility 3 variabel (judul, isi, tautan) untuk notifikasi. Tanpa ini notifikasi dikirim sebagai pesan bebas (hanya sah di jendela 24 jam Meta) |
+| `WHATSAPP_WEBHOOK_URL` | provider `webhook`; `https://` (http hanya localhost) |
+
+Rahasia (`secrets`, terenkripsi AES-256-GCM, respons hanya `••••1234`): `WA_ACCESS_TOKEN` (wajib meta), `WA_APP_SECRET`, `WA_VERIFY_TOKEN`, `WHATSAPP_WEBHOOK_SECRET`. Setiap ubah/reset/uji tercatat di `integration_history` + audit (`integration.update|reset|test|test_send`), tanpa nilai rahasia.
+
+`GET /v1/admin/platform/integrations` → menambah `whatsapp_webhook_url` (= `<PUBLIC_WEB_URL>/v1/webhooks/whatsapp`).
+
+`POST /v1/admin/platform/integrations/whatsapp/test` (Super Admin; konfigurasi harus tersimpan di dasbor) — body `{ to?: string, mode?: "template"|"text" }`:
+- tanpa `to`, provider `meta` → **uji koneksi** (tanpa mengirim pesan): membaca nomor pengirim dari Graph API (nama tampilan, quality rating, status) dan, bila `WA_WABA_ID` terisi, memastikan templat OTP berstatus `APPROVED` per bahasa. Respons `{ ok, message, message_en }` (multi-baris). 401 token ditolak · 403 izin/aset kurang · 404 ID nomor/WABA salah dibedakan; token tidak pernah muncul di pesan. Provider `webhook` tanpa `to` → 400.
+- dengan `to` (08xx/+62…) → **kirim pesan uji**: `mode=template` (bawaan) mengirim templat OTP dengan kode `000000`; `text` pesan bebas. Nomor tak valid → 400; maks. **5 pesan uji / 10 menit / admin** (429); nomor termasking di respons & audit.
+
+`GET /v1/admin/platform/integrations/whatsapp/delivery` → `{ last_24h: { sent?, delivered?, read?, failed? }, last_event_at }` (`unavailable: true` bila notification tak terjangkau).
+
+**Webhook masuk Meta (publik, melalui gateway → notification)**
+| Endpoint | Perilaku |
+|---|---|
+| `GET /v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…` | `200 text/plain` = challenge bila token cocok (timing-safe) dan provider `meta`; selain itu `403` |
+| `POST /v1/webhooks/whatsapp` | header `X-Hub-Signature-256: sha256=<HMAC-SHA256(app secret, body mentah)>` wajib; tanpa/salah/app secret kosong → `401` (satu pesan untuk semua sebab). Sah → `200 { ok, processed }`. Hanya `statuses[]` (sent/delivered/read/failed) yang dibaca; pesan masuk pengguna diabaikan |
+
+Status disimpan di `notify.wa_message_status` (satu baris per `wamid`, pembaruan monoton `sent < failed < delivered < read` → replay/urutan terbalik idempoten; tanpa isi pesan/OTP; nomor termasking; retensi 30 hari). `failed` asinkron juga menandai baris `deliveries` (`provider='meta'`, `provider_ref=wamid`, status `SENT`) menjadi `FAILED`. Rate limit gateway kelas `wa`: 600/menit/IP.
+
+**Perilaku pengirim.** Nomor dinormalisasi E.164 (`08xx` → `+628xx`; panjang di luar 8–15 digit = galat permanen tanpa panggilan jaringan). Galat Graph `429`, `5xx`, dan kode laju (`4`, `17`, `80007`, `130429`, `131056`) = sementara (worker notifikasi mengulang dengan backoff, maks. 5×); `131026` (nomor tak punya WhatsApp), `401/403`, dan 4xx lain = permanen. OTP tidak diulang otomatis (pengguna meminta ulang; batas `security.otp_*` tetap) dan **tidak ada fallback email baru** — gagal kirim = `502/503` seperti sebelumnya. Preferensi kanal & jam tenang notifikasi (#24) tetap berlaku; kategori `system` dan OTP langsung.
+
 ## Akun demo (seed, NODE_ENV=development)
 
 | Email | Peran | Catatan |
@@ -1183,6 +1214,8 @@ Daftar lengkap rute yang sebelumnya belum tercatat di bagian di atas, dihasilkan
 
 | Endpoint | Akses | Catatan |
 |---|---|---|
+| `GET /v1/webhooks/whatsapp` | publik (verify token) | Handshake webhook Meta — §8.1 |
+| `POST /v1/webhooks/whatsapp` | publik (HMAC `X-Hub-Signature-256`) | Status pengiriman WhatsApp — §8.1 |
 | `GET /v1/notifications/preferences` | login / publik (lihat kode) | — |
 | `PUT /v1/notifications/preferences` | login / publik (lihat kode) | — |
 
@@ -1193,7 +1226,8 @@ Daftar lengkap rute yang sebelumnya belum tercatat di bagian di atas, dihasilkan
 | `GET /v1/admin/platform/integrations` | login / publik (lihat kode) | — |
 | `PUT /v1/admin/platform/integrations/:kind` | login / publik (lihat kode) | — |
 | `DELETE /v1/admin/platform/integrations/:kind` | login / publik (lihat kode) | — |
-| `POST /v1/admin/platform/integrations/:kind/test` | login / publik (lihat kode) | — |
+| `POST /v1/admin/platform/integrations/:kind/test` | Super Admin | Email: kirim uji; payment: cek kredensial; whatsapp: uji koneksi / pesan uji — §8.1 |
+| `GET /v1/admin/platform/integrations/whatsapp/delivery` | Super Admin | Ringkasan status pengiriman 24 jam — §8.1 |
 
 ### 13.ticketing
 

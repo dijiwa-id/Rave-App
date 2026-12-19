@@ -13,7 +13,7 @@ import {
   requireService,
   settings,
   unauthorized,
-  whatsappProvider,
+  whatsappSettings,
   uuidv7,
   z,
   type ServiceContext,
@@ -54,8 +54,8 @@ export async function verificationRoutes(app: FastifyInstance, { db }: ServiceCo
 
   // Peringatan (tidak memblokir): WhatsApp wajib di KYC tetapi penyedia masih 'log' → OTP WhatsApp tidak terkirim.
   app.addHook('onReady', async () => {
-    if (config.nodeEnv === 'production' && settings.get('kyc.require_phone') === true && whatsappProvider() === 'log')
-      app.log.warn({ setting: 'kyc.require_phone', provider: 'log' }, 'kyc.require_phone aktif tetapi WHATSAPP_PROVIDER=log: OTP WhatsApp tidak terkirim, pengguna tidak bisa menuntaskan KYC');
+    if (config.nodeEnv === 'production' && settings.get('kyc.require_phone') === true && (await whatsappSettings()).provider === 'log')
+      app.log.warn({ setting: 'kyc.require_phone', provider: 'log' }, 'kyc.require_phone aktif tetapi penyedia WhatsApp=log (dasbor Integrasi / WHATSAPP_PROVIDER): OTP WhatsApp tidak terkirim, pengguna tidak bisa menuntaskan KYC');
   });
 
   // Internal: foto profil yang dipakai (bucket uploads catalog) — agar panel Storage tidak menganggapnya file yatim.

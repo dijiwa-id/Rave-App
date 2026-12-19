@@ -687,3 +687,23 @@ selama jeda target tampil DOWN 401/404 (alert `RaveTargetDown` menunggu 3 mnt). 
 - Refund yang gagal karena 401/403 dari Midtrans berstatus **FAILED tanpa retry otomatis** (galat permanen). Setelah izin/kunci
   Midtrans diperbaiki, admin (izin `finance.refund`) memakai `POST /v1/admin/finance/refunds/:referenceId/retry`
   (`refund_key` sama, aman diulang; tercatat audit `refund.retry`), atau menyelesaikannya lewat jalur transfer manual.
+
+## Runbook: aktivasi WhatsApp (Meta Cloud API)
+
+Diatur di dasbor **Super Admin → Platform → Integrasi → WhatsApp** (menang atas env `WHATSAPP_PROVIDER`/`WA_*`; berlaku ≤ ±15 detik, tanpa restart). Rahasia terenkripsi memakai `INTEGRATIONS_KEY`/`KYC_KEY` — mengganti kunci itu membuat token tersimpan tak terbaca (dasbor memintanya diisi ulang).
+
+1. **Akun Meta Business** terverifikasi (business.facebook.com → Security Center → Business verification) — perlu agar batas kirim naik di atas 250 penerima/24 jam.
+2. **Meta for Developers** → buat App tipe *Business* → tambahkan produk **WhatsApp**. Catat **App secret** (Settings → Basic).
+3. **WhatsApp Manager** → buat/pakai WABA, tambahkan **nomor** pengirim khusus (tidak boleh sedang dipakai di aplikasi WhatsApp biasa), verifikasi OTP, isi nama tampilan (disetujui Meta). Catat **Phone Number ID** dan **WABA ID** (API Setup).
+4. **System User** (Business Settings → Users → System users) → beri aset WABA dengan izin `whatsapp_business_messaging` + `whatsapp_business_management` → *Generate token* **permanen** (jangan token uji 24 jam). Itu **Access token**.
+5. **Templat** (WhatsApp Manager → Message templates):
+   - `rave_otp`, kategori **Authentication**, tombol *Copy code*, bahasa **Indonesia (id)**; buat juga bahasa **English (en)** dengan nama yang sama bila ingin pengguna berbahasa Inggris (isi `WA_TEMPLATE_LANG_EN=en`).
+   - (Opsional) `rave_notifikasi`, kategori **Utility**, bahasa `id`, isi mis. `*{{1}}* — {{2}} {{3}}` (3 variabel teks: judul, isi, tautan). Tanpa templat ini notifikasi WhatsApp dikirim sebagai pesan bebas yang **hanya sampai bila pengguna menghubungi nomor bisnis dalam 24 jam terakhir**; untuk produksi, siapkan templat ini.
+   - Tunggu status **APPROVED** (biasanya menit–24 jam).
+6. Dasbor: provider **Meta WhatsApp Cloud API**, isi Phone Number ID, WABA ID, Access token, nama templat, bahasa, App secret, dan **Verify token** (tombol *Buat token acak*), alasan perubahan → **Simpan**.
+7. **Webhook**: Meta → App → WhatsApp → Configuration → *Callback URL* = `<PUBLIC_WEB_URL>/v1/webhooks/whatsapp` (ditampilkan & bisa disalin di kartu), *Verify token* sama dengan di dasbor → Verify and save → langganan field **messages**. Handshake gagal (403) = provider bukan `meta`, token beda, atau cache konfigurasi belum ±15 dtk.
+8. **Uji**: *Uji koneksi* (nomor pengirim + status templat; hasil ID/EN) lalu *Kirim pesan uji* ke nomor sendiri (templat OTP, kode `000000`). Kartu menampilkan status pengiriman 24 jam (terkirim/diterima/dibaca/gagal) bila webhook aktif.
+9. Setelah OTP WhatsApp terbukti terkirim, `kyc.require_phone` boleh dinyalakan (docs/GO-LIVE.md).
+
+Diagnosa: 401 = token salah/kedaluwarsa; 403 = izin/aset System User kurang; 404 = Phone Number ID/WABA salah; `failed` 131026 = nomor penerima tidak punya WhatsApp; 130429/131056 = batas laju (dicoba ulang untuk notifikasi, tidak untuk OTP). Log hanya memuat nomor termasking, kode galat Graph, dan tidak pernah isi pesan/OTP/token. Rate limit gateway webhook (kelas `wa`) 600/menit/IP. Migrasi: platform `006_whatsapp_integration`, notification `006_wa_message_status` (otomatis saat service start; ringan, indeks parsial kecil).
+
