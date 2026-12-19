@@ -412,6 +412,7 @@ const fan = {
     deleteAccount: 'Hapus akun',
     searchPlaceholder: 'Cari pengaturan',
     noResults: (q: string) => `Tidak ada pengaturan untuk "${q}"`,
+    tabs: { profil: 'Profil', langganan: 'Langganan', pemutar: 'Pemutar', notifikasi: 'Notifikasi', privasi: 'Privasi & keamanan' },
     sectionsLabel: 'Bagian pengaturan',
     sections: { account: 'Akun', subscription: 'Langganan', verify: 'Verifikasi akun', language: 'Bahasa', audio: 'Kualitas audio', eq: 'Equalizer', library: 'Library', display: 'Tampilan', notifications: 'Notifikasi', privacy: 'Privasi', security: 'Keamanan', downloads: 'Perangkat & unduhan', danger: 'Zona bahaya' },
     /** Perangkat & unduhan offline Premium (P-7, docs/API.md §12). Web tidak menyimpan unduhan di fase 1. */

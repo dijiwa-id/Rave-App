@@ -186,7 +186,7 @@ function UserMenu() {
               <Link role="menuitem" className={MENU_ITEM} to="/app/settings">
                 <User className="size-4" /> {d.layout.profileSettings}
               </Link>
-              <Link role="menuitem" className={MENU_ITEM} to="/app/settings#downloads">
+              <Link role="menuitem" className={MENU_ITEM} to="/app/settings?tab=pemutar#set-downloads">
                 <Download className="size-4" /> {d.layout.devicesDownloads}
               </Link>
               <Link role="menuitem" className={MENU_ITEM} to="/premium">

@@ -150,7 +150,7 @@ export default function Notifications() {
               </Button>
             )}
             <Link
-              to="/app/settings#set-notifications"
+              to="/app/settings?tab=notifikasi#set-notifications"
               aria-label={t.preferences}
               title={t.preferences}
               className="inline-flex size-8 items-center justify-center border-2 border-transparent text-rave-muted hover:text-white focus-visible:outline-2 focus-visible:outline-white"

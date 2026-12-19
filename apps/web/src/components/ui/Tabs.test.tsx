@@ -10,6 +10,17 @@ const tabs: TabDef[] = [
 const html = (value: string) => renderToStaticMarkup(<Tabs tabs={tabs} value={value} onChange={() => {}} label="Bagian" />);
 const attr = (s: string, a: string) => new RegExp(`${a}="([^"]*)"`).exec(s)?.[1];
 
+describe('Tabs showAll', () => {
+  it('semua panel tampil dan bilah disembunyikan', () => {
+    const out = renderToStaticMarkup(<Tabs tabs={tabs} value="a" onChange={() => {}} label="Bagian" showAll />);
+    expect(out).toContain('isi-a');
+    expect(out).toContain('isi-b');
+    expect(out).toContain('isi-c');
+    expect(out).not.toMatch(/role="tabpanel"[^>]*hidden/);
+    expect(/<div hidden=""[^>]*overflow-x-auto/.test(out)).toBe(true);
+  });
+});
+
 describe('Tabs markup', () => {
   it('role tablist/tab/tabpanel + aria saling terhubung', () => {
     const out = html('b');
