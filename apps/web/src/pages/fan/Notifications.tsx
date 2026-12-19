@@ -6,10 +6,11 @@ import { api, fmt } from '@/lib/api';
 import { premiumNotificationLink } from '@/lib/premium';
 import type { Notification, Paged } from '@/lib/types';
 import { DarkError, FanPage } from '@/components/fan';
-import { Button, cx, EmptyState, Skeleton, toast } from '@/components/ui';
+import { Button, cx, EmptyState, Skeleton, Tabs, toast, useTabParam, type TabDef } from '@/components/ui';
+import { DEFAULT_NOTIFICATION_TAB, NOTIFICATION_TABS, type NotificationTab } from '@/lib/fanTabs';
 import { localeTag, useDict } from '@/lib/i18n';
 
-type Filter = 'all' | 'unread';
+type Filter = NotificationTab;
 type Pages = InfiniteData<Paged<Notification>, string | null>;
 
 const ICONS: Record<string, LucideIcon> = {
@@ -46,7 +47,7 @@ export default function Notifications() {
   const d = useDict('fan');
   const t = d.notifications;
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useTabParam<Filter>('tab', NOTIFICATION_TABS, DEFAULT_NOTIFICATION_TAB);
   const [markingAll, setMarkingAll] = useState(false);
 
   const key = ['notifications', filter] as const;
@@ -128,56 +129,8 @@ export default function Notifications() {
     }
   }
 
-  const filters: { v: Filter; label: string }[] = [
-    { v: 'all', label: t.filterAll },
-    { v: 'unread', label: unread ? `${t.filterUnread} (${unread})` : t.filterUnread },
-  ];
-
-  return (
-    <FanPage>
-      <div className="mx-auto max-w-3xl">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-4xl font-black tracking-tight">{t.title}</h1>
-            <p className="mt-1 text-rave-muted" aria-live="polite">
-              {unread ? t.unread(unread) : t.allRead}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {unread > 0 && (
-              <Button variant="outline" size="sm" icon={<CheckCheck />} loading={markingAll} onClick={readAll}>
-                {t.markAllRead}
-              </Button>
-            )}
-            <Link
-              to="/app/settings?tab=notifikasi#set-notifications"
-              aria-label={t.preferences}
-              title={t.preferences}
-              className="inline-flex size-8 items-center justify-center border-2 border-transparent text-rave-muted hover:text-white focus-visible:outline-2 focus-visible:outline-white"
-            >
-              <Settings2 className="size-4" />
-            </Link>
-          </div>
-        </div>
-
-        <div className="mb-6 flex gap-2" role="tablist" aria-label={t.filterLabel}>
-          {filters.map((f) => (
-            <button
-              key={f.v}
-              type="button"
-              role="tab"
-              aria-selected={filter === f.v}
-              onClick={() => setFilter(f.v)}
-              className={cx(
-                'rounded-none px-4 py-1.5 text-sm font-bold transition',
-                filter === f.v ? 'bg-white text-black' : 'bg-white/10 hover:bg-white/20',
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-
+  const list = (
+    <>
         {q.isLoading && (
           <div className="space-y-2" aria-busy="true">
             {Array.from({ length: 6 }, (_, i) => (
@@ -255,6 +208,47 @@ export default function Notifications() {
             </Button>
           </div>
         )}
+    </>
+  );
+  const filterTabs: TabDef[] = [
+    { id: 'all', label: t.filterAll, render: () => list },
+    { id: 'unread', label: t.filterUnread, badge: unread, render: () => list },
+  ];
+
+  return (
+    <FanPage>
+      <div className="mx-auto max-w-3xl">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-4xl font-black tracking-tight">{t.title}</h1>
+            <p className="mt-1 text-rave-muted" aria-live="polite">
+              {unread ? t.unread(unread) : t.allRead}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {unread > 0 && (
+              <Button variant="outline" size="sm" icon={<CheckCheck />} loading={markingAll} onClick={readAll}>
+                {t.markAllRead}
+              </Button>
+            )}
+            <Link
+              to="/app/settings?tab=notifikasi#set-notifications"
+              aria-label={t.preferences}
+              title={t.preferences}
+              className="inline-flex size-8 items-center justify-center border-2 border-transparent text-rave-muted hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+            >
+              <Settings2 className="size-4" />
+            </Link>
+          </div>
+        </div>
+
+        <Tabs
+          tone="fan"
+          label={t.filterLabel}
+          value={filter}
+          onChange={(id, opts) => setFilter(id as Filter, undefined, opts)}
+          tabs={filterTabs}
+        />
       </div>
     </FanPage>
   );

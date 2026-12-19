@@ -866,7 +866,7 @@ export default function Settings() {
             label={s.sectionsLabel}
             tabs={tabs}
             value={tab}
-            onChange={(id, opts) => setTab(id as SettingsTab, undefined, opts)}
+            onChange={(id, opts) => setTab(id as SettingsTab, { sub: null }, opts)}
             showAll={!!q}
           />
           {q && <p className="settings-empty hidden border-l-2 border-rave-primary bg-white/[0.04] px-4 py-3 text-sm text-rave-muted">{s.noResults(query.trim())}</p>}
