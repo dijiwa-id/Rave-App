@@ -48,11 +48,17 @@ export function resolveTab<T extends string>(raw: string | null | undefined, all
  * Tab aktif disimpan di query string (`?tab=`), parameter lain dipertahankan. Berpindah tab = *push* sehingga
  * Back/Forward browser pindah tab. `extra` mengubah parameter lain sekaligus (null = hapus).
  */
+/** Opsi navigasi saat tab berganti: keyboard (panah/Home/End) mengganti entri history, klik/Enter/Space menambah. */
+export interface TabChangeOpts {
+  replace?: boolean;
+}
+export const tabChangeOpts = (source: 'keyboard' | 'pointer'): TabChangeOpts => ({ replace: source === 'keyboard' });
+
 export function useTabParam<T extends string>(name: string, allowed: readonly T[], fallback: T) {
   const [params, setParams] = useSearchParams();
   const value = resolveTab(params.get(name), allowed, fallback);
   const set = useCallback(
-    (next: T, extra?: Record<string, string | null>) =>
+    (next: T, extra?: Record<string, string | null>, opts?: TabChangeOpts) =>
       setParams((p) => {
         const q = new URLSearchParams(p);
         if (next === fallback) q.delete(name);
@@ -62,13 +68,13 @@ export function useTabParam<T extends string>(name: string, allowed: readonly T[
           else q.set(k, v);
         }
         return q;
-      }),
+      }, { replace: opts?.replace }),
     [name, fallback, setParams],
   );
   return [value, set] as const;
 }
 
-export function Tabs({ tabs, value, onChange, label, className }: { tabs: TabDef[]; value: string; onChange: (id: string) => void; label: string; className?: string }) {
+export function Tabs({ tabs, value, onChange, label, className }: { tabs: TabDef[]; value: string; onChange: (id: string, opts?: TabChangeOpts) => void; label: string; className?: string }) {
   const uid = useId();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [seen, setSeen] = useState<Record<string, true>>({ [value]: true });
@@ -86,7 +92,7 @@ export function Tabs({ tabs, value, onChange, label, className }: { tabs: TabDef
     const to = nextTabIndex(e.key, active, tabs.length);
     if (to === null) return;
     e.preventDefault();
-    onChange(tabs[to]!.id);
+    onChange(tabs[to]!.id, tabChangeOpts('keyboard'));
     refs.current[to]?.focus();
   };
   const tabId = (id: string) => `${uid}-tab-${id}`;

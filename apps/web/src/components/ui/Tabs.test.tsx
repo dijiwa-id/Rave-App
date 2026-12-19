@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { nextTabIndex, resolveTab, Tabs, type TabDef } from './Tabs';
+import { nextTabIndex, tabChangeOpts, resolveTab, Tabs, type TabDef } from './Tabs';
 
 const tabs: TabDef[] = [
   { id: 'a', label: 'Satu', render: () => <p>isi-a</p> },
@@ -55,6 +55,13 @@ describe('nextTabIndex', () => {
     expect(nextTabIndex('End', 0, 3)).toBe(2);
     expect(nextTabIndex('Enter', 0, 3)).toBeNull();
     expect(nextTabIndex('ArrowRight', 0, 0)).toBeNull();
+  });
+});
+
+describe('tabChangeOpts', () => {
+  it('keyboard mengganti entri history, pointer menambah', () => {
+    expect(tabChangeOpts('keyboard').replace).toBe(true);
+    expect(tabChangeOpts('pointer').replace).toBe(false);
   });
 });
 

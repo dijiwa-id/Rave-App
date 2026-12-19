@@ -177,7 +177,7 @@ export function PlatformService() {
           </div>
         </Card>
       )}
-      <Tabs label={d.dashTabs.aria(info.name)} value={tab} onChange={(id) => setTab(id as ServiceTab)} tabs={tabs} />
+      <Tabs label={d.dashTabs.aria(info.name)} value={tab} onChange={(id, o) => setTab(id as ServiceTab, undefined, o)} tabs={tabs} />
     </div>
   );
 }

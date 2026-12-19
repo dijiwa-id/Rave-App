@@ -967,7 +967,7 @@ export function SettingsEditor({
         <Tabs
           label={d.dashTabs.aria(title ?? t.title)}
           value={tab}
-          onChange={(id) => setTab(id as SettingsTab)}
+          onChange={(id, o) => setTab(id as SettingsTab, undefined, o)}
           tabs={[
             { id: "settings", label: d.dashTabs.settings, keepMounted: true, render: () => body },
             {
