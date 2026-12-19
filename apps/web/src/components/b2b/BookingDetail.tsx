@@ -210,7 +210,7 @@ function SignOtp({ contractId, onDone, terms }: { contractId: string; onDone: ()
   );
 }
 
-function useAction(id: string) {
+function useAction(id: string, terms?: EscrowTermsState) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   async function run(name: string, path: string, body: unknown = {}, opts: { idem?: boolean; ok?: string } = {}) {
@@ -223,7 +223,7 @@ function useAction(id: string) {
       if (opts.ok) toast.success(opts.ok);
       return r;
     } catch (e) {
-      handleEscrowTermsError(e);
+      handleEscrowTermsError(e, terms); // 422 → kotak dicentang ulang (versi baru tidak boleh "ikut" tercentang)
       toast.error(e);
       throw e;
     } finally {
@@ -243,8 +243,8 @@ export function BookingDetail({ id }: { id: string }) {
     enabled: !!q.data && !['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT', 'DRAFT', 'DECLINED', 'EXPIRED', 'WITHDRAWN'].includes(q.data.status),
     retry: false,
   });
-  const { busy, run } = useAction(id);
-  const terms = useEscrowTerms(); // S&K Escrow: satu kotak untuk aksi aktif (sign / terima / show-done); statusnya saling eksklusif
+  const terms = useEscrowTerms();
+  const { busy, run } = useAction(id, terms); // S&K Escrow: satu kotak untuk aksi aktif (sign / terima / show-done); statusnya saling eksklusif
   const d = useDict('b2b').booking;
   const partyName = (p: string) => (d.party as Record<string, string>)[p] ?? p;
   const [contractOpen, setContractOpen] = useState(false);
@@ -768,7 +768,7 @@ function CancelForm({ onSubmit, busy }: { onSubmit: (reason: string, fm: boolean
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        void onSubmit(reason, fm, evidence, costs, terms.body).catch(() => {});
+        void onSubmit(reason, fm, evidence, costs, terms.body).catch((err) => handleEscrowTermsError(err, terms));
       }}
     >
       <p className="text-sm text-b2b-muted">
