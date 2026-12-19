@@ -534,7 +534,7 @@ perlu mengubah compose. Perubahan env = `sudo rave-deploy` / restart service (bu
 
 **Scrub (dijamin di `scrub.ts`, ada tes):** header hanya allowlist (Authorization/Cookie/Set-Cookie tidak pernah dikirim);
 URL dilaporkan sebagai pola rute (bukan path asli, mis. token `/s/t/<id>`); query & body: kunci `password/otp/code/pin/token/secret/server_key/card/signature/api_key/...` → `[redacted]`;
-kunci/teks berisi email → `email:<hmac10>` (salt per proses, atau `SENTRY_SCRUB_SALT`); JWT/Bearer, kredensial di URL (`scheme://user:pass@`), kunci vendor (Midtrans, Resend, Google, AWS, `sk_/pk_`), telepon `(+62|0)8..`, NIK 16 digit dan angka >= 10 digit di teks → redaksi; kunci PII (phone, nik, ktp, npwp, address, bank, rekening, kyc, dob, selfie…) → `[redacted]`; error Postgres hanya `pg:<kode> constraint=.. table=..` (tanpa pesan); body tidak dikirim bawaan; pengguna = id saja. Pada `uncaughtException` pelapor diberi maks 1 dtk untuk flush. Gateway juga melapor galat 5xx tak tertangani (kegagalan upstream 502/504 lewat `upstreamError` = tahap 2).
+kunci/teks berisi email → `email:<hmac10>` (salt per proses, atau `SENTRY_SCRUB_SALT`); JWT/Bearer, kredensial di URL (`scheme://user:pass@`), kunci vendor (Midtrans, Resend, Google, AWS, `sk_/pk_`), telepon `(+62|0)8..`, NIK 16 digit dan angka >= 10 digit di teks → redaksi; kunci PII (phone, nik, ktp, npwp, address, bank, rekening, kyc, dob, selfie…) → `[redacted]`; error Postgres hanya `pg:<kode> constraint=.. table=..` (tanpa pesan); body tidak dikirim bawaan; pengguna = id saja. Pada `uncaughtException` pelapor diberi maks 1 dtk untuk flush. Gateway juga melapor galat 5xx tak tertangani; kegagalan upstream 503/504 dilaporkan sejak tahap 2 (lihat bawah).
 
 **Metrik utama** (label `service`): `rave_http_requests_total{method,route,status}` + `rave_http_request_duration_seconds` (histogram; `route` = pola,
 404 tak terpetakan = `unmatched`, maksimum 2000 deret), `rave_eventloop_lag_{mean,p99,max}_seconds`, `rave_process_{resident_memory,heap_used,heap_total}_bytes`,
@@ -550,6 +550,67 @@ ke service hilir, sehingga satu permintaan bisa dilacak lintas service: `docker 
 **Runbook singkat:** error 5xx bertambah → cari `request_id` di tag event / log; lonjakan `rave_db_pool_waiting` → naikkan `DB_POOL_MAX` atau cari query lambat;
 `rave_eventloop_lag_p99_seconds` > 0,2 dtk berkelanjutan → kerja CPU sinkron (cek job/handler baru). Pelapor berlebih? turunkan `SENTRY_MAX_PER_MIN` atau kosongkan `SENTRY_DSN` lalu restart.
 Biaya memori terukur (tsx dev, 12 proses): lihat catatan PR #37.
+
+## Observabilitas web, gateway & alur bisnis (#37 tahap 2)
+
+Tambahan tahap 2 mengikuti pola tahap 1: **mati bawaan**, tanpa dependensi baru, tanpa perubahan compose/nginx/package.json.
+
+### Saklar (Super Admin → Pengaturan → Observabilitas; real-time, tanpa deploy)
+
+| Kunci | Bawaan | Efek |
+|---|---|---|
+| `observability.web_rum_enabled` | `false` | Browser mengamati LCP/INP/CLS/TTFB (PerformanceObserver) dan hasil mulai playback, lalu mengirim ke `POST /v1/platform/telemetry`. Mati = browser tidak membuat observer maupun request. |
+| `observability.web_rum_sample_percent` | `10` | Keputusan sampling **sekali per muatan halaman** di browser (0 = tak ada yang dikirim). 10% cukup untuk p75 stabil bila trafik > ±1.000 muatan/hari; naikkan sementara saat investigasi. |
+| `observability.web_errors_enabled` | `false` | Browser mengirim `window.onerror`, `unhandledrejection`, dan crash error boundary rute. Selalu dihitung di metrik; diteruskan ke vendor hanya bila `SENTRY_DSN` diset (syarat DPA tahap 1 berlaku sama). |
+
+Pengguna dengan **Do-Not-Track / Global Privacy Control** tidak pernah mengirim apa pun, apa pun saklar server. Env tambahan:
+`SENTRY_WEB_MAX_PER_MIN` (bawaan 10; batas kirim error web ke vendor, terpisah dari batas backend agar banjir error browser tidak menutup laporan backend).
+
+### Data yang dikirim browser (dan yang tidak)
+
+Dikirim: nama vital + nilai, hasil playback (`ok`/`fail`, alasan generik `network|timeout|server|stream|other`, latensi ms), error (jenis, pesan ter-redaksi
+maks 300 karakter, stack tanpa origin/query, **pola rute** seperti `/artists/:id`, versi web). **Tidak dikirim:** URL/query/hash mentah, id lagu/pengguna, token, email, body request,
+header, cookie (`credentials: 'omit'`, tanpa `Authorization`), localStorage. Server tidak menyimpan baris DB, IP, atau User-Agent dari endpoint ini; hanya agregat Prometheus.
+Scrub dua lapis dengan aturan yang sama (`@rave/domain` `redact.ts`, dipakai `service-kit/scrub.ts` dan web): di browser sebelum keluar, lalu di server sebelum ke vendor.
+Pagar klien: <= 10 batch/menit, <= 5 error/menit & 20/halaman, pesan identik sekali per halaman, kebisingan (ResizeObserver, Failed to fetch, ekstensi browser, chunk usang, ApiError 4xx) diabaikan.
+Pagar server: body <= 16 KB, skema ketat (<= 10 event), label `route` hanya dari allowlist pola rute router (`WEB_ROUTE_PATTERNS` di `@rave/domain`, dijaga tes agar sinkron dengan router; selain itu `other`), URL/path berquery di pesan error dibuang di klien dan server, <= 300 deret per metrik. Balasan ingest: **204** (diterima, atau saklar mati: tidak diproses), **400** (skema tidak valid, hanya bila saklar hidup), **413** (> 16 KB). Event error ke vendor diberi tag `source: web-unverified` (berasal dari browser anonim, tak terverifikasi).
+
+> **RUM bukan sumber alert kritis.** Data browser anonim, tersampel, dan bisa dipalsukan/diracuni siapa pun; alert paging (checkout, webhook pembayaran, playback server, upstream 503/504) berbasis metrik server. Metrik `rave_web_*` untuk tren dan investigasi, bukan dasar keputusan uang.
+>
+> **Privasi:** sebelum saklar RUM atau error web dinyalakan di produksi, tambahkan pemberitahuan di Kebijakan Privasi (dokumen belum ada; `/privasi` masih halaman naskah) yang menyebut telemetri performa/error anonim, tujuan, dan retensi. Jangan nyalakan sebelum itu. Gateway: kelas rate `telemetry` 60 req/mnt per IP (bucket sendiri, tidak memakan kuota API umum).
+
+### Metrik baru (label `service`)
+
+| Metrik | Sumber | Catatan |
+|---|---|---|
+| `rave_web_vitals_total{metric,rating,route}` | platform | rating good / needs-improvement / poor menurut ambang web.dev (LCP 2500/4000 ms, INP 200/500 ms, CLS 0,1/0,25, TTFB 800/1800 ms) |
+| `rave_web_{lcp_ms,inp_ms,cls,ttfb_ms}` (histogram) | platform | tanpa label rute (hemat deret); p75 = `histogram_quantile(0.75, sum by (le) (rate(..._bucket[1h])))` |
+| `rave_web_playback_start_total{outcome,reason}` + `rave_web_playback_start_ms` | platform | klik putar -> audio berjalan, dari browser (sampel). 4xx (402/403/404) bukan kegagalan platform dan tidak dihitung |
+| `rave_web_errors_total{source}` | platform | `onerror`, `unhandledrejection`, `boundary` |
+| `rave_gateway_upstream_5xx_total{upstream,route,status}` + `rave_gateway_upstream_5xx_duration_seconds` | gateway | semua 5xx di rute proxy (termasuk 503/504 karena upstream mati/macet). 503/504 juga ke pelapor error dengan `extra`: upstream, route (pola), status, errno, duration_ms; tag `request_id` |
+| `rave_business_flow_total{flow,outcome}` | tiap service | `flow` = `ticket_checkout`, `premium_checkout`, `pro_checkout`, `invoice_checkout`, `payment_webhook`, `playback_start`; `outcome` = `ok` / `client_error` (4xx, mis. kuota habis) / `server_error` (5xx = kegagalan platform). Diturunkan dari pola rute di `service-kit/metrics.ts` (`BUSINESS_FLOWS`), tanpa menyentuh kode service |
+| `rave_metrics_custom_dropped_total` | semua | deret kustom yang dibuang karena batas kardinalitas; > 0 = ada label liar, selidiki |
+
+Biaya: tanpa `METRICS_ENABLED=1` semua pencatat adalah no-op (tidak ada alokasi). Dengan metrik aktif: <= 300 deret per metrik, beberapa KB RAM per service.
+
+### Ambang alert (usulan; scraper & Alertmanager = langkah VPS, belum dipasang)
+
+Disetel untuk trafik kecil VPS 2 GB: setiap alert rasio punya syarat volume minimum agar tidak berisik saat sepi. Semua ekspresi PromQL; `for` = lama berkelanjutan.
+
+| Alert | Ekspresi | Ambang | Runbook |
+|---|---|---|---|
+| Upstream mati/macet | `sum by (upstream) (increase(rave_gateway_upstream_5xx_total{status=~"503\|504"}[5m]))` | > 0 selama 2 mnt = **page** | `docker compose ps`/`logs <upstream>`; cek RAM (`rave-deploy mem`, OOM kill); bila baru deploy -> rollback |
+| 5xx gateway naik | `sum(rate(rave_gateway_upstream_5xx_total[5m])) / sum(rate(rave_http_requests_total{service="gateway"}[5m]))` | > 2% 5 mnt warn; > 10% 5 mnt page (min 100 req/5 mnt) | cari `request_id` dari event pelapor, lihat `upstream` & `route` untuk lokalisasi |
+| Gagal checkout | `sum by (flow) (increase(rave_business_flow_total{flow=~".*_checkout",outcome="server_error"}[10m])) / sum by (flow) (increase(rave_business_flow_total{flow=~".*_checkout"}[10m]))` | > 2% 10 mnt warn; > 5% page (min 20 percobaan/10 mnt) | cek integrasi Midtrans (runbook Midtrans di bawah), log finance/ticketing per `request_id`, status PG Midtrans |
+| Webhook pembayaran gagal | `increase(rave_business_flow_total{flow="payment_webhook",outcome="server_error"}[10m])` | >= 1 = warn; >= 5 page | dana masuk bisa tak tercatat; Midtrans mengulang notifikasi, tetapi cek signature/DB; setelah pulih pastikan invoice sinkron (`/invoices/:id/sync`) |
+| Gagal mulai playback (server) | `increase(rave_business_flow_total{flow="playback_start",outcome="server_error"}[10m]) / increase(rave_business_flow_total{flow="playback_start"}[10m])` | > 1% 10 mnt warn; > 3% page (min 50) | cek playback/catalog/storage (URL media), disk, RAM |
+| Gagal mulai playback (browser) | `sum(increase(rave_web_playback_start_total{outcome="fail"}[15m])) / sum(increase(rave_web_playback_start_total[15m]))` | > 3% 15 mnt warn (min 50 sampel) | bandingkan dengan alert server: bila hanya browser naik -> CDN/tunnel/HLS/codec |
+| Latensi mulai putar | `histogram_quantile(0.95, sum by (le) (rate(rave_web_playback_start_ms_bucket[30m])))` | > 2 dtk warn; > 4 dtk page | cek `rave_http_request_duration_seconds` rute `/v1/playback/sessions`, lag event loop, DB pool |
+| LCP buruk | `histogram_quantile(0.75, sum by (le) (rate(rave_web_lcp_ms_bucket[1h])))` | p75 > 2500 ms 1 jam warn (min 100 sampel) | regresi aset/cache (header `immutable`), ukuran bundle, TTFB |
+| INP / CLS / TTFB buruk | sama dengan LCP untuk `rave_web_inp_ms` (200), `rave_web_cls` (0,1), `rave_web_ttfb_ms` (800) | p75 melewati ambang 1 jam | INP: tugas panjang di halaman terkait rute (`rave_web_vitals_total{rating="poor"}` per `route`); TTFB: gateway/nginx/tunnel |
+| Lonjakan error web | `sum(rate(rave_web_errors_total[15m]))` | > 3x rerata 24 jam dan > 0,05/dtk | rilis web baru? lihat event vendor (release = versi web) dan bandingkan `/v1/version`; rollback bila dimulai tepat setelah deploy |
+
+Antrean job & kegagalan background (outbox/webhook retry) belum punya metrik: perlu kueri DB per service, tidak murah -> issue lanjutan.
 
 ## Runbook: diagnosa Midtrans & refund gagal 401/403
 

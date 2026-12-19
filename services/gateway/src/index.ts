@@ -28,6 +28,7 @@ import {
 } from '@rave/service-kit';
 import { rateClass, rateMax } from './rate-class.js';
 import { createPgRateLimit, type PgRateLimit } from './rate-store.js';
+import { installUpstreamMetrics, reportUpstreamFailure, upstreamLookup } from './upstream-metrics.js';
 
 type Upstream = Exclude<ServiceName, 'gateway'>;
 
@@ -206,7 +207,8 @@ const problem = (reply: any, status: number, title: string, detail?: string) =>
 // request_id async-context + /metrics (bila METRICS_ENABLED=1). /metrics tidak ada di ROUTES → tidak pernah diteruskan ke publik.
 installObservability(app, { service: 'gateway' });
 initErrorReporting('gateway'); // aktif hanya bila SENTRY_DSN diset
-// Galat tak tertangani di gateway (5xx). Kegagalan upstream (502/504) ditangani upstreamError → tahap 2 bila perlu dilaporkan.
+installUpstreamMetrics(app, upstreamLookup(ROUTES)); // 5xx per upstream (#37 tahap 2)
+// Galat tak tertangani di gateway (5xx). Kegagalan menghubungi upstream (503/504) dilaporkan di upstreamError (reportUpstreamFailure).
 app.addHook('onError', async (req, _reply, err) => {
   const status = (err as { statusCode?: number }).statusCode ?? 500;
   if (status >= 500) reportError(err, { req, status });
@@ -337,6 +339,7 @@ function upstreamError(reply: FastifyReply<RouteGenericInterface, RawServerBase>
   const status = UNAVAILABLE.has(code) || e.statusCode === 503 ? 503 : TIMEOUT.has(code) || e.statusCode === 504 ? 504 : 0;
   if (!status) return reply.send(error);
   reply.request.log.warn({ upstream, code }, 'upstream tidak tersedia');
+  reportUpstreamFailure(reply, error, upstream, status, code);
   if (status === 503) reply.header('retry-after', '5');
   return reply
     .status(status)

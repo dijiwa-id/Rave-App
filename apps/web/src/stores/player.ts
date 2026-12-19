@@ -8,6 +8,7 @@ import { anonymousAdsOn, runAdBreak, useAds } from '@/stores/ads';
 import { toast } from '@/components/ui';
 import { canSeekNow } from '@/lib/platform';
 import { registerAudio, resumeFx, setLoudness, withFx } from '@/lib/audioFx';
+import { playbackFailReason, reportPlaybackStart } from '@/lib/telemetry';
 
 /** Item yang bisa diputar: lagu atau episode podcast/fiksi. */
 export interface Playable {
@@ -179,6 +180,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       playedMs = 0;
       lastProgressAt = 0;
     }
+    const startedAt = performance.now();
     try {
       const session = await api<PlaybackSession>('/v1/playback/sessions', {
         body: { [item.kind === 'track' ? 'track_id' : 'episode_id']: item.id, quality: get().quality },
@@ -206,11 +208,16 @@ export const usePlayer = create<PlayerState>((set, get) => {
       audio.volume = get().muted ? 0 : get().volume;
       await playSafe();
       if (get().current?.id !== item.id) return; // diganti item lain (AbortError)
-      if (!resumeMs) queueEvent('start');
+      if (!resumeMs) {
+        queueEvent('start');
+        reportPlaybackStart('ok', performance.now() - startedAt); // RUM (no-op bila saklar mati)
+      }
     } catch (e: any) {
       // Penolakan play() (DOMException) sudah ditangani playSafe.
       if (e instanceof DOMException) return;
       if (get().current?.id !== item.id) return; // galat item lama tidak menimpa item yang sedang diputar
+      const failReason = playbackFailReason(e); // 4xx (402/403/404) = respons normal, bukan kegagalan platform
+      if (failReason && !resumeMs) reportPlaybackStart('fail', undefined, failReason);
       set({ playing: false, buffering: false, error: e?.status === 402 ? errText().premiumEpisode : e?.message ?? errText().playFailed });
     }
   }

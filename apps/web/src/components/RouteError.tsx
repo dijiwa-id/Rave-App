@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { isRouteErrorResponse, useRouteError } from 'react-router-dom';
+import { reportBoundaryError } from '@/lib/telemetry';
 import { safeGet, safeRemove, safeSet } from '@/lib/storage';
 import { useDict } from '@/lib/i18n';
 
@@ -23,6 +25,10 @@ export function RouteError({ variant = 'fan' }: { variant?: 'fan' | 'b2b' }) {
   const error = useRouteError();
   const d = useDict('common');
   const chunk = isChunkError(error);
+  // Pelapor error web (#37): no-op bila saklar mati. Chunk usang ditangani reload, bukan bug.
+  useEffect(() => {
+    if (!chunk) reportBoundaryError(error);
+  }, [error, chunk]);
   // Render pertama saat chunk gagal: coba reload sekali; jika sudah pernah, tampilkan pesan.
   if (chunk && reloadOnceForChunkError()) return null;
 

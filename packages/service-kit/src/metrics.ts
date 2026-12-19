@@ -28,6 +28,78 @@ function tokenOk(given: string | undefined, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+// ---- Metrik kustom (counter/histogram) berkardinalitas terbatas ----
+// Dipakai gateway (galat upstream), platform (telemetri web) dan alur bisnis. No-op sampai /metrics diaktifkan
+// (installObservability) sehingga tidak ada alokasi di instalasi tanpa scraper.
+const MAX_CUSTOM_SERIES = 300; // per nama metrik
+interface CustomCounter {
+  help: string;
+  series: Map<string, number>;
+}
+interface CustomHist {
+  help: string;
+  buckets: number[];
+  series: Map<string, Series>;
+}
+const customCounters = new Map<string, CustomCounter>();
+const customHists = new Map<string, CustomHist>();
+let collecting = false;
+let customDropped = 0;
+
+const labelKey = (labels: Record<string, string | number>) =>
+  Object.entries(labels)
+    .map(([k, v]) => `${k}="${esc(String(v).slice(0, 80))}"`)
+    .join(',');
+
+export function metricInc(name: string, help: string, labels: Record<string, string | number> = {}, by = 1): void {
+  if (!collecting) return;
+  let m = customCounters.get(name);
+  if (!m) customCounters.set(name, (m = { help, series: new Map() }));
+  const k = labelKey(labels);
+  if (!m.series.has(k) && m.series.size >= MAX_CUSTOM_SERIES) return void customDropped++;
+  m.series.set(k, (m.series.get(k) ?? 0) + by);
+}
+
+export function metricObserve(name: string, help: string, buckets: number[], labels: Record<string, string | number>, value: number): void {
+  if (!collecting || !Number.isFinite(value)) return;
+  let m = customHists.get(name);
+  if (!m) customHists.set(name, (m = { help, buckets, series: new Map() }));
+  const k = labelKey(labels);
+  let s = m.series.get(k);
+  if (!s) {
+    if (m.series.size >= MAX_CUSTOM_SERIES) return void customDropped++;
+    m.series.set(k, (s = { count: 0, sum: 0, buckets: new Array(m.buckets.length).fill(0) }));
+  }
+  s.count++;
+  s.sum += value;
+  const i = m.buckets.findIndex((b) => value <= b);
+  if (i >= 0) s.buckets[i]!++;
+}
+
+/** Hanya untuk pengujian. */
+export function resetCustomMetrics(): void {
+  customCounters.clear();
+  customHists.clear();
+  customDropped = 0;
+  collecting = false;
+}
+
+/**
+ * Alur bisnis-keandalan yang diturunkan dari rute HTTP (tanpa menyentuh kode service): hasil `ok` (<400),
+ * `client_error` (4xx — mis. kuota habis, bukan kegagalan platform) dan `server_error` (5xx — kegagalan nyata).
+ * Alert memakai `server_error`; lihat docs/OPERATIONS.md.
+ */
+export const BUSINESS_FLOWS: Record<string, string> = {
+  'POST /v1/ticketing/orders': 'ticket_checkout',
+  'POST /v1/premium/checkout': 'premium_checkout',
+  'POST /v1/pro/orgs/:orgId/checkout': 'pro_checkout',
+  'POST /v1/finance/invoices/:id/checkout': 'invoice_checkout',
+  'POST /v1/webhooks/pg/midtrans': 'payment_webhook',
+  'POST /v1/webhooks/pg/:provider': 'payment_webhook',
+  'POST /v1/playback/sessions': 'playback_start',
+};
+const flowOutcome = (status: number) => (status >= 500 ? 'server_error' : status >= 400 ? 'client_error' : 'ok');
+
 export interface ObservabilityOptions {
   service: string;
   pool?: pg.Pool;
@@ -52,6 +124,11 @@ export function installObservability(app: FastifyInstance, o: ObservabilityOptio
     return { enabled: false };
   }
   let dropped = 0;
+  customCounters.clear();
+  customHists.clear();
+  customDropped = 0;
+  collecting = true;
+  app.addHook('onClose', async () => void (collecting = false));
 
   const series = new Map<string, Series>();
   const lag: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
@@ -61,6 +138,8 @@ export function installObservability(app: FastifyInstance, o: ObservabilityOptio
   app.addHook('onResponse', (req, reply, done) => {
     const route = req.routeOptions?.url ?? 'unmatched';
     if (route === '/metrics') return done();
+    const flow = BUSINESS_FLOWS[`${req.method} ${route}`];
+    if (flow) metricInc('rave_business_flow_total', 'Permintaan alur bisnis (checkout, webhook pembayaran, mulai playback) menurut hasil.', { flow, outcome: flowOutcome(reply.statusCode) });
     const key = `${req.method}\u0000${route}\u0000${reply.statusCode}`;
     let s = series.get(key);
     if (!s) {
@@ -119,6 +198,20 @@ function render(o: ObservabilityOptions, series: Map<string, Series>, lag: Inter
   g('rave_eventloop_lag_p99_seconds', 'P99 lag event loop.', ns(lag.percentile(99)));
   g('rave_eventloop_lag_max_seconds', 'Lag event loop maksimum.', ns(lag.max));
   g('rave_metrics_series_dropped_total', 'Deret metrik HTTP yang dibuang karena batas kardinalitas.', dropped, 'counter');
+  for (const [name, m] of customCounters) {
+    L.push(`# HELP ${name} ${m.help}`, `# TYPE ${name} counter`);
+    for (const [k, v] of m.series) L.push(`${name}{${svc}${k ? ',' + k : ''}} ${v}`);
+  }
+  for (const [name, m] of customHists) {
+    L.push(`# HELP ${name} ${m.help}`, `# TYPE ${name} histogram`);
+    for (const [k, s] of m.series) {
+      const lbl = `${svc}${k ? ',' + k : ''}`;
+      let cum = 0;
+      m.buckets.forEach((b, i) => L.push(`${name}_bucket{${lbl},le="${b}"} ${(cum += s.buckets[i]!)}`));
+      L.push(`${name}_bucket{${lbl},le="+Inf"} ${s.count}`, `${name}_sum{${lbl}} ${s.sum}`, `${name}_count{${lbl}} ${s.count}`);
+    }
+  }
+  g('rave_metrics_custom_dropped_total', 'Deret metrik kustom yang dibuang karena batas kardinalitas.', customDropped, 'counter');
   if (o.pool) {
     g('rave_db_pool_total', 'Koneksi DB di pool (aktif+idle).', o.pool.totalCount);
     g('rave_db_pool_idle', 'Koneksi DB idle.', o.pool.idleCount);

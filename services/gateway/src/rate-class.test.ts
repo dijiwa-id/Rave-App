@@ -35,6 +35,11 @@ describe('rateClass', () => {
     expect(rateClass('/v1/admin/pro/orders/o1/invoice.pdf')).toBe('pdf');
     expect(rateClass('/v1/premium/orders')).toBe('');
   });
+  it('telemetri web: hanya POST ke ingest', () => {
+    expect(rateClass('/v1/platform/telemetry', 'POST')).toBe('telemetry');
+    expect(rateClass('/v1/platform/telemetry', 'GET')).toBe('');
+    expect(rateClass('/v1/platform/config', 'POST')).toBe('');
+  });
 });
 
 describe('rateMax', () => {
@@ -50,6 +55,7 @@ describe('rateMax', () => {
     expect(rateMax('hls', num)).toBe(6000);
     expect(rateMax('saweria', num)).toBe(120);
     expect(rateMax('pdf', num)).toBe(20);
+    expect(rateMax('telemetry', num)).toBe(60);
   });
   it('registri: batas 5..600, default 30, konsumen gateway', () => {
     const s = SETTINGS_BY_KEY['security.rate_limit_ticket_orders_per_minute'] as any;
