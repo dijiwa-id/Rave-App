@@ -151,12 +151,12 @@ export function AdminNews() {
       />
       <div className="grid gap-5 xl:grid-cols-[minmax(300px,380px)_1fr]">
         <section className="min-w-0">
-          <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label={t.title}>
+          <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label={t.statusFilterAria}>
             {STATUSES.map((s) => (
               <button
                 key={s}
-                role="tab"
-                aria-selected={status === s}
+                type="button"
+                aria-pressed={status === s}
                 onClick={() => setStatus(s)}
                 className={cx('border px-3 py-1.5 text-xs font-bold', status === s ? 'border-b2b-ink bg-b2b-ink text-b2b-on-ink' : 'border-b2b-line text-b2b-muted hover:text-b2b-ink')}
               >

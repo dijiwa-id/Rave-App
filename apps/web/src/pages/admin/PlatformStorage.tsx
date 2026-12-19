@@ -5,7 +5,7 @@ import { ArrowUpDown, Database, DatabaseBackup, Download, HardDrive, Play, Plus,
 import { api, ApiError, fmt } from '@/lib/api';
 import { localeTag, useDict } from '@/lib/i18n';
 import type { Backup, BackupsResponse, BucketName, StorageOverview, StoredFile, StoredFilePage } from '@/lib/types';
-import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Tabs, Textarea, toast, useTabParam } from '@/components/ui';
 import { Empty, QueryState, Table } from '@/components/b2b/common';
 import { BarList, LineChart, SERIES } from '@/components/b2b/charts';
 import { downloadAuthed, fmtBytes, ReadOnlyNote, UsageBar, useIsSuperAdmin, WriteButton } from './Platform';
@@ -15,105 +15,126 @@ import { downloadAuthed, fmtBytes, ReadOnlyNote, UsageBar, useIsSuperAdmin, Writ
 const fileUrl = (bucket: string, key: string) => `/v1/admin/platform/storage/buckets/${bucket}/files/${encodeURIComponent(key)}`;
 
 // ---------- /admin/platform/storage ----------
+const STORAGE_TABS = ['overview', 'database', 'files', 'maintenance'] as const;
+type StorageTab = (typeof STORAGE_TABS)[number];
+
 export function PlatformStorage() {
   const t = useDict('admin').storage;
   const q = useQuery({ queryKey: ['platform-storage'], queryFn: () => api<StorageOverview>('/v1/admin/platform/storage'), refetchInterval: 30_000 });
   const s = q.data;
+  const [tab, setTab] = useTabParam<StorageTab>('tab', STORAGE_TABS, 'overview');
   return (
     <div>
       <PageHeader title={t.title} subtitle={t.subtitle} />
       <ReadOnlyNote />
       <QueryState q={q}>
         {s && (
-          <div className="space-y-6">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <Card title={<span className="flex items-center gap-2"><HardDrive className="size-4" /> {t.disk}</span>} className="xl:col-span-2">
-                <UsageBar value={s.disk.used_pct} warn={s.disk.warn_pct} label={t.usedThreshold(s.disk.warn_pct)} />
-                <dl className="mt-4 grid grid-cols-3 gap-3 text-sm">
-                  <Mini label={t.total} value={fmtBytes(s.disk.total_bytes)} />
-                  <Mini label={t.used} value={fmtBytes(s.disk.used_bytes)} />
-                  <Mini label={t.free} value={fmtBytes(s.disk.free_bytes)} />
-                </dl>
-                <p className="mt-3 truncate font-mono text-xs text-b2b-muted">{s.disk.path}</p>
-              </Card>
-              <Stat label={t.database} value={fmtBytes(s.database.total_bytes)} hint={t.schemaTables(s.database.schemas.length, s.database.schemas.reduce((a, x) => a + x.tables, 0))} />
-              <Card title={<span className="flex items-center gap-2"><Workflow className="size-4" /> {t.busLog}</span>}>
-                <dl className="grid grid-cols-2 gap-3 text-sm">
-                  <Mini label={t.events} value={fmt.num(s.bus.events)} />
-                  <Mini label={t.size} value={fmtBytes(s.bus.bytes)} />
-                  <Mini label={t.oldest} value={fmt.date(s.bus.oldest_at)} />
-                  <Mini label={t.prunable} value={<span className={s.bus.prunable ? 'text-amber-700' : undefined}>{fmt.num(s.bus.prunable)}</span>} />
-                </dl>
-                <p className="mt-3 text-xs text-b2b-muted">
-                  {t.retention(s.retention.bus_days, s.retention.idempotency_days)}{' '}
-                  <Link to="/admin/platform/settings?group=storage" className="font-bold underline">
-                    {t.change}
-                  </Link>
-                </p>
-              </Card>
-            </div>
-
-            <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-              {s.buckets.map((b) => (
-                <Card key={b.name} title={<span className="flex items-center gap-2">{b.name === 'backups' ? <DatabaseBackup className="size-4" /> : b.name === 'branding' ? <Palette className="size-4" /> : <HardDrive className="size-4" />} {t.bucket(b.name)}</span>} action={<Badge>{t.files(fmt.num(b.files))}</Badge>}>
-                  <p className="-mt-2 mb-3 text-sm text-b2b-muted">{b.description}</p>
-                  {b.quota_bytes ? (
-                    <UsageBar value={b.used_pct} warn={90} label={t.ofQuota(fmtBytes(b.bytes), fmtBytes(b.quota_bytes))} />
-                  ) : (
-                    <p className="text-sm">
-                      <strong>{fmtBytes(b.bytes)}</strong> <span className="text-b2b-muted">· {t.noQuota}</span>
-                    </p>
-                  )}
-                  <div className="mt-4">
-                    <BarList data={b.by_type.map((x) => ({ label: `${t.typeGroups[x.type] ?? x.type} · ${t.files(fmt.num(x.files))}`, value: x.bytes }))} format={(n) => fmtBytes(n)} color={b.name === 'backups' ? SERIES[1] : b.name === 'branding' ? SERIES[2] : SERIES[0]} />
+          <Tabs
+            label={t.tabsAria}
+            value={tab}
+            onChange={(id, o) => setTab(id as StorageTab, undefined, o)}
+            tabs={[
+              { id: 'overview', label: t.tabs.overview, render: () => (
+                <div className="space-y-6">
+                  <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                    <Card title={<span className="flex items-center gap-2"><HardDrive className="size-4" /> {t.disk}</span>} className="xl:col-span-2">
+                      <UsageBar value={s.disk.used_pct} warn={s.disk.warn_pct} label={t.usedThreshold(s.disk.warn_pct)} />
+                      <dl className="mt-4 grid grid-cols-3 gap-3 text-sm">
+                        <Mini label={t.total} value={fmtBytes(s.disk.total_bytes)} />
+                        <Mini label={t.used} value={fmtBytes(s.disk.used_bytes)} />
+                        <Mini label={t.free} value={fmtBytes(s.disk.free_bytes)} />
+                      </dl>
+                      <p className="mt-3 truncate font-mono text-xs text-b2b-muted">{s.disk.path}</p>
+                    </Card>
+                    <Stat label={t.database} value={fmtBytes(s.database.total_bytes)} hint={t.schemaTables(s.database.schemas.length, s.database.schemas.reduce((a, x) => a + x.tables, 0))} />
+                    <Card title={<span className="flex items-center gap-2"><Workflow className="size-4" /> {t.busLog}</span>}>
+                      <dl className="grid grid-cols-2 gap-3 text-sm">
+                        <Mini label={t.events} value={fmt.num(s.bus.events)} />
+                        <Mini label={t.size} value={fmtBytes(s.bus.bytes)} />
+                        <Mini label={t.oldest} value={fmt.date(s.bus.oldest_at)} />
+                        <Mini label={t.prunable} value={<span className={s.bus.prunable ? 'text-amber-700' : undefined}>{fmt.num(s.bus.prunable)}</span>} />
+                      </dl>
+                      <p className="mt-3 text-xs text-b2b-muted">
+                        {t.retention(s.retention.bus_days, s.retention.idempotency_days)}{' '}
+                        <Link to="/admin/platform/settings?group=storage" className="font-bold underline">
+                          {t.change}
+                        </Link>
+                      </p>
+                    </Card>
                   </div>
-                  <p className="mt-3 truncate font-mono text-xs text-b2b-muted">{b.path}</p>
-                </Card>
-              ))}
-            </div>
 
-            <TrendCard trend={s.trend} />
-
-            <div className="grid gap-6 lg:grid-cols-2">
-              <section>
-                <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
-                  <Database className="size-4" /> {t.dbPerSchema}
-                </h2>
-                <Table head={[...t.schemaHead]}>
-                  {[...s.database.schemas]
-                    .sort((a, b) => b.bytes - a.bytes)
-                    .map((x) => (
-                      <tr key={x.schema}>
-                        <td className="px-4 py-2.5 font-mono text-xs">{x.schema}</td>
-                        <td className="px-4 py-2.5">{x.service}</td>
-                        <td className="px-4 py-2.5 tabular-nums">{fmtBytes(x.bytes)}</td>
-                        <td className="px-4 py-2.5 tabular-nums">{x.tables}</td>
-                        <td className="px-4 py-2.5 tabular-nums">{fmt.compact(x.rows_est)}</td>
-                      </tr>
+                  <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                    {s.buckets.map((b) => (
+                      <Card key={b.name} title={<span className="flex items-center gap-2">{b.name === 'backups' ? <DatabaseBackup className="size-4" /> : b.name === 'branding' ? <Palette className="size-4" /> : <HardDrive className="size-4" />} {t.bucket(b.name)}</span>} action={<Badge>{t.files(fmt.num(b.files))}</Badge>}>
+                        <p className="-mt-2 mb-3 text-sm text-b2b-muted">{b.description}</p>
+                        {b.quota_bytes ? (
+                          <UsageBar value={b.used_pct} warn={90} label={t.ofQuota(fmtBytes(b.bytes), fmtBytes(b.quota_bytes))} />
+                        ) : (
+                          <p className="text-sm">
+                            <strong>{fmtBytes(b.bytes)}</strong> <span className="text-b2b-muted">· {t.noQuota}</span>
+                          </p>
+                        )}
+                        <div className="mt-4">
+                          <BarList data={b.by_type.map((x) => ({ label: `${t.typeGroups[x.type] ?? x.type} · ${t.files(fmt.num(x.files))}`, value: x.bytes }))} format={(n) => fmtBytes(n)} color={b.name === 'backups' ? SERIES[1] : b.name === 'branding' ? SERIES[2] : SERIES[0]} />
+                        </div>
+                        <p className="mt-3 truncate font-mono text-xs text-b2b-muted">{b.path}</p>
+                      </Card>
                     ))}
-                </Table>
-              </section>
-              <section>
-                <h2 className="mb-3 text-base font-bold">{t.largestTables}</h2>
-                <Table head={[...t.tablesHead]}>
-                  {s.database.largest_tables.map((x) => (
-                    <tr key={`${x.schema}.${x.table}`}>
-                      <td className="px-4 py-2.5 font-mono text-xs">
-                        <span className="text-b2b-muted">{x.schema}.</span>
-                        {x.table}
-                      </td>
-                      <td className="px-4 py-2.5 tabular-nums">{fmtBytes(x.bytes)}</td>
-                      <td className="px-4 py-2.5 tabular-nums">{fmt.compact(x.rows_est)}</td>
-                    </tr>
-                  ))}
-                </Table>
-              </section>
-            </div>
+                  </div>
 
-            <FileBrowser buckets={s.buckets.map((b) => b.name)} />
-            <Orphans />
-            <Maintenance schemas={s.database.schemas.map((x) => x.schema)} prunable={s.bus.prunable} retention={s.retention} />
-          </div>
+                  <TrendCard trend={s.trend} />
+                </div>
+              ) },
+              { id: 'database', label: t.tabs.database, render: () => (
+                <div className="space-y-6">
+                  <div className="grid gap-6 lg:grid-cols-2">
+                    <section>
+                      <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
+                        <Database className="size-4" /> {t.dbPerSchema}
+                      </h2>
+                      <Table head={[...t.schemaHead]}>
+                        {[...s.database.schemas]
+                          .sort((a, b) => b.bytes - a.bytes)
+                          .map((x) => (
+                            <tr key={x.schema}>
+                              <td className="px-4 py-2.5 font-mono text-xs">{x.schema}</td>
+                              <td className="px-4 py-2.5">{x.service}</td>
+                              <td className="px-4 py-2.5 tabular-nums">{fmtBytes(x.bytes)}</td>
+                              <td className="px-4 py-2.5 tabular-nums">{x.tables}</td>
+                              <td className="px-4 py-2.5 tabular-nums">{fmt.compact(x.rows_est)}</td>
+                            </tr>
+                          ))}
+                      </Table>
+                    </section>
+                    <section>
+                      <h2 className="mb-3 text-base font-bold">{t.largestTables}</h2>
+                      <Table head={[...t.tablesHead]}>
+                        {s.database.largest_tables.map((x) => (
+                          <tr key={`${x.schema}.${x.table}`}>
+                            <td className="px-4 py-2.5 font-mono text-xs">
+                              <span className="text-b2b-muted">{x.schema}.</span>
+                              {x.table}
+                            </td>
+                            <td className="px-4 py-2.5 tabular-nums">{fmtBytes(x.bytes)}</td>
+                            <td className="px-4 py-2.5 tabular-nums">{fmt.compact(x.rows_est)}</td>
+                          </tr>
+                        ))}
+                      </Table>
+                    </section>
+                  </div>
+                </div>
+              ) },
+              { id: 'files', label: t.tabs.files, keepMounted: true, render: () => (
+                <div className="space-y-6">
+                  <FileBrowser buckets={s.buckets.map((b) => b.name)} />
+                  <Orphans />
+                </div>
+              ) },
+              { id: 'maintenance', label: t.tabs.maintenance, keepMounted: true, render: () => (
+                   <Maintenance schemas={s.database.schemas.map((x) => x.schema)} prunable={s.bus.prunable} retention={s.retention} />
+              ) },
+            ]}
+          />
         )}
       </QueryState>
     </div>
@@ -142,12 +163,12 @@ function TrendCard({ trend }: { trend: StorageOverview['trend'] }) {
     <Card
       title={d.trendTitle}
       action={
-        <div className="flex flex-wrap gap-1" role="tablist">
+        <div className="flex flex-wrap gap-1" role="group" aria-label={d.trendTitle}>
           {TREND_SERIES.map((k) => (
             <button
               key={k}
-              role="tab"
-              aria-selected={series === k}
+              type="button"
+              aria-pressed={series === k}
               onClick={() => setSeries(k)}
               className={cx('rounded-none px-3 py-1 text-xs font-bold transition', series === k ? 'bg-b2b-ink text-b2b-on-ink' : 'text-b2b-muted hover:bg-b2b-ink/5')}
             >
@@ -218,12 +239,12 @@ function FileBrowser({ buckets }: { buckets: BucketName[] }) {
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-bold">{t.fileBrowser}</h2>
-        <div className="flex gap-1" role="tablist">
+        <div className="flex gap-1" role="group" aria-label={t.bucketAria}>
           {buckets.map((b) => (
             <button
               key={b}
-              role="tab"
-              aria-selected={bucket === b}
+              type="button"
+              aria-pressed={bucket === b}
               onClick={() => setBucket(b)}
               className={cx('rounded-none px-3 py-1 text-xs font-bold transition', bucket === b ? 'bg-b2b-ink text-b2b-on-ink' : 'border border-b2b-line bg-b2b-card text-b2b-muted hover:text-b2b-ink')}
             >

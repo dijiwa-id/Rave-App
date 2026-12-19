@@ -8,7 +8,7 @@ import { downloadAuthed as downloadFile } from '@/lib/download';
 import { dict, localeTag, useDict } from '@/lib/i18n';
 import type { AdminUser, BusOverview, DeadLetter, Me, PlatformOverview } from '@/lib/types';
 import { isSuperAdmin, useAuth } from '@/stores/auth';
-import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Textarea, toast, type ButtonProps } from '@/components/ui';
+import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Tabs, Textarea, toast, useTabParam, type ButtonProps } from '@/components/ui';
 import { Empty, QueryState, Table } from '@/components/b2b/common';
 
 // Super Admin (docs/API.md §9): dasbor platform, event bus, tim admin. Pengaturan & storage di file terpisah.
@@ -255,11 +255,15 @@ function MiniStat({ label, value }: { label: string; value: ReactNode }) {
 }
 
 // ---------- /admin/platform/bus ----------
+const BUS_TABS = ['overview', 'dead'] as const;
+type BusTab = (typeof BUS_TABS)[number];
+
 export function PlatformBus() {
   const t = useDict('admin').bus;
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['platform-bus'], queryFn: () => api<BusOverview>('/v1/admin/platform/bus'), refetchInterval: 10_000 });
   const [busy, setBusy] = useState<string | null>(null);
+  const [tab, setTab] = useTabParam<BusTab>('tab', BUS_TABS, 'overview');
   const keyOf = (d: DeadLetter) => `${d.group}:${d.event_id}`;
   async function run<T>(id: string, fn: () => Promise<T>, ok: string | ((r: T) => string)) {
     setBusy(id);
@@ -289,91 +293,99 @@ export function PlatformBus() {
       <ReadOnlyNote />
       <QueryState q={q}>
         {d && (
-          <div className="space-y-8">
-            <div className="grid gap-6 lg:grid-cols-2">
-              <section>
-                <h2 className="mb-3 text-base font-bold">{t.topics}</h2>
-                {d.topics.length ? (
-                  <Table head={[...t.topicsHead]}>
-                    {d.topics.map((tp) => (
-                      <tr key={tp.topic}>
-                        <td className="px-4 py-2.5 font-mono text-xs">{tp.topic}</td>
-                        <td className="px-4 py-2.5 tabular-nums">{fmt.num(tp.events)}</td>
-                        <td className="px-4 py-2.5 whitespace-nowrap">{fmt.dateTime(tp.last_at)}</td>
-                      </tr>
-                    ))}
-                  </Table>
-                ) : (
-                  <Empty title={t.noEvents} />
-                )}
-              </section>
-              <section>
-                <h2 className="mb-3 text-base font-bold">{t.consumers}</h2>
-                {d.consumers.length ? (
-                  <Table head={[...t.consumersHead]}>
-                    {d.consumers.map((c) => (
-                      <tr key={`${c.group}:${c.topic}`} className={c.lag > 0 ? 'bg-amber-500/5' : undefined}>
-                        <td className="px-4 py-2.5 font-bold">{c.group}</td>
-                        <td className="px-4 py-2.5 font-mono text-xs">{c.topic}</td>
-                        <td className="px-4 py-2.5 tabular-nums">{fmt.num(c.last_seq)}</td>
-                        <td className="px-4 py-2.5 tabular-nums">{fmt.num(c.head_seq)}</td>
-                        <td className="px-4 py-2.5">{c.lag > 0 ? <Badge tone={c.lag > 100 ? 'red' : 'amber'}>{fmt.num(c.lag)}</Badge> : <span className="text-emerald-700">0</span>}</td>
-                      </tr>
-                    ))}
-                  </Table>
-                ) : (
-                  <Empty title={t.noConsumers} />
-                )}
-              </section>
-            </div>
-
-            <section>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="flex items-center gap-2 text-base font-bold">
-                  {t.deadLetters} <Badge tone={d.dead_letters.length ? 'red' : 'green'}>{d.dead_letters.length}</Badge>
-                </h2>
-                {d.dead_letters.length > 0 && (
-                  <WriteButton variant="ink" size="sm" icon={<RefreshCw className="size-4" />} loading={busy === 'all'} onClick={retryAll}>
-                    {t.retryAll}
-                  </WriteButton>
-                )}
-              </div>
-              {d.dead_letters.length ? (
-                <Table head={[...t.deadHead]}>
-                  {d.dead_letters.map((x) => (
-                    <tr key={keyOf(x)} className="align-top">
-                      <td className="px-4 py-2.5 font-bold">{x.group}</td>
-                      <td className="px-4 py-2.5 font-mono text-xs">{x.topic}</td>
-                      <td className="px-4 py-2.5 font-mono text-xs" title={x.event_id}>
-                        {x.event_id.slice(0, 8)}…
-                      </td>
-                      <td className="px-4 py-2.5 tabular-nums">{x.attempts}</td>
-                      <td className="px-4 py-2.5 whitespace-nowrap">{fmt.dateTime(x.failed_at)}</td>
-                      <td className="max-w-sm px-4 py-2.5">
-                        <details>
-                          <summary className="cursor-pointer truncate text-xs text-red-600">{x.error.split('\n')[0]}</summary>
-                          <pre className="mt-2 max-h-60 overflow-auto rounded-none bg-b2b-bg p-2 font-mono text-xs whitespace-pre-wrap">{x.error}</pre>
-                        </details>
-                      </td>
-                      <td className="px-4 py-2.5 text-xs whitespace-nowrap">{x.retry_requested_at ? <Badge tone="blue">{fmt.dateTime(x.retry_requested_at)}</Badge> : '—'}</td>
-                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                        <div className="flex justify-end gap-2">
-                          <WriteButton size="sm" variant="ink" loading={busy === keyOf(x)} onClick={() => retry(x)}>
-                            {t.retry}
-                          </WriteButton>
-                          <WriteButton size="sm" variant="outline-ink" aria-label={t.deleteAria} disabled={busy === keyOf(x)} onClick={() => remove(x)}>
-                            <Trash2 className="size-4" />
-                          </WriteButton>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </Table>
-              ) : (
-                <Empty title={t.noDeadTitle} body={t.noDeadBody} />
-              )}
-            </section>
-          </div>
+          <Tabs
+            label={t.tabsAria}
+            value={tab}
+            onChange={(id, o) => setTab(id as BusTab, undefined, o)}
+            tabs={[
+              { id: 'overview', label: t.tabs.overview, render: () => (
+                  <div className="grid gap-6 lg:grid-cols-2">
+                    <section>
+                      <h2 className="mb-3 text-base font-bold">{t.topics}</h2>
+                      {d.topics.length ? (
+                        <Table head={[...t.topicsHead]}>
+                          {d.topics.map((tp) => (
+                            <tr key={tp.topic}>
+                              <td className="px-4 py-2.5 font-mono text-xs">{tp.topic}</td>
+                              <td className="px-4 py-2.5 tabular-nums">{fmt.num(tp.events)}</td>
+                              <td className="px-4 py-2.5 whitespace-nowrap">{fmt.dateTime(tp.last_at)}</td>
+                            </tr>
+                          ))}
+                        </Table>
+                      ) : (
+                        <Empty title={t.noEvents} />
+                      )}
+                    </section>
+                    <section>
+                      <h2 className="mb-3 text-base font-bold">{t.consumers}</h2>
+                      {d.consumers.length ? (
+                        <Table head={[...t.consumersHead]}>
+                          {d.consumers.map((c) => (
+                            <tr key={`${c.group}:${c.topic}`} className={c.lag > 0 ? 'bg-amber-500/5' : undefined}>
+                              <td className="px-4 py-2.5 font-bold">{c.group}</td>
+                              <td className="px-4 py-2.5 font-mono text-xs">{c.topic}</td>
+                              <td className="px-4 py-2.5 tabular-nums">{fmt.num(c.last_seq)}</td>
+                              <td className="px-4 py-2.5 tabular-nums">{fmt.num(c.head_seq)}</td>
+                              <td className="px-4 py-2.5">{c.lag > 0 ? <Badge tone={c.lag > 100 ? 'red' : 'amber'}>{fmt.num(c.lag)}</Badge> : <span className="text-emerald-700">0</span>}</td>
+                            </tr>
+                          ))}
+                        </Table>
+                      ) : (
+                        <Empty title={t.noConsumers} />
+                      )}
+                    </section>
+                  </div>
+              ) },
+              { id: 'dead', label: t.tabs.dead, badge: d.dead_letters.length, render: () => (
+                  <section>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                      <h2 className="flex items-center gap-2 text-base font-bold">
+                        {t.deadLetters} <Badge tone={d.dead_letters.length ? 'red' : 'green'}>{d.dead_letters.length}</Badge>
+                      </h2>
+                      {d.dead_letters.length > 0 && (
+                        <WriteButton variant="ink" size="sm" icon={<RefreshCw className="size-4" />} loading={busy === 'all'} onClick={retryAll}>
+                          {t.retryAll}
+                        </WriteButton>
+                      )}
+                    </div>
+                    {d.dead_letters.length ? (
+                      <Table head={[...t.deadHead]}>
+                        {d.dead_letters.map((x) => (
+                          <tr key={keyOf(x)} className="align-top">
+                            <td className="px-4 py-2.5 font-bold">{x.group}</td>
+                            <td className="px-4 py-2.5 font-mono text-xs">{x.topic}</td>
+                            <td className="px-4 py-2.5 font-mono text-xs" title={x.event_id}>
+                              {x.event_id.slice(0, 8)}…
+                            </td>
+                            <td className="px-4 py-2.5 tabular-nums">{x.attempts}</td>
+                            <td className="px-4 py-2.5 whitespace-nowrap">{fmt.dateTime(x.failed_at)}</td>
+                            <td className="max-w-sm px-4 py-2.5">
+                              <details>
+                                <summary className="cursor-pointer truncate text-xs text-red-600">{x.error.split('\n')[0]}</summary>
+                                <pre className="mt-2 max-h-60 overflow-auto rounded-none bg-b2b-bg p-2 font-mono text-xs whitespace-pre-wrap">{x.error}</pre>
+                              </details>
+                            </td>
+                            <td className="px-4 py-2.5 text-xs whitespace-nowrap">{x.retry_requested_at ? <Badge tone="blue">{fmt.dateTime(x.retry_requested_at)}</Badge> : '—'}</td>
+                            <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                              <div className="flex justify-end gap-2">
+                                <WriteButton size="sm" variant="ink" loading={busy === keyOf(x)} onClick={() => retry(x)}>
+                                  {t.retry}
+                                </WriteButton>
+                                <WriteButton size="sm" variant="outline-ink" aria-label={t.deleteAria} disabled={busy === keyOf(x)} onClick={() => remove(x)}>
+                                  <Trash2 className="size-4" />
+                                </WriteButton>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </Table>
+                    ) : (
+                      <Empty title={t.noDeadTitle} body={t.noDeadBody} />
+                    )}
+                  </section>
+              ) },
+            ]}
+          />
         )}
       </QueryState>
     </div>

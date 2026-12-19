@@ -5,7 +5,7 @@ import { AlertTriangle, Calculator, CheckCircle2, Download, Info, Lock, Send, Se
 import { api, fmt } from '@/lib/api';
 import type { RoyaltyPeriod, RoyaltyPeriodDetail } from '@/lib/types';
 import { can, isSuperAdmin, useAuth } from '@/stores/auth';
-import { Badge, Button, Card, confirmDialog, cx, Field, Input, PageHeader, Stat, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, confirmDialog, cx, Field, Input, PageHeader, Stat, Tabs, Textarea, toast, useTabParam } from '@/components/ui';
 import { QueryState, Table } from '@/components/b2b/common';
 import { serviceHref } from '@/lib/raveServices';
 import { useDict } from '@/lib/i18n';
@@ -85,7 +85,7 @@ function NewPeriod({ period, label, onDone }: { period: string; label: string; o
   const [busy, setBusy] = useState(false);
   return (
     <Button
-      className="mt-3 h-auto w-full py-2 whitespace-normal"
+      className="mt-3 h-auto w-full py-2 text-center !whitespace-normal"
       variant="ink"
       size="sm"
       icon={<Calculator className="size-4" />}
@@ -109,6 +109,9 @@ function NewPeriod({ period, label, onDone }: { period: string; label: string; o
   );
 }
 
+const ROYALTY_TABS = ['process', 'tracks', 'statements', 'unclaimed'] as const;
+type RoyaltyTab = (typeof ROYALTY_TABS)[number];
+
 function Workspace({ period, manage, t }: { period: string; manage: boolean; t: Dict }) {
   const qc = useQueryClient();
   const user = useAuth((s) => s.user);
@@ -119,6 +122,7 @@ function Workspace({ period, manage, t }: { period: string; manage: boolean; t: 
   const [premium, setPremium] = useState(0);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [tab, setTab] = useTabParam<RoyaltyTab>('tab', ROYALTY_TABS, 'process');
   const selfComputed = !!p?.computed?.by_id && p.computed.by_id === user?.id && !isSuperAdmin(user);
   useEffect(() => {
     if (!p) return;
@@ -198,175 +202,189 @@ function Workspace({ period, manage, t }: { period: string; manage: boolean; t: 
             <Stat label={t.kpi.excluded} value={fmt.num(p.excluded.streams)} hint={`${p.excluded.listeners} pendengar`} />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            {/* Input & aksi */}
-            <Card title={t.inputs}>
-              <div className="space-y-4">
-                <p className={cx('text-xs', p.revenue.source === 'estimate' ? 'text-amber-500' : 'text-b2b-muted')}>{t.premiumAuto(fmt.idr(p.revenue.premium_auto), p.revenue.source === 'billing')}</p>
-                {p.reopened && <p className="text-xs text-b2b-muted">{t.reopenedNote(p.reopened.count, p.reopened.by ?? '—')}</p>}
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={override} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setOverride(e.target.checked)} /> {t.premiumOverride}
-                </label>
-                {override && (
-                  <Field label={t.premium}>
-                    <Input type="number" min={0} step={1000} value={premium} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setPremium(Math.max(0, Number(e.target.value) || 0))} />
-                  </Field>
-                )}
-                <Field label={t.ads} hint={t.adsHint}>
-                  <Input type="number" min={0} step={10000} value={ads} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setAds(Math.max(0, Number(e.target.value) || 0))} />
-                </Field>
-                <Field label={t.note}>
-                  <Textarea rows={2} maxLength={1000} value={note} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setNote(e.target.value)} />
-                </Field>
-                {manage && (
-                  <div className="flex flex-wrap gap-2">
-                    {p.status === 'DRAFT' && (
-                      <>
-                        <Button
-                          variant="outline-ink"
-                          size="sm"
-                          icon={<Calculator className="size-4" />}
-                          loading={busy === 'compute'}
-                          onClick={() => act('compute', () => api(`/v1/admin/royalty/periods/${period}/compute`, { body: { ad_revenue_idr: ads, premium_revenue_idr: override ? premium : null, note: note || undefined } }), t.computed)}
-                        >
-                          {t.compute}
-                        </Button>
-                        <Button
-                          variant="ink"
-                          size="sm"
-                          icon={<Lock className="size-4" />}
-                          loading={busy === 'approve'}
-                          disabled={selfComputed}
-                          onClick={async () => {
-                            if (!(await confirmDialog({ title: t.approveTitle(monthLabel(period)), body: t.approveBody, confirmLabel: t.approve }))) return;
-                            await act('approve', () => api(`/v1/admin/royalty/periods/${period}/approve`, { body: {} }), t.approved);
-                          }}
-                        >
-                          {t.approve}
-                        </Button>
-                      </>
+          <Tabs
+            label={t.tabsAria}
+            value={tab}
+            onChange={(id, o) => setTab(id as RoyaltyTab, undefined, o)}
+            tabs={[
+              { id: 'process', label: t.tabs.process, keepMounted: true, render: () => (<>
+              <div className="grid gap-6 lg:grid-cols-2">
+                {/* Input & aksi */}
+                <Card title={t.inputs}>
+                  <div className="space-y-4">
+                    <p className={cx('text-xs', p.revenue.source === 'estimate' ? 'text-amber-500' : 'text-b2b-muted')}>{t.premiumAuto(fmt.idr(p.revenue.premium_auto), p.revenue.source === 'billing')}</p>
+                    {p.reopened && <p className="text-xs text-b2b-muted">{t.reopenedNote(p.reopened.count, p.reopened.by ?? '—')}</p>}
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={override} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setOverride(e.target.checked)} /> {t.premiumOverride}
+                    </label>
+                    {override && (
+                      <Field label={t.premium}>
+                        <Input type="number" min={0} step={1000} value={premium} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setPremium(Math.max(0, Number(e.target.value) || 0))} />
+                      </Field>
                     )}
-                    {p.status === 'APPROVED' && (
-                      <>
-                        <Button variant="outline-ink" size="sm" icon={<Undo2 className="size-4" />} loading={busy === 'reopen'} onClick={() => act('reopen', () => api(`/v1/admin/royalty/periods/${period}/reopen`, { body: {} }), t.reopened)}>
-                          {t.reopen}
-                        </Button>
-                        <Button
-                          variant="ink"
-                          size="sm"
-                          icon={<Send className="size-4" />}
-                          loading={busy === 'publish'}
-                          onClick={async () => {
-                            if (!(await confirmDialog({ title: t.publishTitle(monthLabel(period)), body: t.publishBody(p.statements.length, fmt.idr(p.statements.reduce((a, s) => a + s.payable, 0))), confirmLabel: t.publish, danger: true }))) return;
-                            await act('publish', () => api(`/v1/admin/royalty/periods/${period}/publish`, { body: {} }), t.published);
-                          }}
-                        >
-                          {t.publish}
-                        </Button>
-                      </>
+                    <Field label={t.ads} hint={t.adsHint}>
+                      <Input type="number" min={0} step={10000} value={ads} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setAds(Math.max(0, Number(e.target.value) || 0))} />
+                    </Field>
+                    <Field label={t.note}>
+                      <Textarea rows={2} maxLength={1000} value={note} disabled={p.status !== 'DRAFT' || !manage} onChange={(e) => setNote(e.target.value)} />
+                    </Field>
+                    {manage && (
+                      <div className="flex flex-wrap gap-2">
+                        {p.status === 'DRAFT' && (
+                          <>
+                            <Button
+                              variant="outline-ink"
+                              size="sm"
+                              icon={<Calculator className="size-4" />}
+                              loading={busy === 'compute'}
+                              onClick={() => act('compute', () => api(`/v1/admin/royalty/periods/${period}/compute`, { body: { ad_revenue_idr: ads, premium_revenue_idr: override ? premium : null, note: note || undefined } }), t.computed)}
+                            >
+                              {t.compute}
+                            </Button>
+                            <Button
+                              variant="ink"
+                              size="sm"
+                              icon={<Lock className="size-4" />}
+                              loading={busy === 'approve'}
+                              disabled={selfComputed}
+                              onClick={async () => {
+                                if (!(await confirmDialog({ title: t.approveTitle(monthLabel(period)), body: t.approveBody, confirmLabel: t.approve }))) return;
+                                await act('approve', () => api(`/v1/admin/royalty/periods/${period}/approve`, { body: {} }), t.approved);
+                              }}
+                            >
+                              {t.approve}
+                            </Button>
+                          </>
+                        )}
+                        {p.status === 'APPROVED' && (
+                          <>
+                            <Button variant="outline-ink" size="sm" icon={<Undo2 className="size-4" />} loading={busy === 'reopen'} onClick={() => act('reopen', () => api(`/v1/admin/royalty/periods/${period}/reopen`, { body: {} }), t.reopened)}>
+                              {t.reopen}
+                            </Button>
+                            <Button
+                              variant="ink"
+                              size="sm"
+                              icon={<Send className="size-4" />}
+                              loading={busy === 'publish'}
+                              onClick={async () => {
+                                if (!(await confirmDialog({ title: t.publishTitle(monthLabel(period)), body: t.publishBody(p.statements.length, fmt.idr(p.statements.reduce((a, s) => a + s.payable, 0))), confirmLabel: t.publish, danger: true }))) return;
+                                await act('publish', () => api(`/v1/admin/royalty/periods/${period}/publish`, { body: {} }), t.published);
+                              }}
+                            >
+                              {t.publish}
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     )}
+                    {p.status === 'DRAFT' && selfComputed && <p className="text-xs text-amber-500">{t.selfApprove}</p>}
+                    {p.lmkn_missing.length > 0 && (
+                      <p className="border border-amber-500/70 bg-amber-500/10 p-2 text-xs text-b2b-ink">
+                        {t.lmknMissing(p.lmkn_missing.join(', '))}{' '}
+                        {isSuperAdmin(user) && (
+                          <Link className="font-bold underline" to={serviceHref('royalty')}>
+                            {t.settings}
+                          </Link>
+                        )}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2 border-t border-dashed border-b2b-line pt-3">
+                      <span className="text-xs font-bold text-b2b-muted uppercase">{t.exports}</span>
+                      <button className="inline-flex items-center gap-1 text-xs font-bold underline" onClick={() => exp('lines')}>
+                        <Download className="size-3.5" /> {t.exportLines}
+                      </button>
+                      <button className="inline-flex items-center gap-1 text-xs font-bold underline" onClick={() => exp('lmkn')}>
+                        <Download className="size-3.5" /> {t.exportLmkn}
+                      </button>
+                      <button className="inline-flex items-center gap-1 text-xs font-bold underline" onClick={() => exp('usage')}>
+                        <Download className="size-3.5" /> {t.exportUsage}
+                      </button>
+                    </div>
                   </div>
-                )}
-                {p.status === 'DRAFT' && selfComputed && <p className="text-xs text-amber-500">{t.selfApprove}</p>}
-                {p.lmkn_missing.length > 0 && (
-                  <p className="border border-amber-500/70 bg-amber-500/10 p-2 text-xs text-b2b-ink">
-                    {t.lmknMissing(p.lmkn_missing.join(', '))}{' '}
-                    {isSuperAdmin(user) && (
-                      <Link className="font-bold underline" to={serviceHref('royalty')}>
-                        {t.settings}
-                      </Link>
-                    )}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2 border-t border-dashed border-b2b-line pt-3">
-                  <span className="text-xs font-bold text-b2b-muted uppercase">{t.exports}</span>
-                  <button className="inline-flex items-center gap-1 text-xs font-bold underline" onClick={() => exp('lines')}>
-                    <Download className="size-3.5" /> {t.exportLines}
-                  </button>
-                  <button className="inline-flex items-center gap-1 text-xs font-bold underline" onClick={() => exp('lmkn')}>
-                    <Download className="size-3.5" /> {t.exportLmkn}
-                  </button>
-                  <button className="inline-flex items-center gap-1 text-xs font-bold underline" onClick={() => exp('usage')}>
-                    <Download className="size-3.5" /> {t.exportUsage}
-                  </button>
-                </div>
+                </Card>
+
+                <Card title={t.anomalies}>
+                  {!p.anomalies.length ? (
+                    <p className="text-sm text-b2b-muted">{t.noAnomalies}</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {p.anomalies.map((a, i) => (
+                        <li key={i} className={cx('flex gap-2 border p-2.5 text-sm', a.severity === 'warn' ? 'border-amber-500/70 bg-amber-500/10 text-b2b-ink' : 'border-b2b-line text-b2b-ink')}>
+                          {a.severity === 'warn' ? <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" /> : <Info className="mt-0.5 size-4 shrink-0" />}
+                          <span>
+                            {a.message}
+                            {a.ref && <span className="block text-xs opacity-70">{p.top_tracks.find((x) => x.track_id === a.ref)?.title ?? ''}</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
               </div>
-            </Card>
-
-            <Card title={t.anomalies}>
-              {!p.anomalies.length ? (
-                <p className="text-sm text-b2b-muted">{t.noAnomalies}</p>
-              ) : (
-                <ul className="space-y-2">
-                  {p.anomalies.map((a, i) => (
-                    <li key={i} className={cx('flex gap-2 border p-2.5 text-sm', a.severity === 'warn' ? 'border-amber-500/70 bg-amber-500/10 text-b2b-ink' : 'border-b2b-line text-b2b-ink')}>
-                      {a.severity === 'warn' ? <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" /> : <Info className="mt-0.5 size-4 shrink-0" />}
-                      <span>
-                        {a.message}
-                        {a.ref && <span className="block text-xs opacity-70">{p.top_tracks.find((x) => x.track_id === a.ref)?.title ?? ''}</span>}
-                      </span>
-                    </li>
+              </>) },
+              { id: 'tracks', label: t.tabs.tracks, render: () => (
+              <Card title={t.topTracks}>
+                <Table head={[t.col.track, t.col.streams, t.col.listeners, t.col.perStream, t.col.total, t.col.held]}>
+                  {p.top_tracks.slice(0, 25).map((r) => (
+                    <tr key={r.track_id}>
+                      <td>
+                        <span className="font-semibold">{r.title}</span>
+                        <span className="block text-xs text-b2b-muted">
+                          {r.artist_name}
+                          {r.isrc ? ` · ${r.isrc}` : ''}
+                        </span>
+                      </td>
+                      <td className="tabular-nums">{fmt.num(r.streams)}</td>
+                      <td className="tabular-nums">{fmt.num(r.listeners)}</td>
+                      <td className="tabular-nums">{r.per_stream == null ? '—' : fmt.idr(r.per_stream)}</td>
+                      <td className="font-semibold tabular-nums">{fmt.idr(r.total)}</td>
+                      <td>{r.held_reason ? <Badge tone="amber">{t.heldBadge}</Badge> : <Badge tone="green">OK</Badge>}</td>
+                    </tr>
                   ))}
-                </ul>
-              )}
-            </Card>
-          </div>
-
-          <Card title={t.topTracks}>
-            <Table head={[t.col.track, t.col.streams, t.col.listeners, t.col.perStream, t.col.total, t.col.held]}>
-              {p.top_tracks.slice(0, 25).map((r) => (
-                <tr key={r.track_id}>
-                  <td>
-                    <span className="font-semibold">{r.title}</span>
-                    <span className="block text-xs text-b2b-muted">
-                      {r.artist_name}
-                      {r.isrc ? ` · ${r.isrc}` : ''}
-                    </span>
-                  </td>
-                  <td className="tabular-nums">{fmt.num(r.streams)}</td>
-                  <td className="tabular-nums">{fmt.num(r.listeners)}</td>
-                  <td className="tabular-nums">{r.per_stream == null ? '—' : fmt.idr(r.per_stream)}</td>
-                  <td className="font-semibold tabular-nums">{fmt.idr(r.total)}</td>
-                  <td>{r.held_reason ? <Badge tone="amber">{t.heldBadge}</Badge> : <Badge tone="green">OK</Badge>}</td>
-                </tr>
-              ))}
-            </Table>
-          </Card>
-
-          <Card title={t.statements(p.statements.length)}>
-            <Table head={[t.col.party, t.col.tracks, t.col.gross, t.col.reserve, t.col.tax, t.col.payable, t.col.carry]}>
-              {p.statements.map((s) => (
-                <tr key={s.party_key}>
-                  <td>
-                    <span className="font-semibold">{s.party_name}</span>
-                    <span className="block text-xs text-b2b-muted">{s.party_type === 'org' ? 'Org' : 'Akun'}</span>
-                  </td>
-                  <td className="tabular-nums">{s.tracks}</td>
-                  <td className="tabular-nums">{fmt.idr(s.gross)}</td>
-                  <td className="tabular-nums text-b2b-muted">{fmt.idr(s.reserve)}</td>
-                  <td className="tabular-nums text-b2b-muted">{fmt.idr(s.withholding)}</td>
-                  <td className="font-bold tabular-nums">{fmt.idr(s.payable)}</td>
-                  <td className="tabular-nums text-b2b-muted">{s.carry_out ? fmt.idr(s.carry_out) : '—'}</td>
-                </tr>
-              ))}
-            </Table>
-          </Card>
-
-          {p.unclaimed_parties.length > 0 && (
-            <Card title={t.unclaimed}>
-              <p className="mb-3 text-xs text-b2b-muted">{t.unclaimedHint}</p>
-              <Table head={[t.col.party, t.col.email, t.col.tracks, t.col.total]}>
-                {p.unclaimed_parties.map((u) => (
-                  <tr key={u.party_email}>
-                    <td className="font-semibold">{u.party_name}</td>
-                    <td>{u.party_email}</td>
-                    <td className="tabular-nums">{u.tracks}</td>
-                    <td className="tabular-nums">{fmt.idr(u.total)}</td>
-                  </tr>
-                ))}
-              </Table>
-            </Card>
-          )}
+                </Table>
+              </Card>
+              ) },
+              { id: 'statements', label: t.tabs.statements, badge: p.statements.length, render: () => (
+              <Card title={t.statements(p.statements.length)}>
+                <Table head={[t.col.party, t.col.tracks, t.col.gross, t.col.reserve, t.col.tax, t.col.payable, t.col.carry]}>
+                  {p.statements.map((s) => (
+                    <tr key={s.party_key}>
+                      <td>
+                        <span className="font-semibold">{s.party_name}</span>
+                        <span className="block text-xs text-b2b-muted">{s.party_type === 'org' ? 'Org' : 'Akun'}</span>
+                      </td>
+                      <td className="tabular-nums">{s.tracks}</td>
+                      <td className="tabular-nums">{fmt.idr(s.gross)}</td>
+                      <td className="tabular-nums text-b2b-muted">{fmt.idr(s.reserve)}</td>
+                      <td className="tabular-nums text-b2b-muted">{fmt.idr(s.withholding)}</td>
+                      <td className="font-bold tabular-nums">{fmt.idr(s.payable)}</td>
+                      <td className="tabular-nums text-b2b-muted">{s.carry_out ? fmt.idr(s.carry_out) : '—'}</td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+              ) },
+              ...(p.unclaimed_parties.length > 0
+                ? [
+                    { id: 'unclaimed', label: t.tabs.unclaimed, badge: p.unclaimed_parties.length, render: () => (
+              <Card title={t.unclaimed}>
+                <p className="mb-3 text-xs text-b2b-muted">{t.unclaimedHint}</p>
+                <Table head={[t.col.party, t.col.email, t.col.tracks, t.col.total]}>
+                  {p.unclaimed_parties.map((u) => (
+                    <tr key={u.party_email}>
+                      <td className="font-semibold">{u.party_name}</td>
+                      <td>{u.party_email}</td>
+                      <td className="tabular-nums">{u.tracks}</td>
+                      <td className="tabular-nums">{fmt.idr(u.total)}</td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+                    ) },
+                  ]
+                : []),
+            ]}
+          />
         </div>
       )}
     </QueryState>

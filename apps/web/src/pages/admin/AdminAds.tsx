@@ -11,7 +11,7 @@ import { IMAGE_ACCEPT, uploadFile } from '@/lib/upload';
 import { dict, useDict } from '@/lib/i18n';
 import type { AdsOverview, AdSimulateInput, AdSimulateResult, Campaign, CampaignInput, CampaignStatus, Me, SettingsResponse } from '@/lib/types';
 import { isSuperAdmin, useAuth } from '@/stores/auth';
-import { Badge, Button, Card, cx, Field, Input, Label, Modal, PageHeader, Select, Stat, Textarea, toast, useDialogFocus } from '@/components/ui';
+import { Badge, Button, Card, cx, Field, Input, Label, Modal, PageHeader, Select, Stat, Tabs, Textarea, toast, useDialogFocus, useTabParam, type TabDef } from '@/components/ui';
 import { CITIES, Empty, genreName, GENRES, QueryState, Table } from '@/components/b2b/common';
 import { BarList, LineChart, SERIES } from '@/components/b2b/charts';
 import { AdCard, type AdCardCreative } from '@/components/ads/AdCard';
@@ -89,15 +89,15 @@ function toCreative(c: Pick<Campaign, 'type' | 'advertiser' | 'title' | 'body' |
   };
 }
 
-function Tabs<T extends string>({ value, options, onChange, size = 'md' }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; size?: 'sm' | 'md' }) {
+/** Pilihan ringkas (filter/rentang) di dalam konten — bukan navigasi tab. */
+function Segmented<T extends string>({ value, options, onChange, label, size = 'md' }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string; size?: 'sm' | 'md' }) {
   return (
-    <div className="flex flex-wrap gap-1" role="tablist">
+    <div className="flex flex-wrap gap-1" role="group" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
-          role="tab"
-          aria-selected={value === o.value}
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cx(
             'rounded-none font-bold transition',
@@ -118,10 +118,14 @@ const TAB_KEYS: Tab[] = ['overview', 'campaigns', 'policy'];
 
 export function AdminAds() {
   const t = useDict('admin').ads;
-  const TABS: { value: Tab; label: string }[] = TAB_KEYS.map((value) => ({ value, label: t.tabs[value] }));
-  const [params, setParams] = useSearchParams();
-  const tab = (TAB_KEYS.some((v) => v === params.get('tab')) ? params.get('tab') : 'overview') as Tab;
+  // `?tab=` lama (overview|campaigns|policy) tetap dikenali; nilai tak dikenal → Ringkasan.
+  const [tab, setTab] = useTabParam<Tab>('tab', TAB_KEYS, 'overview');
   const [editing, setEditing] = useState<Campaign | 'new' | null>(null);
+  const tabs: TabDef[] = [
+    { id: 'overview', label: t.tabs.overview, render: () => <Overview /> },
+    { id: 'campaigns', label: t.tabs.campaigns, render: () => <Campaigns onEdit={setEditing} /> },
+    { id: 'policy', label: t.tabs.policy, keepMounted: true, render: () => <Policy /> }, // simulator berdraf
+  ];
   return (
     <div>
       <PageHeader
@@ -133,12 +137,7 @@ export function AdminAds() {
           </Button>
         }
       />
-      <div className="mb-6 border-b border-b2b-line pb-3">
-        <Tabs value={tab} options={TABS} onChange={(v) => setParams({ tab: v }, { replace: true })} />
-      </div>
-      {tab === 'overview' && <Overview />}
-      {tab === 'campaigns' && <Campaigns onEdit={setEditing} />}
-      {tab === 'policy' && <Policy />}
+      <Tabs label={t.tabsAria} value={tab} onChange={(id, o) => setTab(id as Tab, undefined, o)} tabs={tabs} />
       {editing && <CampaignEditor campaign={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -164,8 +163,9 @@ function Overview() {
             <p className="text-sm text-b2b-muted">
               {t.breaksEvaluated(fmt.num(k.breaks), days)}
             </p>
-            <Tabs
+            <Segmented
               size="sm"
+              label={d.ads.rangeAria}
               value={days}
               onChange={setDays}
               options={[
@@ -191,7 +191,7 @@ function Overview() {
             <Card
               className="lg:col-span-3"
               title={t.dailyTrend}
-              action={<Tabs size="sm" value={series} onChange={setSeries} options={DAY_SERIES.map((s) => ({ value: s, label: t.series[s] }))} />}
+              action={<Segmented size="sm" label={d.ads.seriesAria} value={series} onChange={setSeries} options={DAY_SERIES.map((s) => ({ value: s, label: t.series[s] }))} />}
             >
               <LineChart data={o.by_day.map((x) => ({ x: x.date, y: x[series] }))} label={t.series[series]} color={SERIES[idx]} />
             </Card>
@@ -290,7 +290,7 @@ function Campaigns({ onEdit }: { onEdit: (c: Campaign) => void }) {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Tabs size="sm" value={status} onChange={(v) => setParams(v ? { tab: 'campaigns', status: v } : { tab: 'campaigns' }, { replace: true })} options={filters} />
+        <Segmented size="sm" label={ad.statusAria} value={status} onChange={(v) => setParams(v ? { tab: 'campaigns', status: v } : { tab: 'campaigns' }, { replace: true })} options={filters} />
         {!reviewer && <p className="text-xs text-b2b-muted">{t.reviewersNote}</p>}
       </div>
       <QueryState q={q} empty={q.data && !q.data.data.length ? <Empty title={t.emptyTitle} body={status ? t.emptyStatus : t.emptyFirst} /> : undefined}>
