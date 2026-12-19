@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AdCard, BRAND_GRADIENT } from '@/components/ads/AdCard';
 import { setting, usePlatformConfig } from '@/lib/platform';
-import { abortAdBreak, currentAd, useAds } from '@/stores/ads';
+import { abortAdBreak, currentAd, registerAdSurface, useAds } from '@/stores/ads';
 import { useAuth } from '@/stores/auth';
 import { cx } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
@@ -31,6 +31,9 @@ export function AdBreakOverlay() {
   const cta = useAdCta();
   const nav = useNavigate();
   const d = useDict('common');
+
+  // Overlay terlihat selama ter-mount.
+  useEffect(() => registerAdSurface(true).unregister, []);
 
   const anonymous = setting<boolean>(cfg, 'ads.anonymous_enabled', true) !== false;
   useEffect(() => useAds.getState().setEnabled(enabled), [enabled]);

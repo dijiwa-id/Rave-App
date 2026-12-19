@@ -44,6 +44,21 @@ const AD_STALL_TICKS = 8; // ~8 dtk tanpa kemajuan → lanjut sebagai kartu bert
 let lastTick = 0;
 let finishBreak: (() => void) | null = null;
 
+// ---- Permukaan iklan terlihat ----
+// Iklan hanya boleh diminta/diputar (dan impresi dikirim) bila ada permukaan yang benar-benar menampilkannya:
+// AdBreakOverlay (selalu terlihat selama ter-mount) atau kartu hero landing (terlihat di viewport).
+const visibleSurfaces = new Set<symbol>();
+/** Daftarkan permukaan iklan; `setVisible(true/false)` dipanggil saat keterlihatannya berubah. Kembalikan fungsi lepas. */
+export function registerAdSurface(initiallyVisible = false): { setVisible: (v: boolean) => void; unregister: () => void } {
+  const id = Symbol('ad-surface');
+  if (initiallyVisible) visibleSurfaces.add(id);
+  return {
+    setVisible: (v) => void (v ? visibleSurfaces.add(id) : visibleSurfaces.delete(id)),
+    unregister: () => void visibleSurfaces.delete(id),
+  };
+}
+export const adSurfaceVisible = () => visibleSurfaces.size > 0;
+
 function sendEvent(id: string, event: AdImpressionEvent) {
   void api(`/v1/ads/impressions/${id}/events`, { body: { event } }).catch(() => {});
 }
@@ -204,7 +219,8 @@ export const anonymousAdsOn = () => {
  * Tidak pernah reject.
  */
 export async function runAdBreak(next: Playable): Promise<void> {
-  if (!eligible() || useAds.getState().busy) return;
+  // Tanpa permukaan iklan terlihat → lewati jeda ini (seperti no_fill): tanpa permintaan, tanpa impresi.
+  if (!eligible() || useAds.getState().busy || !adSurfaceVisible()) return;
   useAds.setState({ busy: true });
   const body: AdBreakRequest = {
     placement: next.kind === 'episode' ? 'podcast_preroll' : 'between_tracks',
@@ -224,7 +240,7 @@ export async function runAdBreak(next: Playable): Promise<void> {
   } catch {
     res = null;
   }
-  if (!res?.ads?.length || !eligible()) {
+  if (!res?.ads?.length || !eligible() || !adSurfaceVisible()) {
     useAds.setState({ busy: false });
     return;
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useReducedMotion } from 'motion/react';
@@ -11,7 +11,7 @@ import { canSeekNow, setting, usePlatformConfig } from '@/lib/platform';
 import { useDict } from '@/lib/i18n';
 import { useAdCta } from '@/layouts/AdBreak';
 import { useAuth } from '@/stores/auth';
-import { currentAd, useAds } from '@/stores/ads';
+import { currentAd, registerAdSurface, useAds } from '@/stores/ads';
 import { trackToPlayable, usePlayer, type Playable } from '@/stores/player';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rave-primary';
@@ -134,10 +134,11 @@ function HeroAd() {
   const canSkip = ad.skippable_after_s != null && active.elapsedMs >= ad.skippable_after_s * 1000;
   const paused = active.paused;
   return (
-    <section aria-label={d.breakRegion} aria-live="polite">
+    <section aria-label={d.breakRegion}>
+      <p className="mb-2 text-[11px] leading-snug font-semibold text-white/70">{d.breakNotice}</p>
       <div className="flex items-center gap-3">
         <HeroCover src={ad.image_url} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1" aria-live="polite">
           <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-primary uppercase">{ad.label === 'Iklan' ? d.ad : ad.label}</p>
           <p className="truncate text-sm font-bold text-white">{ad.title}</p>
           <p className="truncate text-xs text-white/70">{ad.advertiser}</p>
@@ -149,7 +150,7 @@ function HeroAd() {
             <div className="h-full bg-rave-primary" style={{ width: `${Math.min(100, (active.elapsedMs / (ad.duration_s * 1000)) * 100)}%` }} />
           </div>
         </div>
-        <div className="flex justify-between font-label text-[11px] font-bold tabular-nums text-white/60">
+        <div className="flex justify-between font-label text-[11px] font-bold tabular-nums text-white/60" aria-hidden>
           <span>{paused ? d.paused : mmss(active.elapsedMs)}</span>
           <span>{mmss(left * 1000)}</span>
         </div>
@@ -171,10 +172,20 @@ function HeroAd() {
         )}
         {ad.skippable_after_s != null && (
           <button type="button" disabled={!canSkip} onClick={() => useAds.getState().skip()} className={`ml-auto min-h-10 px-2 font-label text-xs font-bold text-white/80 uppercase disabled:opacity-60 ${FOCUS}`}>
-            {canSkip ? d.skip : d.skipIn(Math.ceil((ad.skippable_after_s ?? 0) - active.elapsedMs / 1000))}
+            {canSkip ? d.skip : (
+              <>
+                <span aria-hidden>{d.skipIn(Math.ceil((ad.skippable_after_s ?? 0) - active.elapsedMs / 1000))}</span>
+                <span className="sr-only">{d.skip}</span>
+              </>
+            )}
           </button>
         )}
       </div>
+      {!ad.is_house && (
+        <Link to="/premium" className={`mt-2 block text-center text-xs font-semibold text-white/70 hover:text-white hover:underline ${FOCUS}`}>
+          {d.goPremium}
+        </Link>
+      )}
     </section>
   );
 }
@@ -200,7 +211,7 @@ function PlayerSkeleton() {
  * putar/jeda, dan progress selalu sama dengan bar pemutar & bagian lain. Pemutaran hanya karena klik pengguna.
  * Aturan anonim (pratinjau 30 dtk, iklan) ditegakkan oleh store yang sama.
  */
-export function HeroPlayer({ fallback }: { fallback: ReactNode }) {
+function HeroPlayerCard({ fallback }: { fallback: ReactNode }) {
   const d = useDict('public').heroVisual;
   const anon = useAuth((s) => !s.accessToken);
   const popular = usePopularTracks();
@@ -298,5 +309,28 @@ export function HeroPlayer({ fallback }: { fallback: ReactNode }) {
         </p>
       </div>
     </section>
+  );
+}
+
+/** Pembungkus: mendaftarkan kartu sebagai permukaan iklan; "terlihat" bila ≥ ~50% di viewport (stores/ads.ts melewati jeda iklan bila tidak ada). */
+export function HeroPlayer({ fallback }: { fallback: ReactNode }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = boxRef.current;
+    const surface = registerAdSurface(false);
+    let io: IntersectionObserver | null = null;
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver((es) => surface.setVisible(es[es.length - 1].isIntersecting), { threshold: 0.5 });
+      io.observe(el);
+    } else surface.setVisible(true);
+    return () => {
+      io?.disconnect();
+      surface.unregister();
+    };
+  }, []);
+  return (
+    <div ref={boxRef}>
+      <HeroPlayerCard fallback={fallback} />
+    </div>
   );
 }
