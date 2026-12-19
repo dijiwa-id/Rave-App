@@ -176,13 +176,15 @@ export default function Checkin() {
     if (tab === 'scan' || !id) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
       const w = wedge.current;
       const now = Date.now();
       if (e.key === 'Enter') {
         const p = w.buf;
         w.buf = '';
         if (p.length >= 8) {
+          // Enter milik scanner: jangan sampai juga "mengklik" tombol tab yang sedang fokus (membatalkan pindah ke Pindai).
+          e.preventDefault();
           queue.current.push(p);
           void drain();
           setTab('scan', undefined, { replace: true });
