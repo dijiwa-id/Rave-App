@@ -261,7 +261,7 @@ export async function sendWhatsAppWith(s: { provider: string; get: (k: string) =
       if (!res.ok) {
         const g = parseGraphError(res.status, text, token);
         logger.warn({ channel: 'whatsapp', provider: 'meta', to: mask(phone.e164), status: g.status, code: g.code, subcode: g.subcode, retryable: g.retryable }, 'whatsapp ditolak provider');
-        throw new DeliveryError(`provider HTTP ${g.status}${g.code ? ` (kode ${g.code})` : ''}: ${g.message}`, g.retryable);
+        throw new DeliveryError(`provider HTTP ${g.status}${g.code ? ` (code ${g.code})` : ''}: ${g.message}`, g.retryable);
       }
       let r: any = {};
       try {
