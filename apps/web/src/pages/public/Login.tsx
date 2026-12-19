@@ -304,7 +304,7 @@ export default function Login() {
     }
     const next = params.get('next');
     // Tanpa ?next: pilihan "Masuk sebagai" artis/promotor → dasbornya (tanpa org → onboarding org di sana);
-    // pendengar → Super Admin ke dasbor platform, admin ke Back Office, lainnya ke aplikasi dengar.
+    // pendengar → Super Admin & admin ke dasbor utama /admin, lainnya ke aplikasi dengar.
     const roleHome = isSuperAdmin(t.user) ? '/admin' : t.user.roles.includes('admin') ? '/admin' : '/app';
     const home = as === 'fan' ? roleHome : INTENTS.find((i) => i.id === as)!.home;
     nav(!t.user.onboarded ? `/onboarding?next=${encodeURIComponent(next || home)}` : next || home, { replace: true });

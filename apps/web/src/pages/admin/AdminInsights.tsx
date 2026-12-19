@@ -164,7 +164,8 @@ function KpiCard({ id, value, label, basis, info, to, hint, icon, size = 'md', a
             calm ? 'text-b2b-muted' : 'text-b2b-ink',
           )}
         >
-          {value}
+          <span aria-hidden={full && full !== value ? true : undefined}>{value}</span>
+          {full && full !== value && <span className="sr-only">{full}</span>}
         </p>
         {to && <ArrowRight className="mb-0.5 size-4 shrink-0 text-b2b-muted transition group-hover:translate-x-0.5 group-hover:text-b2b-ink motion-reduce:transition-none" aria-hidden />}
       </div>
