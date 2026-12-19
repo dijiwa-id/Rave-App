@@ -31,6 +31,8 @@
     "./news": "./src/news.ts",
     "./share": "./src/share.ts",
     "./offline": "./src/offline.ts",
-    "./offline-plays": "./src/offline-plays.ts"
+    "./offline-plays": "./src/offline-plays.ts",
+    "./geo-id": "./src/geo-id.ts",
+    "./insights": "./src/insights.ts"
   }
 }

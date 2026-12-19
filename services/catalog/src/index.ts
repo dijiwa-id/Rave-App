@@ -1,6 +1,7 @@
 import { createService, config, type ServiceContext } from '@rave/service-kit';
 import type { FastifyInstance } from 'fastify';
 import { adminRoutes, scheduledReleaseJob } from './admin.js';
+import { insightRoutes } from './insights.js';
 import { consumers, listenersDecayJob } from './consumers.js';
 import { publicRoutes } from './routes.js';
 import { reportRoutes } from './reports.js';
@@ -21,6 +22,7 @@ async function routes(app: FastifyInstance, ctx: ServiceContext) {
   await adminRoutes(app, ctx);
   await podcastRoutes(app, ctx);
   await reportRoutes(app, ctx);
+  await insightRoutes(app, ctx);
   await shareRoutes(app, ctx);
   await offlineRoutes(app, ctx);
 }

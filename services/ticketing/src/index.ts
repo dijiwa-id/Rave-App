@@ -1,6 +1,7 @@
 import { createService, config } from '@rave/service-kit';
 import { completeEventsJob, consumers, expireJob, refundCancelledJob } from './consumers.js';
 import { reportRoutes } from './reports.js';
+import { insightRoutes } from './insights.js';
 import { routes } from './routes.js';
 import { admitJob, purgeJob } from './waiting-room.js';
 import { userExportRoutes } from './user-export.js';
@@ -15,6 +16,7 @@ const svc = createService({
     await routes(app, ctx);
     userExportRoutes(app, ctx);
     await reportRoutes(app, ctx);
+    await insightRoutes(app, ctx);
   },
   consumers,
   jobs: [expireJob, completeEventsJob, refundCancelledJob, admitJob, purgeJob],

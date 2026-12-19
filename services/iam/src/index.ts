@@ -2,6 +2,7 @@ import { createService, config } from '@rave/service-kit';
 import { routes } from './routes.js';
 import { adminRoutes } from './admin.js';
 import { reportRoutes } from './reports.js';
+import { dailyActiveJob, insightRoutes } from './insights.js';
 import { privacyRoutes } from './privacy.js';
 import { seed } from './seed.js';
 import { oauthRoutes } from './oauth.js';
@@ -23,6 +24,7 @@ const svc = createService({
     await verificationRoutes(app, ctx);
     await deviceRoutes(app, ctx);
     await reportRoutes(app, ctx);
+    await insightRoutes(app, ctx);
     await premiumRoutes(app, ctx);
     await privacyRoutes(app, ctx);
   },
@@ -64,6 +66,7 @@ const svc = createService({
     },
     // S1 (P-7): masa Premium berakhir alami → iam.user.member_changed (EXPIRED) sekali → playback cabut lisensi offline.
     memberExpiryJob,
+    dailyActiveJob,
     premiumHousekeepingJob,
   ],
   stats: async ({ db }) =>

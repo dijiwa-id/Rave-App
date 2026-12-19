@@ -70,3 +70,48 @@ export function fakeDb(handler: SqlHandler) {
   } as unknown as Db;
   return { db, events, queries };
 }
+
+/**
+ * Harness Postgres ASLI untuk uji handler (hanya bila RAVE_PG_TEST_URL): schema acak + migrasi service, lalu `register` dipasang
+ * pada `testApp`. Panggil `close()` di afterAll (menghapus schema).
+ */
+export async function pgTestHarness(prefix: string, migrationsDir: URL, register: (app: FastifyInstance, ctx: { db: Db }) => Promise<void> | void) {
+  const { default: pg } = await import('pg');
+  const { migrate } = await import('./db.js');
+  const schema = `${prefix}_${process.pid}_${Date.now()}`;
+  const pool = new pg.Pool({ connectionString: process.env.RAVE_PG_TEST_URL, max: 6, options: `-c search_path=${schema},public` });
+  await pool.query(`CREATE SCHEMA ${schema}`);
+  const db = {
+    pool,
+    schema,
+    query: async (sql: string, params?: unknown[]) => (await pool.query(sql, params as any[])).rows,
+    one: async (sql: string, params?: unknown[]) => (await pool.query(sql, params as any[])).rows[0] ?? null,
+    tx: async (fn: (c: any) => Promise<unknown>) => {
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        const out = await fn(c);
+        await c.query('COMMIT');
+        return out;
+      } catch (e) {
+        await c.query('ROLLBACK');
+        throw e;
+      } finally {
+        c.release();
+      }
+    },
+    close: async () => pool.end(),
+  } as unknown as Db;
+  await migrate(db, migrationsDir, () => {});
+  const app = await testApp((a) => register(a, { db }));
+  return {
+    app,
+    db,
+    q: async (sql: string, params: unknown[] = []) => (await pool.query(sql, params)).rows as any[],
+    get: async (url: string) => (await app.inject({ method: 'GET', url, headers: await serviceHeaders('test') })).json(),
+    close: async () => {
+      await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await pool.end();
+    },
+  };
+}
