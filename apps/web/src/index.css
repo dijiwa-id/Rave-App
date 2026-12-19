@@ -2694,3 +2694,13 @@ h2 {
 @media (prefers-reduced-motion: reduce) {
   .rave-cassette:hover .rave-cassette__reel { animation: none; }
 }
+
+/* Peta dasbor Super Admin (#120): aturan tema B2B `main :is(img, video, canvas, svg) { max-width: 100% }` membuat kanvas heat (di pane
+   berukuran 0) jadi 0 px sehingga titik panas tak terlihat. Leaflet sendiri hanya menetralkan <svg>/<img>. */
+.insights-map canvas {
+  max-width: none !important;
+  max-height: none !important;
+}
+.insights-map .leaflet-control-attribution {
+  color: #1f1f1f;
+}

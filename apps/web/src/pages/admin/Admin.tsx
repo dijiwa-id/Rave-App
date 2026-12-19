@@ -19,6 +19,7 @@ import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 
 
 // Tab Premium dimuat terpisah (hanya bila dibuka).
+const AdminInsights = lazy(() => import('./AdminInsights'));
 const PremiumUserPanel = lazy(() => import('./AdminPremium').then((m) => ({ default: m.PremiumUserPanel })));
 
 type AdminNavItem = B2BNavItem & { perms?: AdminPermission[]; superOnly?: boolean };
@@ -107,7 +108,19 @@ export function AdminLayout() {
   );
 }
 
+/** Beranda /admin: Super Admin = dasbor insight (#120); peran lain tetap kartu antrean di bawah. */
 export function AdminDashboard() {
+  const user = useAuth((s) => s.user);
+  if (isSuperAdmin(user))
+    return (
+      <Suspense fallback={<div className="h-96 animate-pulse bg-b2b-ink/10" aria-hidden />}>
+        <AdminInsights />
+      </Suspense>
+    );
+  return <StaffDashboard />;
+}
+
+function StaffDashboard() {
   const user = useAuth((s) => s.user);
   const d = useDict('admin');
   const t = d.dashboard;
