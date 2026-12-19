@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 
 /**
  * Pemindai QR kamera untuk gate check-in (#26 tahap 2). Memakai BarcodeDetector bawaan (Chrome/Edge/Android) bila ada;
@@ -41,10 +41,13 @@ export function QrCameraScanner({
   onScan,
   labels,
   cooldownMs = 3000,
+  lastRef,
 }: {
   onScan: (payload: string) => void;
   labels: { denied: string; unavailable: string; hint: string };
   cooldownMs?: number;
+  /** Cooldown scan terakhir milik pemanggil — bertahan saat pemindai dimatikan/dinyalakan ulang (mis. pindah tab). */
+  lastRef?: MutableRefObject<{ payload: string; at: number }>;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -56,7 +59,7 @@ export function QrCameraScanner({
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
-    const last = { payload: '', at: 0 };
+    const last = lastRef?.current ?? { payload: '', at: 0 };
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) return setError(labels.unavailable);
       try {

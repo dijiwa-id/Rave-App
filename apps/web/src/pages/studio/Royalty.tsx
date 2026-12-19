@@ -5,12 +5,14 @@ import { AlertTriangle, ChevronDown, Download, Info, Printer, Wallet } from 'luc
 import { api, fmt } from '@/lib/api';
 import type { Release, RoyaltyOverview, RoyaltyStatementDetail } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
-import { Badge, Button, Card, cx, PageHeader, Stat, toast } from '@/components/ui';
+import { Badge, Button, Card, cx, PageHeader, Stat, Tabs, toast, useTabParam, type TabDef } from '@/components/ui';
 import { downloadText, QueryState, Table, useCurrentArtist } from '@/components/b2b/common';
 import { BarList, LineChart, SERIES } from '@/components/b2b/charts';
 import { useDict } from '@/lib/i18n';
 
 type Dict = ReturnType<typeof useDict<'b2b'>>['royalty'];
+type RoyaltyTab = 'overview' | 'statements';
+const ROYALTY_TABS: readonly RoyaltyTab[] = ['overview', 'statements'];
 const monthLabel = (p: string, opts: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' }) => fmt.date(`${p}-15T00:00:00Z`, opts);
 
 /** Artist Studio → Royalti: statement bulanan per org artis (atau akun pribadi untuk pihak split perorangan). */
@@ -18,6 +20,7 @@ export default function Royalty() {
   const t = useDict('b2b').royalty;
   const artist = useCurrentArtist();
   const user = useAuth((s) => s.user);
+  const [tab, setTab] = useTabParam<RoyaltyTab>('tab', ROYALTY_TABS, 'overview');
   const [mine, setMine] = useState(false);
   const partyId = mine ? user?.id : artist?.id;
   const q = useQuery({
@@ -72,50 +75,73 @@ export default function Royalty() {
 
             {d.held_tracks.length > 0 && <HeldBanner d={d} t={t} artistId={mine ? undefined : (artist?.artist_id ?? undefined)} />}
 
-            <div className="grid gap-6 lg:grid-cols-3">
-              <Card className="lg:col-span-2" title={t.trend}>
-                {d.data.length ? (
-                  <LineChart data={[...d.data].reverse().map((r) => ({ x: monthLabel(r.period, { month: 'short', year: '2-digit' }), y: r.gross }))} label={t.gross} format={fmt.idrShort} color={SERIES[0]} />
-                ) : (
-                  <p className="text-sm text-b2b-muted">{t.emptyBody}</p>
-                )}
-              </Card>
-              <Card title={t.nextTitle(monthLabel(d.next.period))}>
-                {d.next.status && <Badge tone="amber">{t.nextStatus[d.next.status]}</Badge>}
-                <p className="mt-2 text-sm text-b2b-muted">{t.nextBody(d.next.statement_day)}</p>
-                <HowItWorks d={d} t={t} />
-              </Card>
-            </div>
+            <Tabs
+              label={t.tabs.aria}
+              value={tab}
+              onChange={(id, o) => setTab(id as RoyaltyTab, undefined, o)}
+              tabs={
+                [
+                  {
+                    id: 'overview',
+                    label: t.tabs.overview,
+                    render: () => (
+                      <div className="grid gap-6 lg:grid-cols-3">
+                        <Card className="lg:col-span-2" title={t.trend}>
+                          {d.data.length ? (
+                            <LineChart data={[...d.data].reverse().map((r) => ({ x: monthLabel(r.period, { month: 'short', year: '2-digit' }), y: r.gross }))} label={t.gross} format={fmt.idrShort} color={SERIES[0]} />
+                          ) : (
+                            <p className="text-sm text-b2b-muted">{t.emptyBody}</p>
+                          )}
+                        </Card>
+                        <Card title={t.nextTitle(monthLabel(d.next.period))}>
+                          {d.next.status && <Badge tone="amber">{t.nextStatus[d.next.status]}</Badge>}
+                          <p className="mt-2 text-sm text-b2b-muted">{t.nextBody(d.next.statement_day)}</p>
+                          <HowItWorks d={d} t={t} />
+                        </Card>
+                      </div>
+                    ),
+                  },
+                  {
+                    id: 'statements',
+                    label: t.tabs.statements,
+                    badge: d.data.length,
+                    render: () => (
+                      <div className="space-y-6">
+                        <Card title={t.statements}>
+                          {!d.data.length ? (
+                            <div className="py-6 text-center">
+                              <p className="font-bold">{t.empty}</p>
+                              <p className="mx-auto mt-1 max-w-md text-sm text-b2b-muted">{t.emptyBody}</p>
+                            </div>
+                          ) : (
+                            <Table head={[t.col.period, t.col.streams, t.col.gross, t.col.reserve, t.col.tax, t.col.payable, t.col.carry, '']}>
+                              {d.data.map((r) => (
+                                <tr key={r.period} className={cx(open === r.period && 'bg-b2b-bg')}>
+                                  <td className="font-semibold whitespace-nowrap">{monthLabel(r.period)}</td>
+                                  <td className="tabular-nums">{fmt.num(r.streams)}</td>
+                                  <td className="tabular-nums">{fmt.idr(r.gross)}</td>
+                                  <td className="tabular-nums text-b2b-muted">− {fmt.idr(r.reserve)}</td>
+                                  <td className="tabular-nums text-b2b-muted">− {fmt.idr(r.withholding)}</td>
+                                  <td className="font-bold tabular-nums">{fmt.idr(r.payable)}</td>
+                                  <td className="tabular-nums text-b2b-muted">{r.carry_out ? fmt.idr(r.carry_out) : '—'}</td>
+                                  <td className="text-right">
+                                    <button className="inline-flex items-center gap-1 text-xs font-bold underline" aria-expanded={open === r.period} onClick={() => setOpen(open === r.period ? null : r.period)}>
+                                      {t.view} <ChevronDown className={cx('size-3.5 transition', open === r.period && 'rotate-180')} />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </Table>
+                          )}
+                        </Card>
 
-            <Card title={t.statements}>
-              {!d.data.length ? (
-                <div className="py-6 text-center">
-                  <p className="font-bold">{t.empty}</p>
-                  <p className="mx-auto mt-1 max-w-md text-sm text-b2b-muted">{t.emptyBody}</p>
-                </div>
-              ) : (
-                <Table head={[t.col.period, t.col.streams, t.col.gross, t.col.reserve, t.col.tax, t.col.payable, t.col.carry, '']}>
-                  {d.data.map((r) => (
-                    <tr key={r.period} className={cx(open === r.period && 'bg-b2b-bg')}>
-                      <td className="font-semibold whitespace-nowrap">{monthLabel(r.period)}</td>
-                      <td className="tabular-nums">{fmt.num(r.streams)}</td>
-                      <td className="tabular-nums">{fmt.idr(r.gross)}</td>
-                      <td className="tabular-nums text-b2b-muted">− {fmt.idr(r.reserve)}</td>
-                      <td className="tabular-nums text-b2b-muted">− {fmt.idr(r.withholding)}</td>
-                      <td className="font-bold tabular-nums">{fmt.idr(r.payable)}</td>
-                      <td className="tabular-nums text-b2b-muted">{r.carry_out ? fmt.idr(r.carry_out) : '—'}</td>
-                      <td className="text-right">
-                        <button className="inline-flex items-center gap-1 text-xs font-bold underline" aria-expanded={open === r.period} onClick={() => setOpen(open === r.period ? null : r.period)}>
-                          {t.view} <ChevronDown className={cx('size-3.5 transition', open === r.period && 'rotate-180')} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </Table>
-              )}
-            </Card>
-
-            {open && partyId && <StatementDetail period={open} partyId={partyId} t={t} />}
+                        {open && partyId && <StatementDetail period={open} partyId={partyId} t={t} />}
+                      </div>
+                    ),
+                  },
+                ] satisfies TabDef[]
+              }
+            />
           </div>
         )}
       </QueryState>

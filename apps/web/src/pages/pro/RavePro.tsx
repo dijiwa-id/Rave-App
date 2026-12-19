@@ -1,11 +1,12 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, CalendarClock, Check, ChevronDown, FileDown, Minus, Receipt, Sparkles, TrendingDown } from 'lucide-react';
 import { api, fmt, forceRefresh } from '@/lib/api';
 import { downloadAuthed } from '@/lib/download';
 import type { BillingCycle, Me, OrgClaim, ProCatalog, ProOrgState, ProPlan, ProQuote, ProSubscription } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
-import { Badge, Button, Card, cx, Dialog, DialogButton, Field, Input, PageHeader, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, cx, Dialog, DialogButton, Field, Input, PageHeader, Tabs, Textarea, toast, useTabParam, type TabDef } from '@/components/ui';
 import { QueryState, Table, useCurrentArtist, useCurrentPromotor } from '@/components/b2b/common';
 import { PayInvoice } from '@/components/b2b/PayInvoice';
 import { ProBadge } from '@/components/b2b/ProBadge';
@@ -65,12 +66,17 @@ export function PromotorPro() {
 }
 
 type Action = { plan: ProPlan; cycle: BillingCycle } | null;
+type ProTab = 'plans' | 'billing' | 'faq';
+const PRO_TABS: readonly ProTab[] = ['plans', 'billing', 'faq'];
 
 function RavePro({ org, picker }: { org: OrgClaim; picker?: ReactNode }) {
   const d = useDict('b2b').pro;
   const qc = useQueryClient();
   const key = ['pro', org.id];
   const q = useQuery({ queryKey: key, queryFn: () => api<ProOrgState>(`/v1/pro/orgs/${org.id}`) });
+  // Kembali dari Midtrans (?invoice=) → langsung ke Tagihan agar PayInvoice/useInvoiceSync berjalan seperti semula.
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useTabParam<ProTab>('tab', PRO_TABS, sp.get('invoice') ? 'billing' : 'plans');
   const [cycle, setCycle] = useState<BillingCycle>('YEARLY');
   const [action, setAction] = useState<Action>(null);
   const reload = async () => {
@@ -80,6 +86,15 @@ function RavePro({ org, picker }: { org: OrgClaim; picker?: ReactNode }) {
   const st = q.data;
   const sub = st?.subscription?.entitled ? st.subscription : null;
   const cat = st?.catalog;
+  // Ada invoice menunggu bayar & tab belum dipilih → buka Tagihan sekali (replace, tanpa loop).
+  const autoBilling = useRef(false);
+  const hasTabParam = sp.has('tab');
+  const pendingId = st?.pending_order?.invoice ? st.pending_order.id : null;
+  useEffect(() => {
+    if (!pendingId || hasTabParam || autoBilling.current) return;
+    autoBilling.current = true;
+    setTab('billing', undefined, { replace: true });
+  }, [pendingId, hasTabParam, setTab]);
   const side: 'promotor' | 'artist' = org.type === 'PROMOTOR' || org.type === 'VENUE' ? 'promotor' : 'artist';
 
   return (
@@ -96,60 +111,89 @@ function RavePro({ org, picker }: { org: OrgClaim; picker?: ReactNode }) {
 
             <StatusCard st={st} sub={sub} d={d} onChanged={reload} />
 
-            {st.pending_order?.invoice && (
-              <Card title={<span className="flex items-center gap-2"><Receipt className="size-4" /> {st.pending_order.kind === 'RENEWAL' ? d.pending.renewal : d.pending.title}</span>}>
-                <p className="mb-3 text-sm text-b2b-muted">{d.pending.body}</p>
-                <PayInvoice
-                  invoice={st.pending_order.invoice}
-                  onPaid={async () => {
-                    toast.success(d.checkout.paid);
-                    // Aktivasi lewat event; tunggu sebentar agar status & profil terbaru terbaca.
-                    for (let i = 0; i < 8; i++) {
-                      await new Promise((r) => setTimeout(r, 750));
-                      const s = await api<ProOrgState>(`/v1/pro/orgs/${org.id}`);
-                      if (!s.pending_order) break;
-                    }
-                    await reload();
-                  }}
-                />
-              </Card>
+            {st.pending_order?.invoice && tab !== 'billing' && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-500/70 bg-amber-500/10 p-3 text-sm text-b2b-ink" role="status">
+                <span className="flex items-center gap-2 font-semibold">
+                  <Receipt className="size-4" aria-hidden /> {d.tabs.pendingNotice}
+                </span>
+                <Button variant="ink" size="sm" onClick={() => setTab('billing')}>
+                  {d.tabs.pendingGo}
+                </Button>
+              </div>
             )}
 
-            {st.eligible && (
-              <section aria-labelledby="pro-plans">
-                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-                  <h2 id="pro-plans" className="text-xl font-extrabold text-b2b-ink">{d.choosePlan}</h2>
-                  <CycleToggle value={cycle} onChange={setCycle} discount={cat.yearly_discount_pct} d={d} />
-                </div>
-                <div className={cx('grid gap-4', cat.plans.length === 3 ? 'lg:grid-cols-3' : 'md:grid-cols-2')}>
-                  {cat.plans.map((p) => (
-                    <PlanCard
-                      key={p.plan}
-                      p={p}
-                      cat={cat}
-                      cycle={cycle}
-                      sub={sub}
-                      featured={p.plan === 'PRO'}
-                      disabled={!st.can_manage || (!cat.enabled && !sub)}
-                      onSelect={() => setAction({ plan: p.plan, cycle })}
-                      d={d}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            <div className="grid gap-6 lg:grid-cols-5">
-              <div className="lg:col-span-3">
-                <Calculator cat={cat} side={side} d={d} />
-              </div>
-              <div className="lg:col-span-2">
-                <Faq d={d} />
-              </div>
-            </div>
-
-            <CompareTable cat={cat} d={d} />
-            <History st={st} d={d} orgId={org.id} canDownload={org.role === 'OWNER' || org.role === 'ADMIN' || org.role === 'FINANCE'} />
+            <Tabs
+              label={d.tabs.aria}
+              value={tab}
+              onChange={(id, o) => setTab(id as ProTab, undefined, o)}
+              tabs={
+                [
+                  {
+                    id: 'plans',
+                    label: d.tabs.plans,
+                    render: () => (
+                      <div className="space-y-6">
+                        {st.eligible && (
+                          <section aria-labelledby="pro-plans">
+                            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                              <h2 id="pro-plans" className="text-xl font-extrabold text-b2b-ink">{d.choosePlan}</h2>
+                              <CycleToggle value={cycle} onChange={setCycle} discount={cat.yearly_discount_pct} d={d} />
+                            </div>
+                            <div className={cx('grid gap-4', cat.plans.length === 3 ? 'lg:grid-cols-3' : 'md:grid-cols-2')}>
+                              {cat.plans.map((p) => (
+                                <PlanCard
+                                  key={p.plan}
+                                  p={p}
+                                  cat={cat}
+                                  cycle={cycle}
+                                  sub={sub}
+                                  featured={p.plan === 'PRO'}
+                                  disabled={!st.can_manage || (!cat.enabled && !sub)}
+                                  onSelect={() => setAction({ plan: p.plan, cycle })}
+                                  d={d}
+                                />
+                              ))}
+                            </div>
+                          </section>
+                        )}
+                        <Calculator cat={cat} side={side} d={d} />
+                        <CompareTable cat={cat} d={d} />
+                      </div>
+                    ),
+                  },
+                  {
+                    id: 'billing',
+                    label: d.tabs.billing,
+                    badge: st.pending_order ? 1 : undefined,
+                    keepMounted: true, // pembayaran invoice yang sedang berjalan tidak boleh terputus saat pindah tab
+                    render: () => (
+                      <div className="space-y-6">
+                        {st.pending_order?.invoice && (
+                          <Card title={<span className="flex items-center gap-2"><Receipt className="size-4" /> {st.pending_order.kind === 'RENEWAL' ? d.pending.renewal : d.pending.title}</span>}>
+                            <p className="mb-3 text-sm text-b2b-muted">{d.pending.body}</p>
+                            <PayInvoice
+                              invoice={st.pending_order.invoice}
+                              onPaid={async () => {
+                                toast.success(d.checkout.paid);
+                                // Aktivasi lewat event; tunggu sebentar agar status & profil terbaru terbaca.
+                                for (let i = 0; i < 8; i++) {
+                                  await new Promise((r) => setTimeout(r, 750));
+                                  const s = await api<ProOrgState>(`/v1/pro/orgs/${org.id}`);
+                                  if (!s.pending_order) break;
+                                }
+                                await reload();
+                              }}
+                            />
+                          </Card>
+                        )}
+                        <History st={st} d={d} orgId={org.id} canDownload={org.role === 'OWNER' || org.role === 'ADMIN' || org.role === 'FINANCE'} />
+                      </div>
+                    ),
+                  },
+                  { id: 'faq', label: d.tabs.faq, render: () => <Faq d={d} /> },
+                ] satisfies TabDef[]
+              }
+            />
           </div>
         )}
       </QueryState>
