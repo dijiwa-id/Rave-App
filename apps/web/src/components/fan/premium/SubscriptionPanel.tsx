@@ -94,7 +94,7 @@ export function SubscriptionPanel() {
         <StudentVerification />
       </div>
 </div>) },
-            { id: 'riwayat', label: m.subHistory, render: () => <History onPay={setPaying} /> },
+            { id: 'riwayat', label: m.subHistory, badge: pending ? 1 : undefined, render: () => <History onPay={setPaying} /> },
           ] satisfies TabDef[]
         }
       />
