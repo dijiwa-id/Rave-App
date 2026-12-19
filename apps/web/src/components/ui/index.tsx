@@ -6,7 +6,7 @@ import { create } from 'zustand';
 
 import { cx } from './cx';
 export { cx };
-export { Tabs, useTabParam, type TabDef } from './Tabs';
+export { Tabs, useTabParam, type TabChangeOpts, type TabDef } from './Tabs';
 
 // ---------- Button ----------
 /**

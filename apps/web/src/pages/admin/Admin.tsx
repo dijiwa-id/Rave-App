@@ -10,7 +10,7 @@ import { WEB_VERSION } from '@/lib/version';
 import { RAVE_SERVICES, SERVICE_TYPES, serviceHref } from '@/lib/raveServices';
 import { useDict } from '@/lib/i18n';
 import type { AdminBankAccountRow, AdminPayoutRow, AdminRefundRow, Dispute, Me, MemberType, PayoutStatus, Release, TicketRefundReason } from '@/lib/types';
-import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Tabs, Textarea, toast, useTabParam, type TabChangeOpts } from '@/components/ui';
 import { Empty, QueryState, Table } from '@/components/b2b/common';
 import { ChoiceCards, CopyText, DetailHeader, DetailNotice, DetailSection, Initial, KV, MiniStat, ModalActions, ReasonDialog, StatStrip } from '@/components/b2b/AdminDetail';
 import { ReleaseStatusBadge } from '../studio/Releases';
@@ -1378,29 +1378,6 @@ type PendingAction = 'suspend' | 'unsuspend' | 'revoke' | null;
 const USER_TABS = ['overview', 'premium', 'security', 'privacy', 'activity', 'danger'] as const;
 type UserTab = (typeof USER_TABS)[number];
 
-/** Tab halaman detail (gaya sama dengan tab Iklan). */
-function UserTabs({ value, options, onChange }: { value: UserTab; options: { value: UserTab; label: ReactNode }[]; onChange: (v: UserTab) => void }) {
-  return (
-    <div className="flex flex-wrap gap-1 border-b-2 border-b2b-line pb-2" role="tablist">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="tab"
-          aria-selected={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={cx(
-            'inline-flex items-center gap-1.5 rounded-none px-4 py-1.5 text-sm font-bold transition',
-            value === o.value ? 'bg-b2b-ink text-b2b-on-ink' : 'text-b2b-muted hover:bg-b2b-ink/5 hover:text-b2b-ink',
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Angka kecil di samping label tab. */
 const TabCount = ({ n }: { n: number }) => <span className="min-w-5 bg-b2b-ink/10 px-1 font-label text-xs tabular-nums">{n}</span>;
 
@@ -1414,7 +1391,6 @@ export function AdminUserDetail() {
   const nav = useNavigate();
   const loc = useLocation();
   const backTo = `/admin/users${(loc.state as { from?: string } | null)?.from ?? ''}`;
-  const [params, setParams] = useSearchParams();
   const d = useDict('admin');
   const t = d.users;
   const f = t.fields;
@@ -1431,19 +1407,16 @@ export function AdminUserDetail() {
   const [pending, setPending] = useState<PendingAction>(null);
   const [editing, setEditing] = useState<Me | null>(null);
   const premiumTab = can(me, 'finance.view', 'billing.manage', 'membership.verify');
-  const tabs = USER_TABS.filter((x) => (x !== 'danger' || sup) && (x !== 'premium' || premiumTab));
-  const tab: UserTab = tabs.includes(params.get('tab') as UserTab) ? (params.get('tab') as UserTab) : 'overview';
-  const setTab = (v: UserTab) =>
-    setParams(
-      (p) => {
-        const n = new URLSearchParams(p);
-        if (v === 'overview') n.delete('tab');
-        else n.set('tab', v);
-        return n;
-      },
-      { replace: true, state: loc.state },
-    );
+  const [tab, setTabParam] = useTabParam<UserTab>('tab', USER_TABS.filter((x) => (x !== 'danger' || sup) && (x !== 'premium' || premiumTab)), 'overview');
+  const setTab = (v: UserTab, o?: TabChangeOpts) => setTabParam(v, undefined, o);
 
+  const tabLabel = (v: UserTab) => (
+    <>
+      {t.tabs[v]}
+      {v === 'activity' && data && <TabCount n={data.activity.length} />}
+      {v === 'security' && data && <TabCount n={data.identities.length} />}
+    </>
+  );
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['admin-user', id] });
     void qc.invalidateQueries({ queryKey: ['admin-users'] });
@@ -1553,240 +1526,231 @@ export function AdminUserDetail() {
               <MiniStat label={t.sections.orgs} value={data.orgs.length} />
             </StatStrip>
 
-            <UserTabs
+            <Tabs
+              className="mt-6"
+              label={t.tabsAria(u.full_name ?? u.id)}
               value={tab}
-              onChange={setTab}
-              options={tabs.map((v) => ({
-                value: v,
-                label: (
-                  <>
-                    {t.tabs[v]}
-                    {v === 'activity' && <TabCount n={data.activity.length} />}
-                    {v === 'security' && <TabCount n={data.identities.length} />}
-                  </>
-                ),
-              }))}
-            />
-
-            <div role="tabpanel">
-              {tab === 'overview' && (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <DetailSection title={t.sections.profile}>
-                    <dl>
-                      <KV k={f.fullName}>{u.full_name}</KV>
-                      <KV k={f.birthDate}>{u.birth_date ? fmt.date(u.birth_date) : null}</KV>
-                      <KV k={f.gender}>{u.gender ? (t.genders[u.gender] ?? u.gender) : null}</KV>
-                      <KV k={f.city}>{u.city}</KV>
-                      <KV k={f.bio}>{u.bio ? <span className="line-clamp-6 whitespace-pre-line">{u.bio}</span> : null}</KV>
-                      <KV k={f.socials}>
-                        {u.socials?.length
-                          ? u.socials.map((s) => (
-                              <a key={s} href={s} target="_blank" rel="noreferrer noopener" className="block truncate font-semibold text-rave-accent hover:underline">
-                                {s.replace(/^https?:\/\/(www\.)?/, '')}
-                              </a>
-                            ))
-                          : null}
-                      </KV>
-                    </dl>
-                  </DetailSection>
-                  <DetailSection title={t.sections.account}>
-                    <dl>
-                      <KV k={f.roles}>
-                        <span className="flex flex-wrap gap-1">
-                          {u.roles.map((r) => (
-                            <Badge key={r}>{t.roleChips[r.toLowerCase()] ?? r}</Badge>
-                          ))}
-                        </span>
-                      </KV>
-                      <KV k={f.adminRole}>{u.admin_role ? (ADMIN_ROLE_LABEL[u.admin_role as AdminRole] ?? u.admin_role) : null}</KV>
-                      <KV k={f.onboarded}>{u.onboarded ? t.yes : t.no}</KV>
-                      <KV k={f.joined}>{fmt.dateTime(u.created_at)}</KV>
-                      <KV k={f.lastSeen}>{data.sessions.last_seen_at ? fmt.dateTime(data.sessions.last_seen_at) : null}</KV>
-                    </dl>
-                  </DetailSection>
-                  <DetailSection title={t.sections.orgs} className="lg:col-span-2">
-                    {data.orgs.length ? (
-                      <ul className="grid gap-2 sm:grid-cols-2">
-                        {data.orgs.map((o) => (
-                          <li key={o.id} className="flex items-center justify-between gap-3 border-2 border-b2b-line px-3 py-2.5 text-sm">
-                            <span className="min-w-0">
-                              <span className="font-semibold">{o.name}</span> {o.verified && <VerifiedBadge size={12} />}
-                              <span className="block text-xs text-b2b-muted">
-                                {t.orgTypes[o.type] ?? o.type} · {o.city ?? '—'} · {t.members(o.members)} · {t.joinedOn(fmt.date(o.joined_at))}
-                              </span>
-                            </span>
-                            <Badge tone={ORG_ROLE_TONE[o.role] ?? 'neutral'}>{t.orgRoles[o.role] ?? o.role}</Badge>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      empty
-                    )}
-                  </DetailSection>
-                </div>
-              )}
-
-              {tab === 'premium' && premiumTab && (
-                <Suspense fallback={<div className="h-40 animate-pulse border-2 border-b2b-line bg-b2b-card" aria-busy />}>
-                  <PremiumUserPanel userId={u.id} />
-                </Suspense>
-              )}
-
-              {tab === 'security' && (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <DetailSection title={t.sections.logins}>
-                    {data.identities.length ? (
-                      <ul className="space-y-2 text-sm">
-                        {data.identities.map((i) => (
-                          <li key={i.provider + i.subject} className="flex items-center justify-between gap-3">
-                            <span className="min-w-0">
-                              <span className="font-semibold">{t.providers[i.provider] ?? i.provider}</span>
-                              <span className="block text-xs text-b2b-muted">{t.linkedOn(fmt.date(i.created_at))}</span>
-                            </span>
-                            <span className="truncate font-mono text-xs text-b2b-muted">{['email', 'whatsapp'].includes(i.provider) ? i.subject : `${i.subject.slice(0, 6)}…`}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      empty
-                    )}
-                    <dl className="mt-3 border-t-2 border-dashed border-b2b-line pt-2">
-                      <KV k={f.sessions}>{data.sessions.active}</KV>
-                      <KV k={f.lastSeen}>{data.sessions.last_seen_at ? fmt.dateTime(data.sessions.last_seen_at) : null}</KV>
-                    </dl>
-                  </DetailSection>
-                  <DetailSection title={f.kyc}>
-                    <dl>
-                      <KV k={f.verification}>
-                        <VerificationBadge status={u.verification_status ?? 'NONE'} />
-                      </KV>
-                      <KV k={f.nik}>{u.id_number_masked ? <span className="font-mono text-xs">{u.id_number_masked}</span> : null}</KV>
-                      {data.kyc && (
-                        <>
-                          <KV k={f.status}>
-                            <span className="flex flex-wrap items-center gap-1.5">
-                              <Badge tone={KYC_TONE[data.kyc.status] ?? 'neutral'}>{t.kycStatus[data.kyc.status] ?? data.kyc.status}</Badge>
-                              <span className="text-xs text-b2b-muted">{data.kyc.level}</span>
-                            </span>
-                          </KV>
-                          <KV k={f.fullName}>{data.kyc.full_name}</KV>
-                          <KV k={t.submittedAt}>{fmt.dateTime(data.kyc.created_at)}</KV>
-                          {data.kyc.reason && <KV k={t.reason}>“{data.kyc.reason}”</KV>}
-                        </>
-                      )}
-                    </dl>
-                  </DetailSection>
-                  <DetailSection title={t.sections.verifications} className="lg:col-span-2">
-                    {data.verifications.length ? (
-                      <ol className="relative space-y-3 border-l-2 border-b2b-line pl-4 text-sm">
-                        {data.verifications.map((v) => (
-                          <li key={v.id} className="relative">
-                            <span aria-hidden className="absolute top-1.5 -left-[21px] size-2.5 rotate-45 border-2 border-b2b-ink bg-b2b-card" />
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs text-b2b-muted">
-                                {fmt.dateTime(v.created_at)}
-                                {v.decided_at && ` · ${t.decidedOn(fmt.dateTime(v.decided_at))}`}
-                              </span>
-                              <Badge tone={v.status === 'APPROVED' ? 'green' : v.status === 'PENDING' ? 'blue' : v.status === 'CANCELLED' ? 'neutral' : 'red'}>{d.verifications.status[v.status] ?? v.status}</Badge>
-                            </div>
-                            {v.reason && <p className="mt-0.5">“{v.reason}”</p>}
-                          </li>
-                        ))}
-                      </ol>
-                    ) : (
-                      empty
-                    )}
-                  </DetailSection>
-                </div>
-              )}
-
-              {tab === 'privacy' && (
-                <DetailSection title={t.sections.consents}>
-                  {data.consents.length ? (
-                    <ul className="divide-y divide-b2b-line text-sm">
-                      {data.consents.map((c) => {
-                        const l = consentLabel(c.purpose);
-                        return (
-                          <li key={c.purpose} className="flex items-center justify-between gap-4 py-2.5">
-                            <span className="min-w-0">
-                              <span className="font-semibold">{l?.[0] ?? c.purpose}</span>
-                              {l?.[1] && <span className="block text-xs text-b2b-muted">{l[1]}</span>}
-                              <span className="block text-xs text-b2b-muted">{t.updatedOn(fmt.dateTime(c.updated_at))}</span>
-                            </span>
-                            <Badge tone={c.granted ? 'green' : 'neutral'}>{c.granted ? t.consentGranted : t.consentDenied}</Badge>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    empty
-                  )}
-                  <p className="mt-3 text-xs text-b2b-muted">{t.privacyNote}</p>
-                </DetailSection>
-              )}
-
-              {tab === 'activity' && (
-                <DetailSection
-                  title={t.sections.activity}
-                  action={
-                    canAudit ? (
-                      <Link to="/admin/audit" className="font-label text-xs font-bold tracking-[0.08em] text-rave-accent uppercase hover:underline">
-                        {t.seeAudit}
-                      </Link>
-                    ) : undefined
-                  }
-                >
-                  {data.activity.length ? (
-                    <ul className="divide-y divide-b2b-line text-sm">
-                      {data.activity.map((a) => {
-                        const summary = auditSummary(a.data);
-                        return (
-                          <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
-                            <span className="min-w-0">
-                              <span className="font-semibold">{t.actions[a.action] ?? a.action}</span>
-                              {t.actions[a.action] && <span className="ml-2 font-mono text-xs text-b2b-muted">{a.action}</span>}
-                              {summary && (
-                                <span className="block truncate text-xs text-b2b-muted" title={summary}>
-                                  {summary}
+              onChange={(v, o) => setTab(v as UserTab, o)}
+              tabs={[
+                { id: 'overview', render: () => (
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <DetailSection title={t.sections.profile}>
+                      <dl>
+                        <KV k={f.fullName}>{u.full_name}</KV>
+                        <KV k={f.birthDate}>{u.birth_date ? fmt.date(u.birth_date) : null}</KV>
+                        <KV k={f.gender}>{u.gender ? (t.genders[u.gender] ?? u.gender) : null}</KV>
+                        <KV k={f.city}>{u.city}</KV>
+                        <KV k={f.bio}>{u.bio ? <span className="line-clamp-6 whitespace-pre-line">{u.bio}</span> : null}</KV>
+                        <KV k={f.socials}>
+                          {u.socials?.length
+                            ? u.socials.map((s) => (
+                                <a key={s} href={s} target="_blank" rel="noreferrer noopener" className="block truncate font-semibold text-rave-accent hover:underline">
+                                  {s.replace(/^https?:\/\/(www\.)?/, '')}
+                                </a>
+                              ))
+                            : null}
+                        </KV>
+                      </dl>
+                    </DetailSection>
+                    <DetailSection title={t.sections.account}>
+                      <dl>
+                        <KV k={f.roles}>
+                          <span className="flex flex-wrap gap-1">
+                            {u.roles.map((r) => (
+                              <Badge key={r}>{t.roleChips[r.toLowerCase()] ?? r}</Badge>
+                            ))}
+                          </span>
+                        </KV>
+                        <KV k={f.adminRole}>{u.admin_role ? (ADMIN_ROLE_LABEL[u.admin_role as AdminRole] ?? u.admin_role) : null}</KV>
+                        <KV k={f.onboarded}>{u.onboarded ? t.yes : t.no}</KV>
+                        <KV k={f.joined}>{fmt.dateTime(u.created_at)}</KV>
+                        <KV k={f.lastSeen}>{data.sessions.last_seen_at ? fmt.dateTime(data.sessions.last_seen_at) : null}</KV>
+                      </dl>
+                    </DetailSection>
+                    <DetailSection title={t.sections.orgs} className="lg:col-span-2">
+                      {data.orgs.length ? (
+                        <ul className="grid gap-2 sm:grid-cols-2">
+                          {data.orgs.map((o) => (
+                            <li key={o.id} className="flex items-center justify-between gap-3 border-2 border-b2b-line px-3 py-2.5 text-sm">
+                              <span className="min-w-0">
+                                <span className="font-semibold">{o.name}</span> {o.verified && <VerifiedBadge size={12} />}
+                                <span className="block text-xs text-b2b-muted">
+                                  {t.orgTypes[o.type] ?? o.type} · {o.city ?? '—'} · {t.members(o.members)} · {t.joinedOn(fmt.date(o.joined_at))}
                                 </span>
-                              )}
-                            </span>
-                            <span className="text-xs whitespace-nowrap text-b2b-muted">
-                              {a.actor_id === u.id ? t.actorSelf : (a.actor_name ?? (a.actor_id ? `${a.actor_id.slice(0, 8)}…` : t.actorSystem))} · {fmt.dateTime(a.created_at)}
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    empty
-                  )}
-                </DetailSection>
-              )}
+                              </span>
+                              <Badge tone={ORG_ROLE_TONE[o.role] ?? 'neutral'}>{t.orgRoles[o.role] ?? o.role}</Badge>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        empty
+                      )}
+                    </DetailSection>
+                  </div>
+                ) },
 
-              {tab === 'danger' && sup && (
-                <DetailSection title={t.sections.danger} tone="danger">
-                  <p className="max-w-3xl text-sm">{t.deleteBody}</p>
-                  {blocked ? (
-                    <p className="mt-3 border-l-4 border-red-500 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-700">{blocked}</p>
-                  ) : (
-                    <div className="mt-4 grid max-w-3xl gap-3 md:grid-cols-2">
-                      <Field label={t.reason} hint={t.reasonHint}>
-                        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t.reasonPlaceholderAction} />
-                      </Field>
-                      <Field label={t.deleteConfirmLabel(confirmKey)}>
-                        <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} />
-                      </Field>
-                      <div className="flex justify-end md:col-span-2">
-                        <Button variant="danger" loading={busy} disabled={reason.trim().length < 5 || confirm.trim().toLowerCase() !== confirmKey.toLowerCase()} onClick={remove}>
-                          {t.deleteCta}
-                        </Button>
+                { id: 'premium', render: () => (
+                  <Suspense fallback={<div className="h-40 animate-pulse border-2 border-b2b-line bg-b2b-card" aria-busy />}>
+                    <PremiumUserPanel userId={u.id} />
+                  </Suspense>
+                ) },
+
+                { id: 'security', render: () => (
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <DetailSection title={t.sections.logins}>
+                      {data.identities.length ? (
+                        <ul className="space-y-2 text-sm">
+                          {data.identities.map((i) => (
+                            <li key={i.provider + i.subject} className="flex items-center justify-between gap-3">
+                              <span className="min-w-0">
+                                <span className="font-semibold">{t.providers[i.provider] ?? i.provider}</span>
+                                <span className="block text-xs text-b2b-muted">{t.linkedOn(fmt.date(i.created_at))}</span>
+                              </span>
+                              <span className="truncate font-mono text-xs text-b2b-muted">{['email', 'whatsapp'].includes(i.provider) ? i.subject : `${i.subject.slice(0, 6)}…`}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        empty
+                      )}
+                      <dl className="mt-3 border-t-2 border-dashed border-b2b-line pt-2">
+                        <KV k={f.sessions}>{data.sessions.active}</KV>
+                        <KV k={f.lastSeen}>{data.sessions.last_seen_at ? fmt.dateTime(data.sessions.last_seen_at) : null}</KV>
+                      </dl>
+                    </DetailSection>
+                    <DetailSection title={f.kyc}>
+                      <dl>
+                        <KV k={f.verification}>
+                          <VerificationBadge status={u.verification_status ?? 'NONE'} />
+                        </KV>
+                        <KV k={f.nik}>{u.id_number_masked ? <span className="font-mono text-xs">{u.id_number_masked}</span> : null}</KV>
+                        {data.kyc && (
+                          <>
+                            <KV k={f.status}>
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <Badge tone={KYC_TONE[data.kyc.status] ?? 'neutral'}>{t.kycStatus[data.kyc.status] ?? data.kyc.status}</Badge>
+                                <span className="text-xs text-b2b-muted">{data.kyc.level}</span>
+                              </span>
+                            </KV>
+                            <KV k={f.fullName}>{data.kyc.full_name}</KV>
+                            <KV k={t.submittedAt}>{fmt.dateTime(data.kyc.created_at)}</KV>
+                            {data.kyc.reason && <KV k={t.reason}>“{data.kyc.reason}”</KV>}
+                          </>
+                        )}
+                      </dl>
+                    </DetailSection>
+                    <DetailSection title={t.sections.verifications} className="lg:col-span-2">
+                      {data.verifications.length ? (
+                        <ol className="relative space-y-3 border-l-2 border-b2b-line pl-4 text-sm">
+                          {data.verifications.map((v) => (
+                            <li key={v.id} className="relative">
+                              <span aria-hidden className="absolute top-1.5 -left-[21px] size-2.5 rotate-45 border-2 border-b2b-ink bg-b2b-card" />
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs text-b2b-muted">
+                                  {fmt.dateTime(v.created_at)}
+                                  {v.decided_at && ` · ${t.decidedOn(fmt.dateTime(v.decided_at))}`}
+                                </span>
+                                <Badge tone={v.status === 'APPROVED' ? 'green' : v.status === 'PENDING' ? 'blue' : v.status === 'CANCELLED' ? 'neutral' : 'red'}>{d.verifications.status[v.status] ?? v.status}</Badge>
+                              </div>
+                              {v.reason && <p className="mt-0.5">“{v.reason}”</p>}
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        empty
+                      )}
+                    </DetailSection>
+                  </div>
+                ) },
+
+                { id: 'privacy', render: () => (
+                  <DetailSection title={t.sections.consents}>
+                    {data.consents.length ? (
+                      <ul className="divide-y divide-b2b-line text-sm">
+                        {data.consents.map((c) => {
+                          const l = consentLabel(c.purpose);
+                          return (
+                            <li key={c.purpose} className="flex items-center justify-between gap-4 py-2.5">
+                              <span className="min-w-0">
+                                <span className="font-semibold">{l?.[0] ?? c.purpose}</span>
+                                {l?.[1] && <span className="block text-xs text-b2b-muted">{l[1]}</span>}
+                                <span className="block text-xs text-b2b-muted">{t.updatedOn(fmt.dateTime(c.updated_at))}</span>
+                              </span>
+                              <Badge tone={c.granted ? 'green' : 'neutral'}>{c.granted ? t.consentGranted : t.consentDenied}</Badge>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      empty
+                    )}
+                    <p className="mt-3 text-xs text-b2b-muted">{t.privacyNote}</p>
+                  </DetailSection>
+                ) },
+
+                { id: 'activity', render: () => (
+                  <DetailSection
+                    title={t.sections.activity}
+                    action={
+                      canAudit ? (
+                        <Link to="/admin/audit" className="font-label text-xs font-bold tracking-[0.08em] text-rave-accent uppercase hover:underline">
+                          {t.seeAudit}
+                        </Link>
+                      ) : undefined
+                    }
+                  >
+                    {data.activity.length ? (
+                      <ul className="divide-y divide-b2b-line text-sm">
+                        {data.activity.map((a) => {
+                          const summary = auditSummary(a.data);
+                          return (
+                            <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
+                              <span className="min-w-0">
+                                <span className="font-semibold">{t.actions[a.action] ?? a.action}</span>
+                                {t.actions[a.action] && <span className="ml-2 font-mono text-xs text-b2b-muted">{a.action}</span>}
+                                {summary && (
+                                  <span className="block truncate text-xs text-b2b-muted" title={summary}>
+                                    {summary}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-xs whitespace-nowrap text-b2b-muted">
+                                {a.actor_id === u.id ? t.actorSelf : (a.actor_name ?? (a.actor_id ? `${a.actor_id.slice(0, 8)}…` : t.actorSystem))} · {fmt.dateTime(a.created_at)}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      empty
+                    )}
+                  </DetailSection>
+                ) },
+
+                { id: 'danger', render: () => (
+                  <DetailSection title={t.sections.danger} tone="danger">
+                    <p className="max-w-3xl text-sm">{t.deleteBody}</p>
+                    {blocked ? (
+                      <p className="mt-3 border-l-4 border-red-500 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-700">{blocked}</p>
+                    ) : (
+                      <div className="mt-4 grid max-w-3xl gap-3 md:grid-cols-2">
+                        <Field label={t.reason} hint={t.reasonHint}>
+                          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t.reasonPlaceholderAction} />
+                        </Field>
+                        <Field label={t.deleteConfirmLabel(confirmKey)}>
+                          <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} />
+                        </Field>
+                        <div className="flex justify-end md:col-span-2">
+                          <Button variant="danger" loading={busy} disabled={reason.trim().length < 5 || confirm.trim().toLowerCase() !== confirmKey.toLowerCase()} onClick={remove}>
+                            {t.deleteCta}
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </DetailSection>
-              )}
-            </div>
+                    )}
+                  </DetailSection>
+                ) },
+              ].filter((x) => x.id !== 'premium' || premiumTab).filter((x) => x.id !== 'danger' || sup).map((x) => ({ ...x, label: tabLabel(x.id as UserTab) }))}
+            />
           </div>
         )}
       </QueryState>

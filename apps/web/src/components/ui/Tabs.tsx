@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { cx } from './cx';
 
 /**
@@ -56,6 +56,8 @@ export const tabChangeOpts = (source: 'keyboard' | 'pointer'): TabChangeOpts => 
 
 export function useTabParam<T extends string>(name: string, allowed: readonly T[], fallback: T) {
   const [params, setParams] = useSearchParams();
+  // Pindah tab mempertahankan `state` navigasi (mis. asal daftar di halaman detail).
+  const { state } = useLocation();
   const value = resolveTab(params.get(name), allowed, fallback);
   const set = useCallback(
     (next: T, extra?: Record<string, string | null>, opts?: TabChangeOpts) =>
@@ -68,8 +70,8 @@ export function useTabParam<T extends string>(name: string, allowed: readonly T[
           else q.set(k, v);
         }
         return q;
-      }, { replace: opts?.replace }),
-    [name, fallback, setParams],
+      }, { replace: opts?.replace, state }),
+    [name, fallback, setParams, state],
   );
   return [value, set] as const;
 }
