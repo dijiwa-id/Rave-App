@@ -6,7 +6,16 @@ set -eu
 umask 077
 D=/tmp/am; C=/tmp/alertmanager.yml; mkdir -p "$D"
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/''/g")"; }   # string YAML aman
-dec() { printf '%b' "$(printf %s "$1" | sed 's/%/\\x/g')"; }    # URL-decode (sandi smtps:// ter-encode)
+dec() { # URL-decode HANYA %XX (sisanya apa adanya, termasuk \ dan %zz)
+  s=$1; o=""
+  while [ -n "$s" ]; do
+    case $s in
+      %[0-9A-Fa-f][0-9A-Fa-f]*) h=${s#%}; h=${h%"${h#??}"}; o="$o$(printf "\\x$h")"; s=${s#???} ;;
+      *) c=${s%"${s#?}"}; o="$o$c"; s=${s#?} ;;
+    esac
+  done
+  printf '%s' "$o"
+}
 v() { eval "printf %s \"\${$1:-}\""; }
 
 TO=$(v ALERT_EMAIL_TO); HOST=""; PORT=""; USER=""; PASS=""
@@ -35,8 +44,9 @@ if [ -n "$WH" ]; then
     https://hooks.slack.com/*) HOOK=slack; printf '%s' "$WH" > "$D/hook" ;;
     *) HOOK=webhook; printf '%s' "$WH" > "$D/hook" ;;
   esac
-  if [ "$HOOK" = telegram ] && ! printf %s "$(v ALERT_TELEGRAM_CHAT_ID)" | grep -Eq '^-?[0-9]+$'; then
-    echo "PERINGATAN: ALERT_TELEGRAM_CHAT_ID kosong/bukan angka - Telegram dilewati." >&2; HOOK=""
+  if [ "$HOOK" = telegram ]; then
+    CHAT=$(v ALERT_TELEGRAM_CHAT_ID); c=${CHAT#-}
+    case $c in ''|*[!0-9]*) echo "PERINGATAN: ALERT_TELEGRAM_CHAT_ID kosong/bukan angka - Telegram dilewati." >&2; HOOK="" ;; esac
   fi
 fi
 
@@ -72,4 +82,6 @@ Y
 
 [ -n "$EMAIL$HOOK" ] || echo "PERINGATAN: tidak ada kanal alert terisi (ALERT_EMAIL_*/ALERT_WEBHOOK_URL) - alert hanya terlihat di UI Alertmanager." >&2
 echo "alertmanager: kanal aktif -> email=${EMAIL:-0} webhook=${HOOK:-none}" >&2
+# Rahasia sudah ada di berkas tmpfs; jangan diwariskan ke environ proses (docker inspect tetap memuat nilai dari compose).
+unset ALERT_SMTP_PASS ALERT_SMTP_URL ALERT_WEBHOOK_URL RESEND_API_KEY ALERT_RESEND_API_KEY
 exec /bin/alertmanager --config.file="$C" "$@"

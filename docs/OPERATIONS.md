@@ -672,7 +672,12 @@ Batas yang disengaja: tidak ada alert RAM/disk **host**, container restart tingk
 ### Keamanan
 
 Token metrik hanya di `.env.production` (env Prometheus), ditulis entrypoint ke tmpfs 0600 dan dibaca lewat `http_headers.files`; tidak ada di repo, image, argv. Kredensial kanal hanya di `monitor.env` -> env container Alertmanager -> berkas tmpfs 0600 (opsi `*_file`); tidak muncul di YAML/log.
-Container: root filesystem read-only, `cap_drop: ALL`, `no-new-privileges`, user `nobody`, port loopback. Pesan alert hanya memuat nama alert, label (`service`, `flow`, `upstream`), angka agregat; tanpa data pengguna.
+Container: root filesystem read-only, `cap_drop: ALL`, `no-new-privileges`, user `nobody`, port loopback. Jaringan: Alertmanager hanya di network `monitoring` (tidak bisa menjangkau service RAVE/Postgres); Prometheus di `default` (scrape) + `monitoring`. Pesan alert hanya memuat nama alert, label (`service`, `flow`, `upstream`), angka agregat; tanpa data pengguna.
+
+**Rahasia di environ: batas yang jujur.** Entrypoint menulis rahasia ke tmpfs lalu `unset` sebelum `exec`, sehingga proses Prometheus/Alertmanager tidak mewarisinya (`/proc/1/environ` kosong dari rahasia, diuji).
+Namun `docker inspect <container>` tetap menampilkan nilai env yang diberikan compose; siapa pun yang bisa menjalankan docker di host (root/grup docker) dapat membacanya, sama seperti semua service RAVE lain.
+**Rotasi `METRICS_TOKEN`** (tiap 90 hari atau bila bocor): buat token baru (`openssl rand -hex 32`), ganti di `.env.production`, deploy ulang service RAVE (membaca env saat start) lalu `docker compose --profile monitoring up -d --force-recreate prometheus`;
+selama jeda target tampil DOWN 401/404 (alert `RaveTargetDown` menunggu 3 mnt). Kredensial kanal: ganti di `monitor.env`, `up -d --force-recreate alertmanager`.
 
 ## Runbook: diagnosa Midtrans & refund gagal 401/403
 

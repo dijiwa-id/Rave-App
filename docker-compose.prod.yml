@@ -255,6 +255,8 @@ services:
       - ./infra/monitoring/prometheus-entrypoint.sh:/prometheus-entrypoint.sh:ro
       - prometheus_data:/prometheus
     healthcheck: { test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9090/-/healthy'], interval: 30s, timeout: 5s, retries: 3, start_period: 20s }
+    # Prometheus menjembatani: `default` (scrape service RAVE) + `monitoring` (ke Alertmanager).
+    networks: [default, monitoring]
     depends_on:
       alertmanager: { condition: service_healthy }
 
@@ -284,6 +286,7 @@ services:
       - --storage.path=/alertmanager
       - --web.listen-address=0.0.0.0:9093
       - --cluster.listen-address= # satu instance; matikan gossip
+    networks: [monitoring] # terpisah dari service RAVE/Postgres (hanya Prometheus yang bisa menjangkau; egress untuk kirim notifikasi)
     ports: ['127.0.0.1:${ALERTMANAGER_PORT:-19093}:9093']
     volumes:
       - ./infra/monitoring/alertmanager-entrypoint.sh:/alertmanager-entrypoint.sh:ro
@@ -308,6 +311,9 @@ services:
       - ./infra/docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+
+networks:
+  monitoring: {}
 
 volumes:
   pgdata:
