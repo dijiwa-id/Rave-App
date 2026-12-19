@@ -7,6 +7,7 @@ import { api, fmt } from '@/lib/api';
 import type { LiveStream } from '@/lib/types';
 import { cx } from '@/components/ui';
 import { Vinyl } from './Vinyl';
+import { HeroPlayer } from './HeroPlayer';
 import { useLanding, usePartners, usePick } from '@/lib/landing';
 import { useDict } from '@/lib/i18n';
 // Foto: Unsplash (lisensi bebas pakai) — disimpan lokal agar landing tidak bergantung pada CDN luar.
@@ -50,23 +51,6 @@ function RotatingWord({ words }: { words: string[] }) {
         </motion.span>
       </AnimatePresence>
       <span className="sr-only">{words.join(', ')}</span>
-    </span>
-  );
-}
-
-function Equalizer() {
-  const reduce = useReducedMotion();
-  return (
-    <span className="flex h-4 items-end gap-[3px]" aria-hidden>
-      {[0.5, 1, 0.7, 0.9].map((h, k) => (
-        <motion.span
-          key={k}
-          className="w-[3px] rounded-full bg-rave-primary"
-          style={{ height: `${h * 100}%` }}
-          animate={reduce ? undefined : { scaleY: [0.35, 1, 0.55, 0.9, 0.35] }}
-          transition={{ duration: 1.1 + k * 0.15, repeat: Infinity, ease: 'easeInOut' }}
-        />
-      ))}
     </span>
   );
 }
@@ -186,26 +170,20 @@ function HeroVisual() {
           )}
         </FloatCard>
 
-        <FloatCard className="right-[4%] bottom-[30%] w-[58%] sm:right-[-4%] sm:w-[54%]" delay={0.75} drift={10}>
-          <div className="flex items-center gap-3">
-            <img src={gigPub} alt="" className="size-11 rounded-none border-2 border-rave-ink object-cover grayscale" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-white">Hujan di Dago</p>
-              <p className="truncate text-xs text-white/60">Senja Kolektif</p>
-            </div>
-            <Equalizer />
-          </div>
-          <div className="mt-3 h-1.5 overflow-hidden border border-rave-ink bg-white/10">
-            <motion.div
-              className="h-full rounded-none bg-rave-primary"
-              initial={{ width: '18%' }}
-              animate={reduce ? undefined : { width: ['18%', '72%'] }}
-              transition={{ duration: 24, repeat: Infinity, ease: 'linear' }}
-            />
-          </div>
-          <p className="mt-2 flex items-center gap-1.5 font-label text-xs font-bold tracking-[0.08em] text-white/60 uppercase">
-            <Headphones className="size-3.5" /> {d.losslessFree}
-          </p>
+        <FloatCard className="right-[2%] bottom-[24%] w-[80%] sm:right-[-4%] sm:bottom-[26%] sm:w-[62%]" delay={0.75} drift={10}>
+          <HeroPlayer
+            fallback={
+              <div>
+                <div className="flex items-center gap-3">
+                  <img src={gigPub} alt="" className="size-11 rounded-none border-2 border-rave-ink object-cover grayscale" />
+                  <p className="min-w-0 flex-1 truncate text-sm font-bold text-white">{d.studioSessions}</p>
+                </div>
+                <p className="mt-3 flex items-center gap-1.5 font-label text-xs font-bold tracking-[0.08em] text-white/60 uppercase">
+                  <Headphones className="size-3.5" /> {d.losslessFree}
+                </p>
+              </div>
+            }
+          />
         </FloatCard>
       </motion.div>
     </div>
