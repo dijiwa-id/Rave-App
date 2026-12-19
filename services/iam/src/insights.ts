@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { INSIGHT_RANGES, INSIGHTS_K_MIN, fillDays, fillRate, insightQueries, nullIfSmall, rangeDays, suppressGroup, type DemoCell, type IamDemographics, type IamSummary } from '@rave/domain/insights';
+import { INSIGHT_RANGES, INSIGHTS_K_MIN, fillDays, fillRate, hideSmallRecord, insightQueries, nullIfSmall, rangeDays, suppressGroup, type DemoCell, type IamDemographics, type IamSummary } from '@rave/domain/insights';
 import { canonicalCity, cityCoords, cityLabel, provinceCodeForCity, provinceName } from '@rave/domain/geo-id';
 import { requireServiceOnly, z, type Db, type Job, type ServiceContext } from '@rave/service-kit';
 
@@ -70,13 +70,11 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
       const [o] = await q(`SELECT count(*)::int AS n FROM orgs WHERE pro_plan IS NOT NULL AND (pro_until IS NULL OR pro_until > now())`);
       const [kyc] = await q(`SELECT count(*)::int AS n FROM kyc_submissions WHERE status = 'PENDING'`);
       // Hitungan per peran/jenis yang kecil (0 < x < k) → null ("< k"); total tetap tampil.
-      const by_role: Record<string, number | null> = Object.fromEntries(roles.map((r) => [r.key, nullIfSmall(r.n)]));
-      by_role.admin = nullIfSmall(r2.admin);
-      by_role.listener_only = nullIfSmall(r2.listener);
+      const by_role = hideSmallRecord({ ...Object.fromEntries(roles.map((r) => [r.key, r.n])), admin: r2.admin, listener_only: r2.listener }).values;
       return {
         users: { total: u.total, new_in_range: u.new_in_range, by_role, signups: fillDays(signups, days) },
         active: { dau: act.dau, wau: act.wau, mau: act.mau, series: dauSeries, series_days: dauSeries.length },
-        premium: { active: u.premium, by_type: Object.fromEntries(byType.map((r) => [r.key, nullIfSmall(r.n)])) },
+        premium: { active: u.premium, by_type: hideSmallRecord(Object.fromEntries(byType.map((r) => [r.key, r.n]))).values },
         pro_orgs_active: o.n,
         queues: { kyc_pending: kyc.n },
       };
@@ -127,6 +125,8 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
             ORDER BY i.user_id, i.created_at, (i.provider = 'email'), i.provider) first GROUP BY 1`,
       );
       const orgRows = await q(`SELECT lower(type) AS key, count(*)::int AS n FROM orgs GROUP BY 1 ORDER BY n DESC`);
+      const ot = hideSmallRecord(Object.fromEntries(orgRows.map((r) => [r.key, Number(r.n)])));
+      const orgTypes = orgRows.map((r) => ({ key: r.key as string, count: ot.values[r.key] ?? null, ...(ot.hidden.includes(r.key) ? { below_k: true as const } : {}) }));
       return {
         k: INSIGHTS_K_MIN,
         users_total: t.total,
@@ -140,7 +140,7 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
         locale: group(cellsOf(localeRows)),
         signup_method: group(cellsOf(signupRows)),
         // Jenis org: hitungan kecil → null ("< k"); kunci dari CHECK DB (bukan teks bebas).
-        org_types: orgRows.map((r) => ({ key: r.key, count: nullIfSmall(Number(r.n)), ...(r.n > 0 && r.n < INSIGHTS_K_MIN ? { below_k: true as const } : {}) })),
+        org_types: orgTypes,
         heat,
       };
     });

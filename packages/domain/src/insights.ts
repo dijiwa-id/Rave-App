@@ -66,6 +66,26 @@ export function suppressGroup<T extends { count: number }>(cells: T[], unknown =
   return { kept, other: roundNoise(other, k), unknown: roundNoise(u, k) };
 }
 
+/**
+ * Peta {kunci → hitungan} yang merupakan rincian dari satu total (total tetap pasti): nilai 0 < x < k jadi `null`; bila jumlah yang
+ * tersembunyi masih < k (mis. tepat satu sel null → total − sel terlihat membuka angkanya), sel terlihat terkecil ikut disembunyikan
+ * sampai jumlah tersembunyi ≥ k. Mengembalikan juga daftar kunci tersembunyi.
+ */
+export function hideSmallRecord(rec: Record<string, number>, k: number = INSIGHTS_K_MIN): { values: Record<string, number | null>; hidden: string[] } {
+  const hidden = Object.keys(rec).filter((key) => rec[key]! > 0 && rec[key]! < k);
+  let sum = hidden.reduce((a, key) => a + rec[key]!, 0);
+  if (sum > 0 && sum < k) {
+    const visible = Object.keys(rec).filter((key) => rec[key]! >= k).sort((a, b) => rec[a]! - rec[b]!);
+    for (const key of visible) {
+      if (sum >= k) break;
+      hidden.push(key);
+      sum += rec[key]!;
+    }
+  }
+  const hide = new Set(hidden);
+  return { values: Object.fromEntries(Object.entries(rec).map(([key, v]) => [key, hide.has(key) ? null : v])), hidden };
+}
+
 /** fill_rate (2 desimal) hanya bila jumlah terisi maupun komplemennya 0 atau ≥ k — selain itu null. */
 export function fillRate(filled: number, total: number, k: number = INSIGHTS_K_MIN): number | null {
   if (total <= 0) return null;

@@ -91,3 +91,20 @@ describe('kunci kota kanonik', () => {
     }
   });
 });
+
+describe('alias kota kanonik (#120)', () => {
+  it('seluruh wilayah DKI → jakarta (satu titik heat)', () => {
+    for (const v of ['DKI Jakarta', 'Jakarta Raya', 'jakarta', 'Jakarta Pusat', 'Jakarta Utara', 'jakarta barat', 'Kota Jakarta Selatan', 'Jakarta Timur', 'jaksel', 'Jakarta Selatan, DKI Jakarta']) {
+      expect(canonicalCity(v), v).toBe('jakarta');
+      expect(cityCoords(v), v).toEqual([-6.2, 106.82]);
+      expect(provinceCodeForCity(v), v).toBe('31');
+    }
+  });
+  it('Kab./Kabupaten X → X; alias umum lain', () => {
+    expect(canonicalCity('Kab. Sleman')).toBe('sleman');
+    expect(canonicalCity('Kabupaten Badung')).toBe('badung');
+    expect(canonicalCity('DIY')).toBe('yogyakarta');
+    expect(canonicalCity('Kota SBY')).toBe('surabaya');
+    expect(canonicalCity('Kabupaten Tidak Ada')).toBeNull();
+  });
+});

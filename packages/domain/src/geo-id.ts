@@ -136,8 +136,8 @@ function candidates(raw: string): string[] {
  */
 export function provinceCodeForCity(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  for (const c of candidates(raw)) {
-    const hit = INDEX.get(c);
+  for (const cand of candidates(raw)) {
+    const hit = INDEX.get(CITY_ALIAS[cand] ?? cand) ?? INDEX.get(cand);
     if (hit) return hit;
   }
   return null;
@@ -198,11 +198,20 @@ const COORDS: Record<string, LatLng> = {
 export function cityCoords(raw: string | null | undefined): LatLng | null {
   if (!raw) return null;
   for (const c of candidates(raw)) {
-    const hit = COORDS[c];
+    const hit = COORDS[CITY_ALIAS[c] ?? c];
     if (hit) return hit;
   }
   return null;
 }
+
+// Alias yang disatukan ke satu kota kanonik (peta/heat satu titik): seluruh wilayah DKI → "jakarta". Awalan "Kota/Kab./Kabupaten" sudah
+// dibuang normalizePlace, sehingga "Kab. Sleman" → "sleman" tanpa alias.
+const CITY_ALIAS: Readonly<Record<string, string>> = {
+  'dki jakarta': 'jakarta', 'jakarta raya': 'jakarta', 'daerah khusus jakarta': 'jakarta', dki: 'jakarta', dkj: 'jakarta', djakarta: 'jakarta', jkt: 'jakarta',
+  'jakarta pusat': 'jakarta', 'jakarta utara': 'jakarta', 'jakarta barat': 'jakarta', 'jakarta selatan': 'jakarta', 'jakarta timur': 'jakarta',
+  jakpus: 'jakarta', jakut: 'jakarta', jakbar: 'jakarta', jaksel: 'jakarta', jaktim: 'jakarta',
+  bdg: 'bandung', sby: 'surabaya', ngayogyakarta: 'yogyakarta', 'di yogyakarta': 'yogyakarta', 'daerah istimewa yogyakarta': 'yogyakarta', diy: 'yogyakarta',
+};
 
 // Nama kanonik: alias yang berkoordinat sama ("jogja"/"yogya"/"yogyakarta") memakai nama pertama kamus.
 const CANON_BY_COORD = new Map<string, string>();
@@ -215,7 +224,8 @@ for (const [name, [lat, lng]] of Object.entries(COORDS)) if (!CANON_BY_COORD.has
  */
 export function canonicalCity(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  for (const c of candidates(raw)) {
+  for (const cand of candidates(raw)) {
+    const c = CITY_ALIAS[cand] ?? cand;
     const k = COORDS[c];
     if (k) return CANON_BY_COORD.get(`${k[0]},${k[1]}`) ?? c;
   }

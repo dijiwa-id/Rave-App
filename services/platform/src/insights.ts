@@ -67,7 +67,7 @@ type Log = { warn: (o: object, m: string) => void };
 
 /**
  * Fan-out paralel ke `/internal/insights/*` dengan cache dalam proses per (bagian, rentang).
- * - Gagal/timeout satu service → bagian itu `null` + nama service masuk `partial`; bagian lain tetap tampil. Kegagalan TIDAK di-cache.
+ * - Gagal/timeout satu service → bagian itu `null` + nama service masuk `partial`; bagian lain tetap tampil. Bagian yang gagal di-cache negatif 20 dtk (INSIGHTS_NEGATIVE_TTL_MS) agar service yang sedang mati tidak dihantam ulang.
  * - Permintaan bersamaan untuk kunci yang sama berbagi satu panggilan (single-flight) → dasbor yang dibuka banyak tab tak melipatgandakan kueri.
  * - Jumlah kunci terbatas (bagian × 3 rentang) sehingga memori tak tumbuh.
  */

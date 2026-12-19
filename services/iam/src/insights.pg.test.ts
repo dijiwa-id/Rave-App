@@ -156,10 +156,31 @@ describe.skipIf(!PG_URL)('insights — iam (Postgres asli)', () => {
   });
 
   it('org_types: hitungan kecil → null + below_k', async () => {
-    for (let i = 0; i < 12; i++) await q(`INSERT INTO orgs (id, type, name, slug) VALUES (gen_random_uuid(), 'ARTIST', 'a' || $1::text, 'a-' || $1::text)`, [i]);
+    for (let i = 0; i < 15; i++) await q(`INSERT INTO orgs (id, type, name, slug) VALUES (gen_random_uuid(), 'ARTIST', 'a' || $1::text, 'a-' || $1::text)`, [i]);
+    for (let i = 0; i < 12; i++) await q(`INSERT INTO orgs (id, type, name, slug) VALUES (gen_random_uuid(), 'LABEL', 'l' || $1::text, 'l-' || $1::text)`, [i]);
     await q(`INSERT INTO orgs (id, type, name, slug) VALUES (gen_random_uuid(), 'VENUE', 'v', 'v-1')`);
     const body = await demo();
-    expect(body.org_types).toEqual([{ key: 'artist', count: 12 }, { key: 'venue', count: null, below_k: true }]);
+    // venue (1 < k) menyembunyikan juga label (12, sel terlihat terkecil) agar tidak dapat diturunkan dari total
+    expect(body.org_types).toEqual([{ key: 'artist', count: 15 }, { key: 'label', count: null, below_k: true }, { key: 'venue', count: null, below_k: true }]);
+  });
+
+  it('by_role & premium.by_type: satu sel kecil tak bisa dibuka dengan mengurangkan sel terlihat', async () => {
+    await addUsers(30, { city: 'Jakarta' });
+    const ids = (await q(`SELECT id FROM users ORDER BY id`)).map((r) => r.id);
+    const org = async (type: string, owner: string) => {
+      const o = (await q(`INSERT INTO orgs (id, type, name, slug) VALUES (gen_random_uuid(), $1::text, 'o', 'o-' || md5(random()::text)) RETURNING id`, [type]))[0].id;
+      await q(`INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'OWNER')`, [o, owner]);
+    };
+    for (let i = 0; i < 12; i++) await org('ARTIST', ids[i]); // 12 ≥ k
+    for (let i = 12; i < 15; i++) await org('PROMOTOR', ids[i]); // 3 < k
+    await q(`UPDATE users SET member_type = 'STUDENT' WHERE id = ANY($1::uuid[])`, [ids.slice(0, 3)]); // 3 < k
+    await q(`UPDATE users SET member_type = 'INDIVIDUAL' WHERE id = ANY($1::uuid[])`, [ids.slice(3, 15)]); // 12 ≥ k
+    const b = (await app.inject({ method: 'GET', url: '/internal/insights/summary', headers: await asService() })).json();
+    expect(b.users.by_role.promotor).toBeNull();
+    expect(b.users.by_role.artist).toBeNull(); // ikut disembunyikan: tersembunyi 3 < k membuka angka lewat total − sel
+    expect(b.users.by_role.listener_only).toBe(15);
+    expect(b.premium.active).toBe(15);
+    expect(b.premium.by_type).toEqual({ STUDENT: null, INDIVIDUAL: null });
   });
 
   it('ambang tepat tanpa residu: tidak ada sel', async () => {
