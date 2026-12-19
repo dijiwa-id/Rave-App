@@ -187,9 +187,9 @@ describe.skipIf(!PG_URL)('booking: S&K Escrow di titik transaksi (Postgres asli)
     settings.apply({ 'legal.escrow_terms_version': V });
     const body = { reason: 'Acara dibatalkan', accept_escrow_terms_version: V };
     const [a, b] = await Promise.all([post(promotor, `/v1/booking/bookings/${id}/cancel`, body), post(promotor, `/v1/booking/bookings/${id}/cancel`, body)]);
-    // Yang kalah ditolak (status sudah final); kode galatnya tidak dijaga di sini (transisi tak sah = Error biasa → 500, perilaku lama).
+    // Yang kalah balapan: 409 (bukan 500 — regresi: assertTransition dulu melempar Error biasa).
     expect([a.statusCode, b.statusCode].filter((c) => c === 200)).toHaveLength(1);
-    expect([a.statusCode, b.statusCode].find((c) => c !== 200)).toBeGreaterThanOrEqual(400);
+    expect([a.statusCode, b.statusCode].find((c) => c !== 200)).toBe(409);
     expect(await accepts(id)).toHaveLength(1);
     expect(Number((await t.q(`SELECT count(*) n FROM outbox WHERE topic='booking.cancelled' AND key=$1`, [id]))[0].n)).toBe(1);
   });
