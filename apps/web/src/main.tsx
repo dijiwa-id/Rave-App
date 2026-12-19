@@ -13,6 +13,8 @@ import { useAuth } from '@/stores/auth';
 import type { Me } from '@/lib/types';
 import { setting, useBranding, usePlatformConfig } from '@/lib/platform';
 import { TermsReaccept } from '@/components/TermsReaccept';
+import { applyTelemetryConfig, routePattern } from '@/lib/telemetry';
+import { WEB_VERSION } from '@/lib/version';
 import { applyPlatformDefault, initLocale, setLocale, useDict, useLocale } from '@/lib/i18n';
 
 /*
@@ -110,6 +112,22 @@ const router = createBrowserRouter([
   { element: <Root />, errorElement: <RouteError />, children: [...publicRoutes, fanRoutes, ...b2bRoutes, { path: '*', element: <NotFound /> }] },
 ]);
 
+/**
+ * Telemetri web (#37): menyala HANYA bila Super Admin mengaktifkannya (observability.*, mati bawaan). Tanpa itu tidak ada
+ * observer maupun request. Lihat lib/telemetry.ts.
+ */
+function TelemetrySync() {
+  const cfg = usePlatformConfig();
+  const rum = setting<boolean>(cfg, 'observability.web_rum_enabled', false) === true;
+  const errors = setting<boolean>(cfg, 'observability.web_errors_enabled', false) === true;
+  const samplePercent = Number(setting<number>(cfg, 'observability.web_rum_sample_percent', 10)) || 0;
+  useEffect(() => {
+    if (!cfg) return;
+    applyTelemetryConfig({ rum, errors, samplePercent }, { getRoute: () => routePattern(router.state.matches), release: WEB_VERSION });
+  }, [cfg !== null, rum, errors, samplePercent]);
+  return null;
+}
+
 /** Sinkronkan profil (/v1/me) saat aplikasi dibuka dengan sesi tersimpan. */
 function SessionSync() {
   const token = useAuth((s) => s.accessToken);
@@ -195,6 +213,7 @@ void initLocale().then(() =>
         <SessionSync />
         <LocaleSync />
         <BrandingHead />
+        <TelemetrySync />
         <LocalizedApp />
         <Toaster />
       </QueryClientProvider>

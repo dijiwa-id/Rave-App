@@ -1053,6 +1053,29 @@ check('daftar tim admin', admins.data?.data?.some((u: any) => u.admin_role === '
 const selfDemote = await call(S, 'PATCH', `/v1/admin/iam/users/${SEED.users.superadmin}`, { admin_role: null, reason: 'uji proteksi' });
 check('tidak bisa mencabut Super Admin milik sendiri', selfDemote.status === 403 || selfDemote.status === 409, selfDemote.status);
 
+console.log('\n▶ Telemetri web (#37 tahap 2): ingest mati bawaan, saklar admin, validasi');
+const telCfg0 = await call(null, 'GET', '/v1/platform/config');
+check(
+  'config publik: saklar telemetri web mati bawaan, sampling 10%',
+  telCfg0.data?.settings?.['observability.web_rum_enabled'] === false && telCfg0.data.settings['observability.web_errors_enabled'] === false && telCfg0.data.settings['observability.web_rum_sample_percent'] === 10,
+  telCfg0.data?.settings,
+);
+const telEvents = { v: 1, events: [{ t: 'vital', name: 'LCP', value: 1200, route: '/app' }, { t: 'playback', outcome: 'ok', ms: 400 }] };
+const telOff = await call(null, 'POST', '/v1/platform/telemetry', telEvents);
+check('ingest telemetri saat saklar mati: 204 tanpa memproses', telOff.status === 204, [telOff.status, telOff.data]);
+const telOn = await call(S, 'PUT', '/v1/admin/platform/settings', { changes: { 'observability.web_rum_enabled': true, 'observability.web_errors_enabled': true }, reason: 'uji telemetri e2e' });
+check('Super Admin menyalakan telemetri web', telOn.status === 200, telOn.data);
+const telCfg1 = await call(null, 'GET', '/v1/platform/config');
+check('config publik mengikuti saklar (web membaca ini)', telCfg1.data?.settings?.['observability.web_rum_enabled'] === true && telCfg1.data.settings['observability.web_errors_enabled'] === true, telCfg1.data?.settings);
+const telAccept = await call(null, 'POST', '/v1/platform/telemetry', { v: 1, events: [...telEvents.events, { t: 'error', source: 'onerror', type: 'TypeError', message: 'x bukan fungsi untuk budi@contoh.id', route: '/app' }] });
+check('ingest saat aktif: 204 (anonim, tanpa login)', telAccept.status === 204, [telAccept.status, telAccept.data]);
+const telBad = await call(null, 'POST', '/v1/platform/telemetry', { v: 1, events: [{ t: 'vital', name: 'FID', value: 1, route: '/' }] });
+check('ingest saat aktif menolak event tak dikenal (400)', telBad.status === 400, [telBad.status, telBad.data]);
+const telHuge = await call(null, 'POST', '/v1/platform/telemetry', { v: 1, events: [{ t: 'error', source: 'onerror', type: 'E', message: 'x'.repeat(20000), route: '/' }] });
+check('ingest menolak muatan raksasa (413/400, bukan 5xx)', telHuge.status === 413 || telHuge.status === 400, telHuge.status);
+const telReset = await call(S, 'POST', '/v1/admin/platform/settings/reset', { keys: ['observability.web_rum_enabled', 'observability.web_errors_enabled'], reason: 'kembalikan bawaan' });
+check('reset saklar telemetri ke mati', telReset.data?.values?.['observability.web_rum_enabled'] === false && telReset.data.values['observability.web_errors_enabled'] === false, telReset.data?.values);
+
 console.log('\n▶ Live streaming (RTMP, browser, HLS, chat, akses tiket)');
 await wait(6000); // gateway mem-polling pengaturan tiap 5 dtk — pastikan reset mode pemeliharaan di atas sudah terbaca
 const FF = createRequire(import.meta.url)('ffmpeg-static') as string;

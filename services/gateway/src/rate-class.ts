@@ -2,7 +2,7 @@
  * Kelas rate limit dari path + method (tanpa query string) dengan pola ber-anchor — query seperti `?x=/ingest/`
  * tidak boleh memindahkan permintaan ke bucket longgar. Dipisah dari index.ts agar teruji.
  */
-export type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | 'pdf' | '';
+export type RateClass = 'otp' | 'hls' | 'ingest' | 'tix' | 'saweria' | 'pdf' | 'telemetry' | '';
 
 export function rateClass(path: string, method = 'GET'): RateClass {
   // Penerbitan OTP dan penukaran kode/refresh token sama-sama ketat (tebakan kode OTP, penyalahgunaan biaya kirim).
@@ -17,6 +17,8 @@ export function rateClass(path: string, method = 'GET'): RateClass {
   if (/^\/v1\/webhooks\/saweria\/[^/]+$/.test(path)) return 'saweria';
   // Unduhan invoice PDF: tiap permintaan memakai Chromium (booking) → bucket ketat terpisah.
   if (/^\/v1\/(admin\/)?(premium|pro)\/.+\/invoice\.pdf$/.test(path)) return 'pdf';
+  // Telemetri web (RUM/error, #37): ingest publik tanpa login → bucket terpisah agar tidak memakan kuota API umum pengguna.
+  if (method.toUpperCase() === 'POST' && path === '/v1/platform/telemetry') return 'telemetry';
   return '';
 }
 
@@ -27,6 +29,7 @@ export function rateMax(cls: RateClass, num: (key: string) => number): number {
   if (cls === 'hls' || cls === 'ingest') return 6000;
   if (cls === 'tix') return num('security.rate_limit_ticket_orders_per_minute');
   if (cls === 'saweria') return 120; // per webhook_token (lihat keyGenerator)
+  if (cls === 'telemetry') return 60; // per IP; klien membatasi diri ≤ 10 batch/mnt
   if (cls === 'pdf') return 20; // per pengguna; render Chromium ±0,5–3 dtk
   return num('security.rate_limit_per_minute');
 }

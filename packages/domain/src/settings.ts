@@ -81,6 +81,7 @@ export const SETTING_GROUPS = {
   transcoding: { label: 'Transcoding Audio', description: 'Pengolahan master: standar kualitas upload, normalisasi loudness, dan rendisi streaming.' },
   streaming: { label: 'Streaming', description: 'Pratinjau, kualitas audio, dan anti-fraud (§6.3, REQ-ADM-03).' },
   security: { label: 'Keamanan', description: 'OTP, rate limit, dan MFA (§11.5).' },
+  observability: { label: 'Observabilitas', description: 'Telemetri dari browser (web-vitals & error) yang masuk ke metrik internal dan pelapor error. Mati bawaan; tanpa data pribadi (rute berpola, tanpa query/token/email).' },
   storage: { label: 'Storage & Retensi', description: 'Upload, kuota, retensi data, dan backup (§9 durabilitas).' },
   access: { label: 'Peran & Akses', description: 'Izin back office per peran admin. Platform (pengaturan, storage, backup, event bus, tim admin) selalu khusus Super Admin.' },
 } as const;
@@ -647,6 +648,11 @@ export const SETTINGS: SettingDef[] = [
   { key: 'security.rate_limit_per_minute', group: 'security', label: 'Rate limit umum', description: 'Permintaan per menit per token/IP di gateway.', type: 'number', default: 600, min: 30, max: 10000, unit: 'req/mnt', consumers: ['gateway'] },
   { key: 'security.rate_limit_otp_per_minute', group: 'security', label: 'Rate limit endpoint OTP', description: 'Per IP di gateway.', type: 'number', default: 10, min: 1, max: 100, unit: 'req/mnt', consumers: ['gateway'] },
   { key: 'security.rate_limit_ticket_orders_per_minute', group: 'security', label: 'Rate limit order tiket', description: 'Pembuatan order tiket (POST /v1/ticketing/orders) per akun di gateway. Bucket terpisah dari rate limit umum; polling status order memakai rate limit umum.', type: 'number', default: 30, min: 5, max: 600, unit: 'req/mnt', consumers: ['gateway'] },
+
+  // ---- Observabilitas (#37) ----
+  { key: 'observability.web_rum_enabled', group: 'observability', label: 'Web-vitals & playback RUM', description: 'Browser pengguna mengirim LCP/INP/CLS/TTFB dan hasil mulai playback (anonim, rute berpola) ke /v1/platform/telemetry. Mati = browser tidak membuat observer maupun request apa pun. Pengguna dengan Do-Not-Track/GPC tidak pernah mengirim.', type: 'boolean', default: false, public: true, consumers: ['web', 'platform'] },
+  { key: 'observability.web_rum_sample_percent', group: 'observability', label: 'Sampling RUM', description: 'Persentase muatan halaman yang ikut dilaporkan (keputusan sekali per muatan halaman). 10% cukup untuk p75 yang stabil; naikkan sementara saat investigasi.', type: 'number', default: 10, min: 0, max: 100, step: 1, unit: '%', public: true, consumers: ['web'] },
+  { key: 'observability.web_errors_enabled', group: 'observability', label: 'Pelapor error web', description: 'Browser mengirim error JavaScript yang tak tertangani (tanpa body/token/email; pesan di-scrub di browser dan di server). Diteruskan ke vendor hanya bila SENTRY_DSN diset di server; selalu dihitung di metrik. Mati = tidak ada request.', type: 'boolean', default: false, public: true, consumers: ['web', 'platform'] },
 
   // ---- Storage ----
   { key: 'storage.max_upload_mb', group: 'upload', label: 'Ukuran upload maksimum', description: 'Master lagu & artwork rilis di Artist Studio. Audio episode podcast memakai batas tersendiri.', type: 'number', default: 50, min: 1, max: 2048, unit: 'MB', public: true, consumers: ['catalog', 'web'] },

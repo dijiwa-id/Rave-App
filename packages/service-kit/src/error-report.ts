@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { normalizeRoutePath } from '@rave/domain';
 import type { FastifyRequest } from 'fastify';
 import { INSTANCE_ID } from './config.js';
 import { currentRequestId } from './request-context.js';
@@ -44,7 +45,9 @@ export function initErrorReporting(service: string, rawDsn = process.env.SENTRY_
   serviceName = service;
   environment = process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'production';
   sent = [];
+  sentWeb = [];
   recent.clear();
+  recentWeb.clear();
   dsn = rawDsn ? parseDsn(rawDsn) : null;
   return dsn !== null;
 }
@@ -119,7 +122,21 @@ export function buildEvent(err: unknown, ctx: ReportContext = {}) {
   };
 }
 
-/** Kirim bila aktif. Tidak pernah melempar & tidak menunggu (fire-and-forget, timeout 3 dtk). */
+/** Kirim envelope (fire-and-forget, timeout 3 dtk). Tidak pernah melempar. */
+function dispatch(event: { event_id: string }): void {
+  if (!dsn) return;
+  const body =
+    JSON.stringify({ event_id: event.event_id, sent_at: new Date().toISOString() }) + '\n' + JSON.stringify({ type: 'event' }) + '\n' + JSON.stringify(event) + '\n';
+  const { endpoint, auth } = dsn;
+  // redirect manual: header auth tidak boleh diikutkan ke host lain.
+  const p = fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/x-sentry-envelope', 'x-sentry-auth': auth }, body, signal: AbortSignal.timeout(3000), redirect: 'manual' })
+    .then((r) => r.body?.cancel())
+    .catch(() => {})
+    .finally(() => pending.delete(p));
+  pending.add(p);
+}
+
+/** Kirim bila aktif. Tidak pernah melempar & tidak menunggu. */
 export function reportError(err: unknown, ctx: ReportContext = {}): void {
   if (!dsn) return;
   try {
@@ -131,17 +148,81 @@ export function reportError(err: unknown, ctx: ReportContext = {}): void {
     recent.set(key, now);
     if (recent.size > 200) for (const [k, t] of recent) if (t < now - 60_000) recent.delete(k);
     sent.push(now);
-    const event = buildEvent(err, ctx);
-    const body =
-      JSON.stringify({ event_id: event.event_id, sent_at: new Date().toISOString() }) + '\n' + JSON.stringify({ type: 'event' }) + '\n' + JSON.stringify(event) + '\n';
-    const { endpoint, auth } = dsn;
-    // redirect manual: header auth tidak boleh diikutkan ke host lain.
-    const p = fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/x-sentry-envelope', 'x-sentry-auth': auth }, body, signal: AbortSignal.timeout(3000), redirect: 'manual' })
-      .then((r) => r.body?.cancel())
-      .catch(() => {})
-      .finally(() => pending.delete(p));
-    pending.add(p);
+    dispatch(buildEvent(err, ctx));
   } catch {
     /* pelapor tidak boleh menjatuhkan service */
+  }
+}
+
+// ---- Error dari browser (web) ----
+// Datang lewat endpoint ingest publik (tak tepercaya): semua field di-scrub ULANG di sini dengan aturan yang sama,
+// dibatasi panjangnya, dan memakai cap laju terpisah agar banjir error web tidak menutup laporan backend.
+const WEB_RATE_PER_MIN = Number(process.env.SENTRY_WEB_MAX_PER_MIN) || 10;
+let sentWeb: number[] = [];
+const recentWeb = new Map<string, number>();
+
+export interface WebErrorInput {
+  source: 'onerror' | 'unhandledrejection' | 'boundary';
+  type: string;
+  message: string;
+  stack?: string;
+  /** Pola rute (bukan URL mentah). */
+  route: string;
+  release?: string;
+}
+
+/** Stack browser (Chrome `at fn (url:l:c)` / Firefox-Safari `fn@url:l:c`) → frame Sentry; hanya path berkas (tanpa origin/query). */
+export function parseBrowserStack(stack: string | undefined) {
+  if (!stack) return undefined;
+  const out: { function?: string; filename: string; lineno?: number; colno?: number }[] = [];
+  for (const raw of stack.split('\n').slice(0, 60)) {
+    const line = raw.trim();
+    const m = /^at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/.exec(line) ?? /^(.*?)@(.+?):(\d+):(\d+)$/.exec(line);
+    if (!m) continue;
+    let file = m[2]!;
+    try {
+      file = new URL(file).pathname;
+    } catch {
+      file = file.split(/[?#]/)[0]!;
+    }
+    out.push({ function: m[1] ? scrubString(m[1]).slice(0, 80) : undefined, filename: file.slice(0, 120), lineno: Number(m[3]), colno: Number(m[4]) });
+    if (out.length >= 30) break;
+  }
+  return out.length ? { frames: out.reverse() } : undefined;
+}
+
+/** Susun event ter-scrub dari laporan klien. Diekspor untuk pengujian. */
+export function buildWebEvent(i: WebErrorInput) {
+  return {
+    event_id: randomUUID().replaceAll('-', ''),
+    timestamp: Date.now() / 1000,
+    platform: 'javascript',
+    level: 'error',
+    release: /^[\w.+-]{1,40}$/.test(i.release ?? '') ? i.release : BUILD_INFO.version,
+    environment,
+    server_name: INSTANCE_ID,
+    transaction: normalizeRoutePath(i.route),
+    exception: { values: [{ type: scrubString(i.type).slice(0, 60) || 'Error', value: scrubString(i.message).slice(0, 500), stacktrace: parseBrowserStack(i.stack) }] },
+    tags: { service: 'web', source: i.source, request_id: currentRequestId() },
+    // Sengaja TANPA request/user/headers/IP: ini laporan dari perangkat pengguna anonim.
+  };
+}
+
+/** Teruskan error web ke vendor bila DSN aktif. Mengembalikan true bila dikirim (untuk metrik/uji). */
+export function reportWebError(i: WebErrorInput): boolean {
+  if (!dsn) return false;
+  try {
+    const now = Date.now();
+    sentWeb = sentWeb.filter((t) => now - t < 60_000);
+    if (sentWeb.length >= WEB_RATE_PER_MIN) return false;
+    const key = `${i.source}:${i.type}:${i.message}`.slice(0, 200);
+    if ((recentWeb.get(key) ?? 0) > now - 60_000) return false;
+    recentWeb.set(key, now);
+    if (recentWeb.size > 200) for (const [k, t] of recentWeb) if (t < now - 60_000) recentWeb.delete(k);
+    sentWeb.push(now);
+    dispatch(buildWebEvent(i));
+    return true;
+  } catch {
+    return false;
   }
 }

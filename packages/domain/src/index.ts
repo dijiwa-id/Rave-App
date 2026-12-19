@@ -20,3 +20,4 @@ export * from './premium.js';
 export * from './royalty.js';
 export * from './offline.js';
 export * from './offline-plays.js';
+export * from './redact.js';

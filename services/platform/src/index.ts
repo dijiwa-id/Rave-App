@@ -7,6 +7,7 @@ import { newsRoutes } from './news.js';
 import { overviewRoutes } from './overview.js';
 import { settingsRoutes } from './settings.js';
 import { storageJobs, storageRoutes } from './storage.js';
+import { telemetryRoutes } from './telemetry.js';
 
 /** Service Platform — panel Super Admin: pengaturan tanpa deploy, branding, storage, backup, event bus (docs/API.md §9). */
 async function routes(app: FastifyInstance, ctx: ServiceContext) {
@@ -17,6 +18,7 @@ async function routes(app: FastifyInstance, ctx: ServiceContext) {
   await brandingRoutes(app, ctx);
   await integrationRoutes(app, ctx);
   await newsRoutes(app, ctx);
+  await telemetryRoutes(app);
 }
 
 const svc = createService({
