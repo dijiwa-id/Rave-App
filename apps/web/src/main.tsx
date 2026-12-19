@@ -30,7 +30,8 @@ document.addEventListener(
   'error',
   (e) => {
     const t = e.target;
-    if (t instanceof HTMLImageElement && !t.dataset.raveFallback) {
+    // Tile peta (Leaflet) dikecualikan: kegagalan tile harus sampai ke `tileerror` agar dasbor bisa memberi tahu, bukan diganti placeholder.
+    if (t instanceof HTMLImageElement && !t.dataset.raveFallback && !t.classList.contains('leaflet-tile')) {
       t.dataset.raveFallback = '1';
       t.removeAttribute('srcset');
       t.src = IMG_FALLBACK;

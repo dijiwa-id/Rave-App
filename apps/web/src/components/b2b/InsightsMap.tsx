@@ -76,7 +76,11 @@ export default function InsightsMap({
         let ok = false;
         let errors = 0;
         const tiles = L.tileLayer(OSM_TILES, { maxZoom: MAX_ZOOM, attribution: OSM_ATTRIBUTION, keepBuffer: 1 });
-        tiles.on('tileload', () => (ok = true));
+        tiles.on('tileload', (e: L.TileEvent) => {
+          // Pengaman ganda: tile yang ditukar placeholder global dihitung gagal, bukan sukses.
+          if ((e.tile as HTMLImageElement).dataset?.raveFallback) errors += 1;
+          else ok = true;
+        });
         tiles.on('tileerror', () => (errors += 1));
         tiles.on('load', () => cb.current.onTilesFailed(!ok && errors > 0));
         tiles.addTo(m);
