@@ -129,14 +129,14 @@ case "$SD" in
       ok "STORAGE_DRIVER=s3: variabel wajib terisi (bucket $(get S3_BUCKET), region ${S3R:-auto})"
       if [ ! -d "$ROOT/node_modules/tsx" ]; then warn "uji koneksi bucket dilewati — dependensi dev (tsx) belum terpasang di sini; jalankan 'npm run storage:migrate -- --check' dari mesin yang punya node_modules"
       else
-        # Env hanya untuk proses ini; hasil hanya langkah (PUT/HEAD/GET/DELETE ok/GAGAL) — tidak ada URL, kunci, atau kredensial.
-        out="$(env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${NODE_EXTRA_CA_CERTS:+NODE_EXTRA_CA_CERTS="$NODE_EXTRA_CA_CERTS"} STORAGE_DRIVER=s3 \
-          S3_ENDPOINT="$(get S3_ENDPOINT)" S3_BUCKET="$(get S3_BUCKET)" S3_ACCESS_KEY_ID="$(get S3_ACCESS_KEY_ID)" S3_SECRET_ACCESS_KEY="$(get S3_SECRET_ACCESS_KEY)" \
-          S3_REGION="$(get S3_REGION)" S3_PATH_STYLE="$(get S3_PATH_STYLE)" \
-          timeout 60 node --import tsx scripts/storage-migrate.ts --check 2>&1)"; rc=$?
+        # Kredensial hanya lewat env subshell (exec) — tidak pernah di argv proses mana pun (terlihat di `ps`). Proxy (HTTP(S)_PROXY/NO_PROXY) diwarisi.
+        out="$( ( unset NODE_ENV S3_PUBLIC_ENDPOINT S3_PATH_STYLE S3_REGION
+          export STORAGE_DRIVER=s3 S3_ENDPOINT="$(get S3_ENDPOINT)" S3_BUCKET="$(get S3_BUCKET)" S3_ACCESS_KEY_ID="$(get S3_ACCESS_KEY_ID)" S3_SECRET_ACCESS_KEY="$(get S3_SECRET_ACCESS_KEY)"
+          [ -n "$(get S3_REGION)" ] && export S3_REGION="$(get S3_REGION)"; [ -n "$(get S3_PATH_STYLE)" ] && export S3_PATH_STYLE="$(get S3_PATH_STYLE)"
+          exec timeout 150 node --import tsx scripts/storage-migrate.ts --check ) 2>&1)"; rc=$?
         if [ $rc -eq 0 ]; then ok "bucket S3 dapat dijangkau: $(echo "$out" | head -4 | tr '\n' ' ')"
         else # hanya baris berformat dikenal (langkah/konfigurasi) — jejak stack & nilai env tidak ditampilkan
-          err "uji koneksi bucket S3 GAGAL (kode $rc): $(echo "$out" | grep -E '^(PUT|HEAD|GET|DELETE|koneksi|konfigurasi)' | head -6 | tr '\n' ' ')— ulangi manual: npm run storage:migrate -- --check"; fi
+          err "uji koneksi bucket S3 GAGAL (kode $rc): $(echo "$out" | grep -E '^(PUT|HEAD|GET|DELETE|koneksi|konfigurasi)' | head -6 | tr '\n' ' ')— ulangi manual: npm run storage:migrate -- --check$([ $rc -eq 124 ] && echo ' (kemungkinan timeout/jaringan)')"; fi
       fi
     fi ;;
   *) err "STORAGE_DRIVER='$SD' tidak dikenal (local|s3)" ;;

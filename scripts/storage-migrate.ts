@@ -4,6 +4,7 @@
 //   npm run storage:migrate -- --prefix 3f             # hanya nama berkas berawalan "3f"
 //   npm run storage:migrate -- --check                   # uji koneksi (PUT/HEAD/GET/DELETE objek uji di _preflight/)
 // Opsi: --dir <path> (bawaan UPLOAD_DIR / ./storage/uploads), --concurrency N (bawaan 2, maks 8), --overwrite, --json.
+// Avatar (data pribadi) dikecualikan secara bawaan (butuh DATABASE_URL baca-saja); --include-avatars [--pdp-basis-recorded] untuk menyertakan.
 // Env: STORAGE_DRIVER=s3 + S3_* (sama dengan catalog). Kredensial TIDAK pernah dicetak.
 // Aman: idempoten (objek dengan ukuran + MD5 sama dilewati), aman dihentikan (Ctrl-C selesaikan berkas berjalan lalu laporan)
 // dan diulang, TIDAK menghapus berkas lokal. Konflik (nama sama, isi/ukuran beda) dilaporkan sebagai gagal, tidak ditimpa tanpa --overwrite.
@@ -44,6 +45,8 @@ export interface MigrateOptions {
   prefix?: string;
   concurrency?: number;
   overwrite?: boolean;
+  /** Nama berkas yang TIDAK boleh ikut (avatar = data pribadi, UU PDP Pasal 56). Dihitung di `avatars_skipped`. */
+  exclude?: Set<string>;
   /** true bila diminta berhenti (SIGINT): berkas yang sedang berjalan diselesaikan, sisanya dilewati. */
   stopped?: () => boolean;
   onProgress?: (line: string) => void;
@@ -58,6 +61,8 @@ export interface Report {
     bytes: number;
     items: { name: string; reason: string }[];
   };
+  overwritten: { count: number; bytes: number }; // objek bucket yang ditimpa (--overwrite); dry-run: akan ditimpa
+  avatars_skipped: number; // berkas purpose='avatar' yang sengaja tidak dipindah
   notProcessed: number; // dihentikan sebelum selesai
   denied: number; // jumlah respons 403 dari bucket (kredensial/izin)
 }
@@ -103,7 +108,7 @@ const etagMd5 = (etag: string | null) =>
     ? etag.replace(/"/g, "").toLowerCase()
     : null;
 
-type Outcome = "moved" | "skipped" | "skipped-nochecksum";
+type Outcome = "moved" | "overwritten" | "skipped" | "skipped-nochecksum";
 
 async function one(
   store: ObjectStore,
@@ -114,6 +119,7 @@ async function one(
   const key = UPLOADS_PREFIX + name;
   const path = join(o.dir, name);
   const remote = await store.head(key);
+  let replacing = false;
   if (remote) {
     const rmd5 = etagMd5(remote.etag);
     if (remote.size === size) {
@@ -123,12 +129,14 @@ async function one(
         throw new Error(
           "konflik: ukuran sama tetapi checksum berbeda (gunakan --overwrite bila lokal yang benar)",
         );
+      replacing = true;
     } else if (!o.overwrite)
       throw new Error(
         `konflik: ukuran bucket ${remote.size} ≠ lokal ${size} (gunakan --overwrite bila lokal yang benar)`,
       );
+    else replacing = true;
   }
-  if (o.dryRun) return "moved";
+  if (o.dryRun) return replacing ? "overwritten" : "moved";
   const local = await md5File(path);
   await store.put(key, createReadStream(path), size, contentTypeOf(name));
   const after = await store.head(key);
@@ -139,7 +147,77 @@ async function one(
     throw new Error(
       "verifikasi pasca-unggah gagal: checksum objek tidak cocok",
     );
-  return "moved";
+  return replacing ? "overwritten" : "moved";
+}
+
+/** Nama untuk dicetak: karakter kontrol (ESC dsb.) diganti agar nama berkas tak bisa memanipulasi terminal/log. */
+export const printable = (n: string) =>
+  // eslint-disable-next-line no-control-regex
+  n.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
+/** Pesan galat jaringan: samarkan IP/host:port/nama host (tidak membocorkan topologi). */
+export const scrub = (m: string) =>
+  m
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/g, "<host>")
+    .replace(/\[[0-9a-f:]+\](?::\d+)?/gi, "<host>")
+    .replace(/\b(ENOTFOUND|EAI_AGAIN)\s+\S+/g, "$1 <host>")
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*:\d{2,5}\b/gi, "<host>");
+
+/**
+ * Endpoint S3 harus https (tidak bergantung NODE_ENV) kecuali host loopback atau --allow-insecure; userinfo di URL ditolak.
+ * Mengembalikan pesan galat (tanpa nilai URL) atau null bila lolos.
+ */
+export function checkEndpoint(
+  name: string,
+  raw: string | undefined,
+  allowInsecure = false,
+): string | null {
+  if (!raw) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return `${name} bukan URL yang valid`;
+  }
+  if (u.username || u.password)
+    return `${name} tidak boleh memuat userinfo (user:pass@) — pakai S3_ACCESS_KEY_ID/S3_SECRET_ACCESS_KEY`;
+  if (u.protocol === "https:") return null;
+  const loop =
+    ["127.0.0.1", "localhost", "[::1]", "::1"].includes(u.hostname) &&
+    u.protocol === "http:";
+  if (loop || (allowInsecure && u.protocol === "http:")) return null;
+  return `${name} wajib https:// (http hanya untuk loopback; atau --allow-insecure secara sadar)`;
+}
+
+export const isLoopbackEndpoint = (raw: string) => {
+  try {
+    return ["127.0.0.1", "localhost", "[::1]", "::1"].includes(
+      new URL(raw).hostname,
+    );
+  } catch {
+    return false;
+  }
+};
+
+/** Daftar `stored_name` upload purpose='avatar' (read-only; tabel catalog.uploads, kolom stored_name/purpose — migrasi 005/017). */
+export async function loadAvatarNames(
+  databaseUrl: string,
+): Promise<Set<string>> {
+  const { default: pg } = await import("pg");
+  const c = new pg.Client({
+    connectionString: databaseUrl,
+    application_name: "rave-storage-migrate",
+    options: "-c default_transaction_read_only=on -c statement_timeout=30000",
+    connectionTimeoutMillis: 10_000,
+  });
+  try {
+    await c.connect();
+    const r = await c.query<{ stored_name: string }>(
+      "SELECT stored_name FROM catalog.uploads WHERE purpose = 'avatar'",
+    );
+    return new Set(r.rows.map((x) => x.stored_name));
+  } finally {
+    await c.end().catch(() => {});
+  }
 }
 
 export async function migrate(
@@ -152,6 +230,8 @@ export async function migrate(
     moved: { count: 0, bytes: 0 },
     skipped: { count: 0, bytes: 0, noChecksum: 0 },
     failed: { count: 0, bytes: 0, items: [] },
+    overwritten: { count: 0, bytes: 0 },
+    avatars_skipped: 0,
     notProcessed: 0,
     denied: 0,
   };
@@ -161,8 +241,14 @@ export async function migrate(
     prev?.(op);
   };
   const names: string[] = [];
-  for await (const n of walk(o.dir))
-    if (!o.prefix || n.startsWith(o.prefix)) names.push(n);
+  for await (const n of walk(o.dir)) {
+    if (o.prefix && !n.startsWith(o.prefix)) continue;
+    if (o.exclude?.has(n)) {
+      rep.avatars_skipped++;
+      continue;
+    }
+    names.push(n);
+  }
   rep.scanned = names.length;
   let i = 0;
   const worker = async () => {
@@ -176,20 +262,23 @@ export async function migrate(
         size = (await stat(join(o.dir, name))).size;
         const out = await one(store, o, name, size);
         if (out === "moved") (rep.moved.count++, (rep.moved.bytes += size));
+        else if (out === "overwritten")
+          (rep.overwritten.count++, (rep.overwritten.bytes += size));
         else
           (rep.skipped.count++,
             (rep.skipped.bytes += size),
             out === "skipped-nochecksum" && rep.skipped.noChecksum++);
         o.onProgress?.(
-          `${out === "moved" ? (o.dryRun ? "AKAN" : "PINDAH") : "LEWAT"} ${name} (${size} B)`,
+          `${out === "moved" ? (o.dryRun ? "AKAN" : "PINDAH") : out === "overwritten" ? (o.dryRun ? "AKAN-TIMPA" : "TIMPA") : "LEWAT"} ${printable(name)} (${size} B)`,
         );
       } catch (e) {
         rep.failed.count++;
         rep.failed.bytes += size;
-        const reason = (e as Error).message.slice(0, 200); // pesan adapter sudah tanpa XML mentah/kunci
+        const reason = scrub((e as Error).message).slice(0, 200); // pesan adapter sudah tanpa XML mentah/kunci
+        const pn = printable(name);
         if (rep.failed.items.length < 50)
-          rep.failed.items.push({ name, reason });
-        o.onProgress?.(`GAGAL ${name}: ${reason}`);
+          rep.failed.items.push({ name: pn, reason });
+        o.onProgress?.(`GAGAL ${pn}: ${reason}`);
       }
     }
   };
@@ -200,7 +289,11 @@ export async function migrate(
     ),
   );
   rep.notProcessed =
-    names.length - rep.moved.count - rep.skipped.count - rep.failed.count;
+    names.length -
+    rep.moved.count -
+    rep.overwritten.count -
+    rep.skipped.count -
+    rep.failed.count;
   store.onDenied = prev;
   return rep;
 }
@@ -221,7 +314,9 @@ export async function selfCheck(
       steps.push(`${label}: ok`);
     } catch (e) {
       ok = false;
-      steps.push(`${label}: GAGAL (${(e as Error).message.slice(0, 120)})`);
+      steps.push(
+        `${label}: GAGAL (${scrub((e as Error).message).slice(0, 120)})`,
+      );
     }
   };
   await step("PUT", () => store.put(key, body, body.length, "text/plain"));
@@ -246,7 +341,7 @@ export async function selfCheck(
     if (ok) steps.push("DELETE: ok");
   } catch (e) {
     ok = false;
-    steps.push(`DELETE: GAGAL (${(e as Error).message.slice(0, 120)})`);
+    steps.push(`DELETE: GAGAL (${scrub((e as Error).message).slice(0, 120)})`);
   }
   return { ok, steps };
 }
@@ -274,6 +369,10 @@ async function main() {
     "--dir",
     "--prefix",
     "--concurrency",
+    "--include-avatars",
+    "--pdp-basis-recorded",
+    "--allow-insecure",
+    "--yes",
   ]);
   if (has("--delete-local")) {
     console.error(
@@ -284,6 +383,24 @@ async function main() {
   for (const a of argv)
     if (a.startsWith("--") && !known.has(a))
       (console.error(`opsi tidak dikenal: ${a}`), process.exit(2));
+  const bad = [
+    checkEndpoint(
+      "S3_ENDPOINT",
+      process.env.S3_ENDPOINT,
+      has("--allow-insecure"),
+    ),
+    checkEndpoint(
+      "S3_PUBLIC_ENDPOINT",
+      process.env.S3_PUBLIC_ENDPOINT,
+      has("--allow-insecure"),
+    ),
+  ].find(Boolean);
+  if (bad)
+    (console.error(`konfigurasi storage tidak valid: ${bad}`), process.exit(2));
+  const conc = val("--concurrency");
+  if (conc !== undefined && !/^[1-9]\d*$/.test(conc))
+    (console.error("--concurrency harus bilangan bulat positif"),
+      process.exit(2));
   const store = (() => {
     try {
       return createObjectStore();
@@ -305,6 +422,33 @@ async function main() {
     process.exit(r.ok ? 0 : 1);
   }
 
+  const includeAvatars = has("--include-avatars");
+  if (
+    includeAvatars &&
+    !isLoopbackEndpoint(process.env.S3_ENDPOINT ?? "") &&
+    !has("--pdp-basis-recorded")
+  )
+    (console.error(
+      "--include-avatars ke endpoint non-loopback mewajibkan --pdp-basis-recorded (dasar transfer data pribadi, Pasal 56 UU PDP, sudah dicatat Legal).",
+    ),
+      process.exit(2));
+  let exclude: Set<string> | undefined;
+  if (!includeAvatars) {
+    const dbu = process.env.DATABASE_URL;
+    if (!dbu)
+      (console.error(
+        "DATABASE_URL wajib (baca-saja) untuk mengecualikan foto profil (data pribadi). Atau gunakan --include-avatars secara sadar.",
+      ),
+        process.exit(2));
+    try {
+      exclude = await loadAvatarNames(dbu);
+    } catch (e) {
+      console.error(
+        `gagal membaca daftar avatar dari DB: ${scrub((e as Error).message).slice(0, 120)}`,
+      );
+      process.exit(2);
+    }
+  }
   const dir =
     val("--dir") ??
     process.env.UPLOAD_DIR ??
@@ -318,12 +462,32 @@ async function main() {
     );
   });
   const verbose = has("--verbose") && !has("--json");
+  const overwrite = has("--overwrite");
+  if (overwrite && !has("--dry-run")) {
+    if (!has("--yes"))
+      (console.error(
+        "--overwrite pada migrasi nyata wajib disertai --yes. Aktifkan versioning bucket dulu; lihat dulu dengan --dry-run --overwrite.",
+      ),
+        process.exit(2));
+    const pre = await migrate(store, {
+      dir,
+      dryRun: true,
+      prefix: val("--prefix"),
+      overwrite: true,
+      exclude,
+      concurrency: Number(conc) || 2,
+    });
+    console.error(
+      `--overwrite: ${pre.overwritten.count} objek bucket (${human(pre.overwritten.bytes)}) akan ditimpa.`,
+    );
+  }
   const rep = await migrate(store, {
     dir,
     dryRun: has("--dry-run"),
     prefix: val("--prefix"),
-    concurrency: Number(val("--concurrency")) || 2,
-    overwrite: has("--overwrite"),
+    concurrency: Number(conc) || 2,
+    overwrite,
+    exclude,
     stopped: () => stop,
     onProgress: verbose
       ? (l) => console.error(l)
@@ -342,6 +506,13 @@ async function main() {
     );
     console.log(
       `dilewati   : ${rep.skipped.count} berkas, ${human(rep.skipped.bytes)}${rep.skipped.noChecksum ? ` (${rep.skipped.noChecksum} dibandingkan ukuran saja — ETag bukan MD5)` : ""}`,
+    );
+    if (rep.overwritten.count || overwrite)
+      console.log(
+        `${rep.dryRun ? "akan ditimpa" : "ditimpa     "}: ${rep.overwritten.count} berkas, ${human(rep.overwritten.bytes)}`,
+      );
+    console.log(
+      `avatar dilewati: ${rep.avatars_skipped}${includeAvatars ? " (--include-avatars aktif: avatar IKUT dipindah)" : " (data pribadi, tetap lokal)"}`,
     );
     console.log(
       `gagal      : ${rep.failed.count} berkas, ${human(rep.failed.bytes)}`,

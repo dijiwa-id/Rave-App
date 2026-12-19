@@ -6,7 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ObjectStore } from "@rave/service-kit";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { migrate, selfCheck, walk } from "./storage-migrate.js";
+import {
+  checkEndpoint,
+  migrate,
+  printable,
+  scrub,
+  selfCheck,
+  walk,
+} from "./storage-migrate.js";
 
 // S3 tiruan dalam proses: ETag = MD5 (seperti S3/R2/MinIO untuk PUT tunggal); prefiks `forbidden/` → 403; `noetag-mode` mengubah ETag.
 const objs = new Map<string, { body: Buffer; ct: string }>();
@@ -215,5 +222,69 @@ describe("storage-migrate", () => {
     expect(r.ok).toBe(false);
     expect(r.steps[0]).toBe("PUT: GAGAL (PUT: 500 InternalError)");
     expect(JSON.stringify(r)).not.toMatch(/SK|AK|127\.0\.0\.1/);
+  });
+
+  it("avatar dikecualikan (exclude) dan dihitung avatars_skipped; tidak ada PUT untuknya", async () => {
+    const r = await migrate(store, { dir, exclude: new Set(["b.jpg"]) });
+    expect(r).toMatchObject({
+      avatars_skipped: 1,
+      moved: { count: 2 },
+      scanned: 2,
+    });
+    expect(objs.has("uploads/b.jpg")).toBe(false);
+    expect(calls.some((c) => c.includes("b.jpg"))).toBe(false);
+  });
+
+  it("--overwrite: dry-run menghitung yang akan ditimpa tanpa PUT; nyata menimpa & melapor overwritten", async () => {
+    objs.set("uploads/a.wav", { body: Buffer.from("ZZZZ"), ct: "audio/wav" });
+    const d = await migrate(store, { dir, dryRun: true, overwrite: true });
+    expect(d.overwritten).toEqual({ count: 1, bytes: 4 });
+    expect(calls.some((c) => c.startsWith("PUT"))).toBe(false);
+    const r = await migrate(store, { dir, overwrite: true });
+    expect(r).toMatchObject({
+      overwritten: { count: 1 },
+      moved: { count: 2 },
+      failed: { count: 0 },
+      notProcessed: 0,
+    });
+    expect(objs.get("uploads/a.wav")!.body.toString()).toBe("AAAA");
+  });
+
+  it("nama berkas aneh (spasi, #, %20) melewati adapter/SigV4 dengan benar", async () => {
+    writeFileSync(join(dir, "a b#c%20.mp3"), "XYZ");
+    const r = await migrate(store, { dir, prefix: "a b" });
+    expect(r).toMatchObject({ moved: { count: 1 }, failed: { count: 0 } });
+    expect(objs.get("uploads/a b#c%20.mp3")!.body.toString()).toBe("XYZ");
+    expect((await migrate(store, { dir, prefix: "a b" })).skipped.count).toBe(
+      1,
+    );
+  });
+
+  it("checkEndpoint: https wajib, loopback boleh, userinfo ditolak, --allow-insecure", () => {
+    expect(checkEndpoint("E", "https://x.example")).toBeNull();
+    expect(checkEndpoint("E", "http://127.0.0.1:9000")).toBeNull();
+    expect(checkEndpoint("E", "http://localhost:9000")).toBeNull();
+    expect(checkEndpoint("E", "http://[::1]:9000")).toBeNull();
+    expect(checkEndpoint("E", "http://s3.example")).toMatch(/https/);
+    expect(checkEndpoint("E", "http://s3.example", true)).toBeNull();
+    expect(checkEndpoint("E", "ftp://s3.example", true)).toMatch(/https/);
+    expect(checkEndpoint("E", "https://user:pw@s3.example")).toMatch(
+      /userinfo/,
+    );
+    expect(checkEndpoint("E", "bukan url")).toMatch(/valid/);
+    expect(checkEndpoint("E", undefined)).toBeNull();
+    expect(checkEndpoint("E", "http://localhost.evil.example")).toMatch(
+      /https/,
+    );
+  });
+
+  it("scrub & printable", () => {
+    expect(scrub("connect ECONNREFUSED 10.1.2.3:9000")).toBe(
+      "connect ECONNREFUSED <host>",
+    );
+    expect(scrub("getaddrinfo ENOTFOUND bucket.s3.example")).toBe(
+      "getaddrinfo ENOTFOUND <host>",
+    );
+    expect(printable("a\x1b[31mb\n.wav")).toBe("a?[31mb?.wav");
   });
 });
