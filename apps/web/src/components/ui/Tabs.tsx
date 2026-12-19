@@ -76,7 +76,13 @@ export function useTabParam<T extends string>(name: string, allowed: readonly T[
   return [value, set] as const;
 }
 
-export function Tabs({ tabs, value, onChange, label, className }: { tabs: TabDef[]; value: string; onChange: (id: string, opts?: TabChangeOpts) => void; label: string; className?: string }) {
+/**
+ * `tone="fan"`: warna untuk latar gelap aplikasi dengar (token b2b-* hanya terpetakan di dasbor B2B).
+ * `showAll`: bilah disembunyikan dan semua panel tampil sekaligus (mis. hasil pencarian lintas tab);
+ * panel keepMounted yang sudah dibuka tetap terpasang sehingga draf tidak hilang.
+ */
+export function Tabs({ tabs, value, onChange, label, className, tone = 'default', showAll = false }: { tabs: TabDef[]; value: string; onChange: (id: string, opts?: TabChangeOpts) => void; label: string; className?: string; tone?: 'default' | 'fan'; showAll?: boolean }) {
+  const fan = tone === 'fan';
   const uid = useId();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [seen, setSeen] = useState<Record<string, true>>({ [value]: true });
@@ -102,8 +108,8 @@ export function Tabs({ tabs, value, onChange, label, className }: { tabs: TabDef
 
   return (
     <div className={className}>
-      <div className="-mx-4 mb-5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
-        <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex min-w-max gap-1 border-b-2 border-b2b-line">
+      <div hidden={showAll} className="-mx-4 mb-5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
+        <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className={cx('flex min-w-max gap-1 border-b-2', fan ? 'border-white/15' : 'border-b2b-line')}>
           {tabs.map((t, i) => {
             const on = i === active;
             return (
@@ -121,12 +127,19 @@ export function Tabs({ tabs, value, onChange, label, className }: { tabs: TabDef
                 onClick={() => onChange(t.id)}
                 className={cx(
                   '-mb-0.5 inline-flex min-h-11 items-center gap-2 border-b-2 px-4 py-2 text-sm font-bold whitespace-nowrap transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-b2b-ink',
-                  on ? 'border-b2b-ink text-b2b-ink' : 'border-transparent text-b2b-muted hover:text-b2b-ink',
+                  fan && 'focus-visible:outline-rave-primary',
+                  fan
+                    ? on
+                      ? 'border-rave-primary text-white'
+                      : 'border-transparent text-rave-muted hover:text-white'
+                    : on
+                      ? 'border-b2b-ink text-b2b-ink'
+                      : 'border-transparent text-b2b-muted hover:text-b2b-ink',
                 )}
               >
                 {t.label}
                 {t.badge !== undefined && t.badge !== 0 && t.badge !== '' && (
-                  <span className={cx('min-w-5 px-1.5 text-center text-[11px] leading-5 font-bold tabular-nums', on ? 'bg-b2b-ink text-b2b-on-ink' : 'bg-b2b-ink/10 text-b2b-muted')}>{t.badge}</span>
+                  <span className={cx('min-w-5 px-1.5 text-center text-[11px] leading-5 font-bold tabular-nums', fan ? (on ? 'bg-rave-primary text-rave-on-primary' : 'bg-white/10 text-rave-muted') : on ? 'bg-b2b-ink text-b2b-on-ink' : 'bg-b2b-ink/10 text-b2b-muted')}>{t.badge}</span>
                 )}
               </button>
             );
@@ -135,9 +148,10 @@ export function Tabs({ tabs, value, onChange, label, className }: { tabs: TabDef
       </div>
       {tabs.map((t, i) => {
         const on = i === active;
-        const mounted = on || (t.keepMounted && seen[t.id]);
+        const shown = on || showAll;
+        const mounted = shown || (t.keepMounted && seen[t.id]);
         return (
-          <div key={t.id} role="tabpanel" id={panelId(t.id)} aria-labelledby={tabId(t.id)} hidden={!on} tabIndex={on ? 0 : undefined} className="min-w-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-b2b-ink">
+          <div key={t.id} role="tabpanel" id={panelId(t.id)} aria-labelledby={tabId(t.id)} hidden={!shown} tabIndex={on && !showAll ? 0 : undefined} className={cx('min-w-0 focus-visible:outline-2 focus-visible:outline-offset-4', fan ? 'focus-visible:outline-rave-primary' : 'focus-visible:outline-b2b-ink')}>
             {mounted ? t.render() : null}
           </div>
         );

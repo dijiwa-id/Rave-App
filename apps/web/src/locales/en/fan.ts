@@ -416,6 +416,7 @@ const fan: Shape<typeof id> = {
     deleteAccount: 'Delete account',
     searchPlaceholder: 'Search settings',
     noResults: (q) => `No settings for "${q}"`,
+    tabs: { profil: 'Profile', langganan: 'Subscription', pemutar: 'Player', notifikasi: 'Notifications', privasi: 'Privacy & security' },
     sectionsLabel: 'Settings sections',
     sections: { account: 'Account', subscription: 'Subscription', verify: 'Account verification', language: 'Language', audio: 'Audio quality', eq: 'Equalizer', library: 'Library', display: 'Display', notifications: 'Notifications', privacy: 'Privacy', security: 'Security', downloads: 'Devices & downloads', danger: 'Danger zone' },
     offline: {

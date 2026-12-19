@@ -204,7 +204,7 @@ export function ArtistNameControl({ artistId, slug, fallbackName }: { artistId: 
         {s && !s.can_rename && s.blocked_reason === 'kyc' && (
           <p className="flex flex-wrap items-center gap-1">
             <Info className="size-3 shrink-0" aria-hidden /> {t.renameLockedKyc}{' '}
-            <Link to="/app/settings#set-verify" className="font-bold text-b2b-ink underline">
+            <Link to="/app/settings?tab=profil#set-verify" className="font-bold text-b2b-ink underline">
               {t.renameLockedKycCta}
             </Link>
           </p>

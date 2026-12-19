@@ -210,7 +210,7 @@ export function KycForm({
         <p className="mt-3 text-sm text-b2b-muted">{verified ? d.accountVerified : d.accountVerifyBody}</p>
         <div className="mt-4 flex flex-wrap gap-3">
           {!verified && (
-            <Link to="/app/settings#set-verify" className="inline-flex items-center gap-2 border-2 border-b2b-ink bg-b2b-ink px-4 py-2 text-sm font-bold text-b2b-on-ink">
+            <Link to="/app/settings?tab=profil#set-verify" className="inline-flex items-center gap-2 border-2 border-b2b-ink bg-b2b-ink px-4 py-2 text-sm font-bold text-b2b-on-ink">
               {d.accountVerifyCta}
             </Link>
           )}

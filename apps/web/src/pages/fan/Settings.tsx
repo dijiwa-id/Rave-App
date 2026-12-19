@@ -14,7 +14,8 @@ import { VerificationPanel } from '@/components/fan/VerificationPanel';
 import { OfflineDevices } from '@/components/fan/OfflineDevices';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import { switchLanguage } from '@/components/LanguageSwitch';
-import { Button, confirmDialog, cx, Skeleton, toast } from '@/components/ui';
+import { Button, confirmDialog, cx, Skeleton, Tabs, toast, useTabParam, type TabDef } from '@/components/ui';
+import { DEFAULT_SETTINGS_TAB, sectionFromHash, SETTINGS_TABS, type SettingsSectionId, type SettingsTab } from '@/lib/settingsTabs';
 import { GS_HIDDEN_KEY, safeGet, safeRemove, safeSet } from '@/lib/storage';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { LOCALES, useDict, useLocale, type Locale } from '@/lib/i18n';
@@ -44,7 +45,7 @@ const NOTIF_CHANNELS: NotifChannel[] = PUSH_AVAILABLE ? ['push', 'email', 'whats
 const defaultPref = (category: NotifCategory): NotifPref => ({ category, push: true, email: category === 'booking' || category === 'payment', whatsapp: false, quiet_start: null, quiet_end: null });
 const CITIES = ['Jakarta', 'Bandung', 'Yogyakarta', 'Surabaya', 'Malang', 'Bali', 'Medan', 'Semarang', 'Makassar', 'Solo', 'Palembang', 'Lainnya'];
 
-type SectionId = 'account' | 'subscription' | 'verify' | 'language' | 'audio' | 'eq' | 'library' | 'display' | 'notifications' | 'privacy' | 'security' | 'downloads' | 'danger';
+type SectionId = SettingsSectionId;
 const SECTION_ICON: Record<SectionId, any> = { account: User, subscription: Crown, verify: BadgeCheck, language: Globe, audio: AudioLines, eq: SlidersHorizontal, library: Library, display: MonitorPlay, notifications: Bell, privacy: ShieldCheck, security: KeyRound, downloads: Download, danger: TriangleAlert };
 
 // ───────────────────────── primitif tata letak ─────────────────────────
@@ -486,20 +487,344 @@ export default function Settings() {
     () => [...(Object.keys(EQ_PRESETS) as EqPreset[]).map((k) => ({ value: k as EqPreset | 'custom', label: s.eqPresets[k] })), ...(preset ? [] : [{ value: 'custom' as const, label: s.eqCustom }])],
     [s, preset],
   );
-  const sections: SectionId[] = ['account', 'subscription', 'verify', 'language', 'audio', 'eq', 'library', 'display', 'notifications', 'privacy', 'security', 'downloads', 'danger'];
-  // Tautan langsung ke bagian (mis. notifikasi verifikasi → #set-verify, menu akun → #downloads). Ikut berubah saat
-  // hash berganti di halaman yang sama (menu akun dibuka dari Pengaturan).
   const premiumKeywords = useDict('premium').manage.keywords;
+  const [tab, setTab] = useTabParam<SettingsTab>('tab', SETTINGS_TABS, DEFAULT_SETTINGS_TAB);
+  // Tautan langsung ke bagian (notifikasi verifikasi → #set-verify, menu akun → #downloads, kembali dari bayar → #subscription).
+  // Hash lama dipetakan ke tab pemiliknya, tab dibuka, lalu bagian di-scroll. Berjalan juga saat hash berganti di halaman yang sama.
   const { hash } = useLocation();
+  const goto = useNavigate();
+  const [scrollTo, setScrollTo] = useState('');
   useEffect(() => {
-    const raw = hash.slice(1);
-    const id = raw.startsWith('set-') ? raw : (sections as string[]).includes(raw) ? `set-${raw}` : '';
-    if (!id) return;
-    const t = setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 150);
-    return () => clearTimeout(t);
+    const target = sectionFromHash(hash);
+    if (!target) return;
+    if (!q && target.tab !== tab) goto({ search: target.tab === DEFAULT_SETTINGS_TAB ? '' : `?tab=${target.tab}`, hash }, { replace: true });
+    setScrollTo(target.elementId);
   }, [hash]); // eslint-disable-line react-hooks/exhaustive-deps
-  const jump = (id: SectionId) => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  useEffect(() => {
+    if (!scrollTo) return;
+    const t = setTimeout(() => {
+      document.getElementById(scrollTo)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      setScrollTo('');
+    }, 150);
+    return () => clearTimeout(t);
+  }, [scrollTo, tab]);
   const [ql, qd] = s.qualityRow;
+
+  const renderProfil = () => (
+    <div className="space-y-10">
+      <Section id="account" title={s.sections.account}>
+        <Row label={s.profile} keywords={`${s.displayName} ${s.city}`} stack>
+          <div className="grid gap-3 @[560px]:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold tracking-wide text-rave-muted uppercase">{s.displayName}</span>
+              <input className="settings-input" value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold tracking-wide text-rave-muted uppercase">
+                {s.city} <span className="font-normal normal-case">· {s.cityHint}</span>
+              </span>
+              <SelectBox value={city} onChange={setCity}>
+                <option value="">—</option>
+                {CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c === 'Lainnya' ? s.otherCity : c}
+                  </option>
+                ))}
+              </SelectBox>
+            </label>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <Button variant="primary" loading={saving} onClick={saveProfile} disabled={name.trim() === (user?.display_name ?? '') && (city || '') === (user?.city ?? '')}>
+              {s.saveProfile}
+            </Button>
+          </div>
+        </Row>
+        <Row label={s.emailRow} desc={s.emailHint} keywords="email login">
+          <span className="font-label text-sm text-rave-paper">{user?.email}</span>
+        </Row>
+      </Section>
+
+      <Section id="verify" title={s.sections.verify}>
+        <Row hideLabel label={s.sections.verify} keywords="verified verifikasi badge centang nama lengkap tanggal lahir bio gender whatsapp email foto profil media sosial" stack>
+          <VerificationPanel />
+        </Row>
+      </Section>
+
+      <Section id="language" title={s.sections.language}>
+        <Row label={s.languageRow[0]} desc={s.languageRow[1]} keywords="language bahasa" htmlFor="set-lang">
+          <SelectBox id="set-lang" value={locale} onChange={(v) => void switchLanguage(v as Locale)} className="w-56">
+            {LOCALES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.label}
+              </option>
+            ))}
+          </SelectBox>
+        </Row>
+      </Section>
+    </div>
+  );
+
+  const renderLangganan = () => (
+    <div className="space-y-10">
+      <Section id="subscription" title={s.sections.subscription}>
+        <Row hideLabel label={s.sections.subscription} keywords={premiumKeywords} stack>
+          <Suspense fallback={<Skeleton className="h-28 w-full" />}>
+            <SubscriptionPanel />
+          </Suspense>
+        </Row>
+      </Section>
+    </div>
+  );
+
+  const renderPemutar = () => (
+    <div className="space-y-10">
+      <Section id="audio" title={s.sections.audio}>
+        <Row
+          label={ql}
+          htmlFor="set-quality"
+          keywords="kbps flac lossless aac quality kualitas"
+          desc={
+            <>
+              {qualityDesc(quality)} · {qd}
+              {!premium && (
+                <span className="mt-1 block">
+                  {s.freeQualityNote(s.qualities[freeMax][0])}{' '}
+                  <Link to="/premium" className="font-bold text-rave-primary-text underline-offset-2 hover:underline">
+                    {s.premiumQualityCta}
+                  </Link>
+                </span>
+              )}
+            </>
+          }
+        >
+          <SelectBox id="set-quality" value={quality} onChange={(v) => setQuality(v as Quality)} className="w-56">
+            {qualities.map((v) => (
+              <option key={v} value={v} disabled={locked(v)}>
+                {s.qualities[v][0]}
+                {locked(v) ? ` · ${s.qualityLocked}` : ''}
+              </option>
+            ))}
+          </SelectBox>
+        </Row>
+        <Row label={s.normalizeRow[0]} desc={s.normalizeRow[1]} keywords="loudness normalize">
+          <Toggle on={prefs.normalize} onChange={(v) => prefs.set({ normalize: v })} label={s.normalizeRow[0]} />
+        </Row>
+      </Section>
+
+      <Section id="eq" title={s.sections.eq}>
+        <Row
+          label={s.eqRow[0]}
+          keywords="equalizer equaliser bass treble eq premium"
+          desc={
+            <>
+              {s.eqRow[1]} {s.eqDeviceNote}
+              {!premium && (
+                <span className="mt-1 block">
+ <span className="rave-label mr-1.5 border border-rave-primary/60 px-1.5 py-0.5 text-rave-primary-text">{s.premiumBadge}</span>
+                  {s.eqPremium}{' '}
+                  <Link to="/premium" className="font-bold text-rave-primary-text underline-offset-2 hover:underline">
+                    {s.eqPremiumCta}
+                  </Link>
+                </span>
+              )}
+            </>
+          }
+        >
+          <Toggle on={premium && prefs.eqOn} onChange={(v) => prefs.set({ eqOn: v })} label={s.eqRow[0]} disabled={!premium} />
+        </Row>
+        <Row label={s.eqCurve} keywords="equalizer equaliser bass treble eq preset" stack>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <ChoiceChips
+              value={(preset ?? 'custom') as EqPreset | 'custom'}
+              onChange={(v) => premium && v !== 'custom' && prefs.set({ eq: [...EQ_PRESETS[v as EqPreset]], eqOn: true })}
+              options={presetOptions}
+              label={s.eqRow[0]}
+              className="!pb-0"
+            />
+            <button type="button" onClick={() => prefs.set({ eq: [...EQ_PRESETS.flat] })} disabled={!premium || preset === 'flat'} className="flex h-9 items-center gap-1.5 border border-white/15 px-3 text-sm font-bold text-rave-muted transition hover:border-white/40 hover:text-white disabled:opacity-40">
+              <RotateCcw className="size-3.5" /> {s.eqReset}
+            </button>
+          </div>
+          <div className="mt-4">
+            <Equalizer values={prefs.eq} onChange={prefs.setBand} disabled={!premium || !prefs.eqOn} />
+            {premium && !prefs.eqOn && <p className="mt-3 text-xs text-rave-subtle">{s.eqOffNote}</p>}
+          </div>
+        </Row>
+      </Section>
+
+      <Section id="library" title={s.sections.library}>
+        <Row label={s.compactRow[0]} desc={s.compactRow[1]} keywords="compact ringkas side a">
+          <Toggle on={prefs.compactLibrary} onChange={(v) => prefs.set({ compactLibrary: v })} label={s.compactRow[0]} />
+        </Row>
+      </Section>
+
+      <Section id="display" title={s.sections.display}>
+        <Row label={s.themeRow[0]} desc={theme.allowUser ? s.themeRow[1] : s.themeLocked} keywords="theme tema dark light gelap terang" stack>
+          <div role="radiogroup" aria-label={s.themeRow[0]} className="grid grid-cols-3 gap-3">
+            {(['dark', 'light', 'system'] as const).map((v) => {
+              const on = theme.choice === v;
+              return (
+                <button key={v} type="button" role="radio" aria-checked={on} disabled={!theme.allowUser} onClick={() => void setPlayerTheme(v)} className={cx('theme-card', on && 'theme-card--on')}>
+                  <span className={cx('theme-card__preview', `theme-card__preview--${v}`)} aria-hidden>
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  <span className="flex items-center gap-1.5 text-sm font-bold">
+                    {v === 'dark' ? <Moon className="size-3.5" /> : v === 'light' ? <Sun className="size-3.5" /> : <Monitor className="size-3.5" />}
+                    {s.themes[v]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Row>
+        <Row label={s.autoOpenRow[0]} desc={s.autoOpenRow[1]} keywords="side b now playing panel">
+          <Toggle on={prefs.autoOpenNowPlaying} onChange={(v) => prefs.set({ autoOpenNowPlaying: v })} label={s.autoOpenRow[0]} />
+        </Row>
+        <Row label={s.gettingStartedRow[0]} desc={s.gettingStartedRow[1]} keywords="getting started panduan mulai beranda home">
+          <GettingStartedToggle label={s.gettingStartedRow[0]} />
+        </Row>
+        <Row label={s.vinylRow[0]} desc={s.vinylRow[1]} keywords="vinyl animation animasi piringan canvas">
+          <Toggle on={prefs.vinylMotion} onChange={(v) => prefs.set({ vinylMotion: v })} label={s.vinylRow[0]} />
+        </Row>
+      </Section>
+
+      <Section id="downloads" title={s.sections.downloads}>
+        <Row hideLabel label={s.sections.downloads} keywords={s.offline.keywords} stack>
+          <OfflineDevices />
+        </Row>
+      </Section>
+    </div>
+  );
+
+  const renderNotifikasi = () => (
+    <div className="space-y-10">
+      <Section id="notifications" title={s.sections.notifications}>
+        <Row label={s.notifications} desc={s.notifIntro} keywords="push email whatsapp notifikasi notification" stack>
+          <div className="settings-notif" role="table" aria-label={s.notifications} style={{ ['--notif-cols' as string]: NOTIF_CHANNELS.length }}>
+            <div role="row" className="settings-notif__head">
+              <span role="columnheader">{s.category}</span>
+              {NOTIF_CHANNELS.map((ch) => (
+                <span role="columnheader" key={ch}>
+                  {s.channels[ch]}
+                </span>
+              ))}
+            </div>
+            {NOTIF_CATEGORIES.map((c) => {
+              const [l, dsc] = s.notifCategories[c];
+              return (
+                <div role="row" key={c} className="settings-notif__row">
+                  <div role="cell" className="min-w-0">
+                    <p className="font-bold text-white">{l}</p>
+                    <p className="text-sm text-rave-muted">{dsc}</p>
+                  </div>
+                  {NOTIF_CHANNELS.map((ch) => (
+                    <div role="cell" key={ch} className="settings-notif__cell">
+                      <span className="settings-notif__label">{s.channels[ch]}</span>
+                      <Toggle on={prefOf(c)[ch]} onChange={(v) => setPref(c, ch, v)} label={s.channelFor(s.channels[ch], l)} />
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-4 border-t border-white/10 pt-4">
+            <p className="font-bold text-white">{s.quietTitle}</p>
+            <p className="text-sm text-rave-muted">{s.quietDesc}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm text-rave-muted">
+                {s.quietFrom}
+                <SelectBox value={quietNow.quiet_start == null ? '' : String(quietNow.quiet_start)} onChange={(v) => (v === '' ? setQuiet(null, null) : setQuiet(Number(v), quietNow.quiet_end ?? (Number(v) + 8) % 24))}>
+                  <option value="">{s.quietOff}</option>
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>
+                      {hourOpt(h)}
+                    </option>
+                  ))}
+                </SelectBox>
+              </label>
+              {quietNow.quiet_start != null && (
+                <label className="flex items-center gap-2 text-sm text-rave-muted">
+                  {s.quietTo}
+                  <SelectBox value={String(quietNow.quiet_end ?? 0)} onChange={(v) => setQuiet(quietNow.quiet_start, Number(v))}>
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <option key={h} value={h}>
+                        {hourOpt(h)}
+                      </option>
+                    ))}
+                  </SelectBox>
+                </label>
+              )}
+            </div>
+          </div>
+          {notif.isError && <p className="mt-2 text-sm text-red-400">{s.notifPrefsFailed}</p>}
+        </Row>
+      </Section>
+    </div>
+  );
+
+  const renderPrivasi = () => (
+    <div className="space-y-10">
+      <Section id="privacy" title={s.privacy}>
+        {CONSENTS.map((p) => {
+          const [l, dsc] = s.consents[p];
+          return (
+            <Row key={p} label={l} desc={dsc} keywords="privacy privasi consent pdp">
+              <Toggle on={granted(p)} onChange={(v) => setConsent(p, v)} label={l} />
+            </Row>
+          );
+        })}
+        {consents.isError && <p className="px-5 pb-4 text-sm text-red-400">{s.consentsFailed}</p>}
+        <Row label={s.historyTitle} desc={s.historyDesc} keywords="riwayat history consent pdp" stack>
+          <Button variant="outline" size="sm" onClick={() => setShowHistory((v) => !v)}>
+            {showHistory ? s.historyHide : s.historyShow}
+          </Button>
+          {showHistory && (
+            <ul className="mt-3 space-y-1.5 text-sm">
+              {history.data?.data.length === 0 && <li className="text-white/60">{s.historyEmpty}</li>}
+              {history.data?.data.map((h) => (
+                <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {s.consents[h.purpose as (typeof CONSENTS)[number]]?.[0] ?? h.purpose} — {h.granted ? s.consentGranted : s.consentRevoked}
+                  </span>
+                  <time className="text-white/60" dateTime={h.created_at}>
+                    {new Date(h.created_at).toLocaleString()}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Row>
+        <Row label={s.exportTitle} desc={s.exportDesc} keywords="ekspor export unduh data pribadi pdp">
+          <Button variant="outline" size="sm" icon={<Download className="size-4" />} loading={exporting} onClick={exportData}>
+            {s.exportCta}
+          </Button>
+        </Row>
+      </Section>
+
+      <Section id="security" title={s.sections.security}>
+        <TotpRow />
+      </Section>
+
+      <Section id="danger" title={s.sections.danger} tone="danger">
+        <Row label={s.deleteAccount} desc={`${s.accountNote} ${s.dangerNote}`} keywords="delete hapus akun account">
+          <Button variant="danger" onClick={deleteAccount}>
+            {s.deleteAccount}
+          </Button>
+        </Row>
+      </Section>
+    </div>
+  );
+
+  const tabs: TabDef[] = [
+    { id: 'profil', label: s.tabs.profil, keepMounted: true, render: renderProfil },
+    // Checkout & dialog tagihan hidup di panel ini: tetap terpasang agar pindah tab tidak menutupnya.
+    { id: 'langganan', label: s.tabs.langganan, keepMounted: true, render: renderLangganan },
+    { id: 'pemutar', label: s.tabs.pemutar, keepMounted: true, render: renderPemutar },
+    { id: 'notifikasi', label: s.tabs.notifikasi, render: renderNotifikasi },
+    { id: 'privasi', label: s.tabs.privasi, render: renderPrivasi },
+  ];
 
   return (
     <FanPage className="@container">
@@ -526,323 +851,16 @@ export default function Settings() {
           </label>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-8 @[920px]:grid-cols-[200px_minmax(0,1fr)]">
-          {/* Navigasi bagian: kolom lengket di panel lebar, chip bergulir di panel sempit */}
-          <nav aria-label={s.sectionsLabel} className="@[920px]:sticky @[920px]:top-24 @[920px]:self-start">
-            <div className="hidden flex-col @[920px]:flex">
-              {sections.map((id) => {
-                const Icon = SECTION_ICON[id];
-                return (
-                  <button key={id} type="button" onClick={() => jump(id)} className="shell-row flex h-10 items-center gap-3 px-2 text-left text-sm font-semibold text-rave-paper/80 hover:text-white">
-                    <Icon className="size-4 shrink-0 text-rave-muted" />
-                    {s.sections[id]}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] @[920px]:hidden">
-              {sections.map((id) => {
-                const Icon = SECTION_ICON[id];
-                return (
-                  <button key={id} type="button" onClick={() => jump(id)} className="choice-chip">
-                    <Icon className="size-4 shrink-0" />
-                    {s.sections[id]}
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-
-          <div className="settings-list min-w-0 space-y-10">
-            <Section id="account" title={s.sections.account}>
-              <Row label={s.profile} keywords={`${s.displayName} ${s.city}`} stack>
-                <div className="grid gap-3 @[560px]:grid-cols-2">
-                  <label className="block">
-                    <span className="mb-1.5 block text-xs font-bold tracking-wide text-rave-muted uppercase">{s.displayName}</span>
-                    <input className="settings-input" value={name} onChange={(e) => setName(e.target.value)} />
-                  </label>
-                  <label className="block">
-                    <span className="mb-1.5 block text-xs font-bold tracking-wide text-rave-muted uppercase">
-                      {s.city} <span className="font-normal normal-case">· {s.cityHint}</span>
-                    </span>
-                    <SelectBox value={city} onChange={setCity}>
-                      <option value="">—</option>
-                      {CITIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c === 'Lainnya' ? s.otherCity : c}
-                        </option>
-                      ))}
-                    </SelectBox>
-                  </label>
-                </div>
-                <div className="mt-4 flex justify-end">
-                  <Button variant="primary" loading={saving} onClick={saveProfile} disabled={name.trim() === (user?.display_name ?? '') && (city || '') === (user?.city ?? '')}>
-                    {s.saveProfile}
-                  </Button>
-                </div>
-              </Row>
-              <Row label={s.emailRow} desc={s.emailHint} keywords="email login">
-                <span className="font-label text-sm text-rave-paper">{user?.email}</span>
-              </Row>
-            </Section>
-
-            <Section id="subscription" title={s.sections.subscription}>
-              <Row hideLabel label={s.sections.subscription} keywords={premiumKeywords} stack>
-                <Suspense fallback={<Skeleton className="h-28 w-full" />}>
-                  <SubscriptionPanel />
-                </Suspense>
-              </Row>
-            </Section>
-
-            <Section id="verify" title={s.sections.verify}>
-              <Row hideLabel label={s.sections.verify} keywords="verified verifikasi badge centang nama lengkap tanggal lahir bio gender whatsapp email foto profil media sosial" stack>
-                <VerificationPanel />
-              </Row>
-            </Section>
-
-            <Section id="language" title={s.sections.language}>
-              <Row label={s.languageRow[0]} desc={s.languageRow[1]} keywords="language bahasa" htmlFor="set-lang">
-                <SelectBox id="set-lang" value={locale} onChange={(v) => void switchLanguage(v as Locale)} className="w-56">
-                  {LOCALES.map((l) => (
-                    <option key={l.code} value={l.code}>
-                      {l.label}
-                    </option>
-                  ))}
-                </SelectBox>
-              </Row>
-            </Section>
-
-            <Section id="audio" title={s.sections.audio}>
-              <Row
-                label={ql}
-                htmlFor="set-quality"
-                keywords="kbps flac lossless aac quality kualitas"
-                desc={
-                  <>
-                    {qualityDesc(quality)} · {qd}
-                    {!premium && (
-                      <span className="mt-1 block">
-                        {s.freeQualityNote(s.qualities[freeMax][0])}{' '}
-                        <Link to="/premium" className="font-bold text-rave-primary-text underline-offset-2 hover:underline">
-                          {s.premiumQualityCta}
-                        </Link>
-                      </span>
-                    )}
-                  </>
-                }
-              >
-                <SelectBox id="set-quality" value={quality} onChange={(v) => setQuality(v as Quality)} className="w-56">
-                  {qualities.map((v) => (
-                    <option key={v} value={v} disabled={locked(v)}>
-                      {s.qualities[v][0]}
-                      {locked(v) ? ` · ${s.qualityLocked}` : ''}
-                    </option>
-                  ))}
-                </SelectBox>
-              </Row>
-              <Row label={s.normalizeRow[0]} desc={s.normalizeRow[1]} keywords="loudness normalize">
-                <Toggle on={prefs.normalize} onChange={(v) => prefs.set({ normalize: v })} label={s.normalizeRow[0]} />
-              </Row>
-            </Section>
-
-            <Section id="eq" title={s.sections.eq}>
-              <Row
-                label={s.eqRow[0]}
-                keywords="equalizer equaliser bass treble eq premium"
-                desc={
-                  <>
-                    {s.eqRow[1]} {s.eqDeviceNote}
-                    {!premium && (
-                      <span className="mt-1 block">
- <span className="rave-label mr-1.5 border border-rave-primary/60 px-1.5 py-0.5 text-rave-primary-text">{s.premiumBadge}</span>
-                        {s.eqPremium}{' '}
-                        <Link to="/premium" className="font-bold text-rave-primary-text underline-offset-2 hover:underline">
-                          {s.eqPremiumCta}
-                        </Link>
-                      </span>
-                    )}
-                  </>
-                }
-              >
-                <Toggle on={premium && prefs.eqOn} onChange={(v) => prefs.set({ eqOn: v })} label={s.eqRow[0]} disabled={!premium} />
-              </Row>
-              <Row label={s.eqCurve} keywords="equalizer equaliser bass treble eq preset" stack>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <ChoiceChips
-                    value={(preset ?? 'custom') as EqPreset | 'custom'}
-                    onChange={(v) => premium && v !== 'custom' && prefs.set({ eq: [...EQ_PRESETS[v as EqPreset]], eqOn: true })}
-                    options={presetOptions}
-                    label={s.eqRow[0]}
-                    className="!pb-0"
-                  />
-                  <button type="button" onClick={() => prefs.set({ eq: [...EQ_PRESETS.flat] })} disabled={!premium || preset === 'flat'} className="flex h-9 items-center gap-1.5 border border-white/15 px-3 text-sm font-bold text-rave-muted transition hover:border-white/40 hover:text-white disabled:opacity-40">
-                    <RotateCcw className="size-3.5" /> {s.eqReset}
-                  </button>
-                </div>
-                <div className="mt-4">
-                  <Equalizer values={prefs.eq} onChange={prefs.setBand} disabled={!premium || !prefs.eqOn} />
-                  {premium && !prefs.eqOn && <p className="mt-3 text-xs text-rave-subtle">{s.eqOffNote}</p>}
-                </div>
-              </Row>
-            </Section>
-
-            <Section id="library" title={s.sections.library}>
-              <Row label={s.compactRow[0]} desc={s.compactRow[1]} keywords="compact ringkas side a">
-                <Toggle on={prefs.compactLibrary} onChange={(v) => prefs.set({ compactLibrary: v })} label={s.compactRow[0]} />
-              </Row>
-            </Section>
-
-            <Section id="display" title={s.sections.display}>
-              <Row label={s.themeRow[0]} desc={theme.allowUser ? s.themeRow[1] : s.themeLocked} keywords="theme tema dark light gelap terang" stack>
-                <div role="radiogroup" aria-label={s.themeRow[0]} className="grid grid-cols-3 gap-3">
-                  {(['dark', 'light', 'system'] as const).map((v) => {
-                    const on = theme.choice === v;
-                    return (
-                      <button key={v} type="button" role="radio" aria-checked={on} disabled={!theme.allowUser} onClick={() => void setPlayerTheme(v)} className={cx('theme-card', on && 'theme-card--on')}>
-                        <span className={cx('theme-card__preview', `theme-card__preview--${v}`)} aria-hidden>
-                          <span />
-                          <span />
-                          <span />
-                        </span>
-                        <span className="flex items-center gap-1.5 text-sm font-bold">
-                          {v === 'dark' ? <Moon className="size-3.5" /> : v === 'light' ? <Sun className="size-3.5" /> : <Monitor className="size-3.5" />}
-                          {s.themes[v]}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </Row>
-              <Row label={s.autoOpenRow[0]} desc={s.autoOpenRow[1]} keywords="side b now playing panel">
-                <Toggle on={prefs.autoOpenNowPlaying} onChange={(v) => prefs.set({ autoOpenNowPlaying: v })} label={s.autoOpenRow[0]} />
-              </Row>
-              <Row label={s.gettingStartedRow[0]} desc={s.gettingStartedRow[1]} keywords="getting started panduan mulai beranda home">
-                <GettingStartedToggle label={s.gettingStartedRow[0]} />
-              </Row>
-              <Row label={s.vinylRow[0]} desc={s.vinylRow[1]} keywords="vinyl animation animasi piringan canvas">
-                <Toggle on={prefs.vinylMotion} onChange={(v) => prefs.set({ vinylMotion: v })} label={s.vinylRow[0]} />
-              </Row>
-            </Section>
-
-            <Section id="notifications" title={s.sections.notifications}>
-              <Row label={s.notifications} desc={s.notifIntro} keywords="push email whatsapp notifikasi notification" stack>
-                <div className="settings-notif" role="table" aria-label={s.notifications} style={{ ['--notif-cols' as string]: NOTIF_CHANNELS.length }}>
-                  <div role="row" className="settings-notif__head">
-                    <span role="columnheader">{s.category}</span>
-                    {NOTIF_CHANNELS.map((ch) => (
-                      <span role="columnheader" key={ch}>
-                        {s.channels[ch]}
-                      </span>
-                    ))}
-                  </div>
-                  {NOTIF_CATEGORIES.map((c) => {
-                    const [l, dsc] = s.notifCategories[c];
-                    return (
-                      <div role="row" key={c} className="settings-notif__row">
-                        <div role="cell" className="min-w-0">
-                          <p className="font-bold text-white">{l}</p>
-                          <p className="text-sm text-rave-muted">{dsc}</p>
-                        </div>
-                        {NOTIF_CHANNELS.map((ch) => (
-                          <div role="cell" key={ch} className="settings-notif__cell">
-                            <span className="settings-notif__label">{s.channels[ch]}</span>
-                            <Toggle on={prefOf(c)[ch]} onChange={(v) => setPref(c, ch, v)} label={s.channelFor(s.channels[ch], l)} />
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-4 border-t border-white/10 pt-4">
-                  <p className="font-bold text-white">{s.quietTitle}</p>
-                  <p className="text-sm text-rave-muted">{s.quietDesc}</p>
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <label className="flex items-center gap-2 text-sm text-rave-muted">
-                      {s.quietFrom}
-                      <SelectBox value={quietNow.quiet_start == null ? '' : String(quietNow.quiet_start)} onChange={(v) => (v === '' ? setQuiet(null, null) : setQuiet(Number(v), quietNow.quiet_end ?? (Number(v) + 8) % 24))}>
-                        <option value="">{s.quietOff}</option>
-                        {Array.from({ length: 24 }, (_, h) => (
-                          <option key={h} value={h}>
-                            {hourOpt(h)}
-                          </option>
-                        ))}
-                      </SelectBox>
-                    </label>
-                    {quietNow.quiet_start != null && (
-                      <label className="flex items-center gap-2 text-sm text-rave-muted">
-                        {s.quietTo}
-                        <SelectBox value={String(quietNow.quiet_end ?? 0)} onChange={(v) => setQuiet(quietNow.quiet_start, Number(v))}>
-                          {Array.from({ length: 24 }, (_, h) => (
-                            <option key={h} value={h}>
-                              {hourOpt(h)}
-                            </option>
-                          ))}
-                        </SelectBox>
-                      </label>
-                    )}
-                  </div>
-                </div>
-                {notif.isError && <p className="mt-2 text-sm text-red-400">{s.notifPrefsFailed}</p>}
-              </Row>
-            </Section>
-
-            <Section id="privacy" title={s.privacy}>
-              {CONSENTS.map((p) => {
-                const [l, dsc] = s.consents[p];
-                return (
-                  <Row key={p} label={l} desc={dsc} keywords="privacy privasi consent pdp">
-                    <Toggle on={granted(p)} onChange={(v) => setConsent(p, v)} label={l} />
-                  </Row>
-                );
-              })}
-              {consents.isError && <p className="px-5 pb-4 text-sm text-red-400">{s.consentsFailed}</p>}
-              <Row label={s.historyTitle} desc={s.historyDesc} keywords="riwayat history consent pdp" stack>
-                <Button variant="outline" size="sm" onClick={() => setShowHistory((v) => !v)}>
-                  {showHistory ? s.historyHide : s.historyShow}
-                </Button>
-                {showHistory && (
-                  <ul className="mt-3 space-y-1.5 text-sm">
-                    {history.data?.data.length === 0 && <li className="text-white/60">{s.historyEmpty}</li>}
-                    {history.data?.data.map((h) => (
-                      <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
-                        <span>
-                          {s.consents[h.purpose as (typeof CONSENTS)[number]]?.[0] ?? h.purpose} — {h.granted ? s.consentGranted : s.consentRevoked}
-                        </span>
-                        <time className="text-white/60" dateTime={h.created_at}>
-                          {new Date(h.created_at).toLocaleString()}
-                        </time>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Row>
-              <Row label={s.exportTitle} desc={s.exportDesc} keywords="ekspor export unduh data pribadi pdp">
-                <Button variant="outline" size="sm" icon={<Download className="size-4" />} loading={exporting} onClick={exportData}>
-                  {s.exportCta}
-                </Button>
-              </Row>
-            </Section>
-
-            <Section id="security" title={s.sections.security}>
-              <TotpRow />
-            </Section>
-
-            <Section id="downloads" title={s.sections.downloads}>
-              <Row hideLabel label={s.sections.downloads} keywords={s.offline.keywords} stack>
-                <OfflineDevices />
-              </Row>
-            </Section>
-
-            <Section id="danger" title={s.sections.danger} tone="danger">
-              <Row label={s.deleteAccount} desc={`${s.accountNote} ${s.dangerNote}`} keywords="delete hapus akun account">
-                <Button variant="danger" onClick={deleteAccount}>
-                  {s.deleteAccount}
-                </Button>
-              </Row>
-            </Section>
-
-            {q && <p className="settings-empty hidden border-l-2 border-rave-primary bg-white/[0.04] px-4 py-3 text-sm text-rave-muted">{s.noResults(query.trim())}</p>}
-          </div>
+        <div className="settings-list min-w-0">
+          <Tabs
+            tone="fan"
+            label={s.sectionsLabel}
+            tabs={tabs}
+            value={tab}
+            onChange={(id, opts) => setTab(id as SettingsTab, undefined, opts)}
+            showAll={!!q}
+          />
+          {q && <p className="settings-empty hidden border-l-2 border-rave-primary bg-white/[0.04] px-4 py-3 text-sm text-rave-muted">{s.noResults(query.trim())}</p>}
         </div>
 
         <SettingsFooter />
