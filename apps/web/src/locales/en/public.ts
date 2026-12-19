@@ -317,8 +317,12 @@ const dict: Shape<typeof id> = {
     termsCheckBefore: 'I have read and agree to the RAVE',
     termsCheckAfter: 'version',
     termsRequired: 'Tick the Terms of Service checkbox to continue.',
+    termsContinue: 'Continue',
+    socialTermsRequired: 'New accounts must accept the Terms of Service. Tick the checkbox above, then choose your sign-in method again.',
     termsOpensNew: '(opens in a new tab)',
     reaccept: {
+      notice: (v: string) => `The RAVE Terms of Service were updated to version ${v}. You can keep using your account as usual.`,
+      dismiss: 'Dismiss notice',
       kicker: 'Terms update',
       title: 'Terms of Service updated',
       body: (v: string) => `We updated the RAVE Terms of Service to version ${v}. Please read and accept them to keep using your account.`,

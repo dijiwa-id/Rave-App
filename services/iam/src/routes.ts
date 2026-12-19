@@ -44,6 +44,7 @@ import {
   OTP_TTL_SEC,
   POLICY_VERSION,
   activeTermsVersion,
+  isFirstLogin,
   recordTermsAcceptance,
   randomToken,
   sha256,
@@ -58,7 +59,7 @@ import { premiumOnAccountDeleted } from './premium.js';
 
 const otpBody = z.object({ channel: z.enum(['email', 'whatsapp']), destination: z.string().min(5).max(200) });
 const tokenBody = z.discriminatedUnion('grant_type', [
-  z.object({ grant_type: z.literal('otp'), destination: z.string().min(5), code: z.string().regex(/^\d{6}$/), accept_terms_version: z.string().trim().min(1).max(40).optional() }),
+  z.object({ grant_type: z.literal('otp'), destination: z.string().min(5), code: z.string().regex(/^\d{6}$/), accept_terms_version: z.string().trim().min(1).max(40).optional(), client: z.enum(['web', 'desktop', 'mobile']).default('web') }),
   z.object({ grant_type: z.literal('refresh_token'), refresh_token: z.string().min(20) }),
   z.object({ grant_type: z.literal('oauth_code'), code: z.string().min(20).max(200) }),
   // Langkah kedua (2FA): selesaikan challenge dari faktor pertama dengan kode authenticator ATAU kode pemulihan.
@@ -151,6 +152,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       );
       if (!reserved.length) throw unauthorized('Terlalu banyak percobaan. Minta kode baru.');
       if (otp.code_hash !== sha256(`${dest}:${b.code}`)) throw unauthorized('Kode OTP salah');
+      const channel = `${b.client}:otp`;
+      const evidence = { ip: ip(req), userAgent: req.headers['user-agent'] };
       return db.tx(async (tx) => {
         // Klaim kode secara atomik (cegah pemakaian ganda paralel)
         const claimed = await tx.query(`UPDATE otp_codes SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL RETURNING id`, [otp.id]);
@@ -162,7 +165,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           // kode OTP tidak hangus (pengguna cukup mencentang lalu kirim ulang), tetapi satu percobaan OTP_MAX_ATTEMPTS sudah
           // dipesan di atas. Sengaja: cek ini butuh tahu akun baru/lama, dan itu hanya boleh terungkap setelah kode terbukti benar.
           const terms = activeTermsVersion();
-          if (terms && b.accept_terms_version !== terms) throw badRequest('Setujui Syarat & Ketentuan versi terbaru untuk mendaftar');
+          if (terms && b.accept_terms_version !== terms) throw badRequest('Setujui Syarat & Ketentuan versi terbaru untuk mendaftar', { code: 'TERMS_REQUIRED', terms_version: terms });
           userId = uuidv7();
           const name = provider === 'email' ? dest.split('@')[0] : `Pengguna ${dest.slice(-4)}`;
           await tx.query(`INSERT INTO users (id, email, phone, display_name) VALUES ($1,$2,$3,$4)`, [
@@ -174,10 +177,15 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           await tx.query(`INSERT INTO identities (provider, subject, user_id) VALUES ($1,$2,$3)`, [provider, dest, userId]);
           await publish(tx, 'iam.user.registered', userId, { userId, email: provider === 'email' ? dest : '', displayName: name });
           await audit(tx, { actorId: userId, action: 'user.register', entity: 'user', entityId: userId, ip: ip(req) });
-          if (terms) await recordTermsAcceptance(tx, userId, terms);
+          if (terms) await recordTermsAcceptance(tx, userId, terms, channel, evidence);
+        } else if (activeTermsVersion() && (await isFirstLogin(tx, userId))) {
+          // Akun bayangan (undangan org) yang baru pertama kali login = pendaftaran: wajib setuju & tercatat.
+          const terms = activeTermsVersion();
+          if (b.accept_terms_version !== terms) throw badRequest('Setujui Syarat & Ketentuan versi terbaru untuk mendaftar', { code: 'TERMS_REQUIRED', terms_version: terms });
+          await recordTermsAcceptance(tx, userId, terms, channel, evidence);
         } else if (b.accept_terms_version && b.accept_terms_version === activeTermsVersion()) {
           // Pengguna lama yang masuk sambil mencentang versi aktif: catat juga (idempoten).
-          await recordTermsAcceptance(tx, userId, b.accept_terms_version);
+          await recordTermsAcceptance(tx, userId, b.accept_terms_version, channel, evidence);
         }
         const me = await buildMe(tx, userId);
         if (!me) throw forbidden('Akun telah dihapus');

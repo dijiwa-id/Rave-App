@@ -302,11 +302,25 @@ export async function acceptedTermsVersion(q: Q, userId: string): Promise<string
  * Catat persetujuan S&K versi `version` (append-only; tidak mencatat ganda bila versi terakhir yang disetujui sama).
  * Mengembalikan true bila peristiwa baru tercatat.
  */
-export async function recordTermsAcceptance(tx: Client, userId: string, version: string, channel = 'app'): Promise<boolean> {
+export async function recordTermsAcceptance(tx: Client, userId: string, version: string, channel = 'app', evidence: { ip?: string | null; userAgent?: string | null } = {}): Promise<boolean> {
   await tx.query(`SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, [userId]); // serialkan klik ganda/paralel per pengguna
   if ((await acceptedTermsVersion(tx, userId)) === version) return false;
-  await tx.query(`INSERT INTO consent_events (user_id, purpose, policy_version, granted, channel) VALUES ($1,'terms',$2,true,$3)`, [userId, version, channel]);
+  // Bukti: IP (alamat pertama X-Forwarded-For) & user-agent dipangkas; hanya diisi saat pengguna mencentang (pendaftaran).
+  const ip = evidence.ip ? String(evidence.ip).split(',')[0]!.trim().slice(0, 64) || null : null;
+  const ua = evidence.userAgent ? String(evidence.userAgent).slice(0, 300) : null;
+  await tx.query(`INSERT INTO consent_events (user_id, purpose, policy_version, granted, channel, ip, user_agent) VALUES ($1,'terms',$2,true,$3,$4,$5)`, [userId, version, channel, ip, ua]);
   return true;
+}
+
+/** Akun yang belum pernah login dan belum punya persetujuan S&K apa pun (mis. akun bayangan undangan org). */
+export async function isFirstLogin(tx: Client, userId: string): Promise<boolean> {
+  const r = (
+    await tx.query(
+      `SELECT u.last_login_at IS NULL AND NOT EXISTS (SELECT 1 FROM consent_events c WHERE c.user_id = u.id AND c.purpose = 'terms' AND c.granted) AS first FROM users u WHERE u.id = $1`,
+      [userId],
+    )
+  ).rows[0];
+  return !!r?.first;
 }
 
 export type Me = NonNullable<Awaited<ReturnType<typeof buildMe>>>;

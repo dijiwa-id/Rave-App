@@ -62,7 +62,13 @@ describe.skipIf(!PG_URL)('Persetujuan S&K berversi — iam (Postgres asli)', () 
   it('registrasi tanpa versi / versi salah → 400 dan OTP tidak terpakai; versi benar → akun + event terms', async () => {
     const dest = `a${Date.now()}@rave.test`;
     await otp(dest);
-    expect((await login(dest)).statusCode).toBe(400);
+    const rej = await login(dest);
+    expect(rej.statusCode).toBe(400);
+    expect(rej.json()).toMatchObject({ code: 'TERMS_REQUIRED', terms_version: '1.0' });
+    // kode OTP TIDAK hangus: klien menampilkan centang lalu mengirim ulang kode yang sama
+    const oc = (await pool.query(`SELECT consumed_at, attempts FROM otp_codes WHERE destination=$1`, [dest])).rows[0];
+    expect(oc.consumed_at).toBeNull();
+    expect(oc.attempts).toBe(1); // satu percobaan terpakai
     expect((await login(dest, { accept_terms_version: '0.9' })).statusCode).toBe(400);
     expect((await pool.query(`SELECT 1 FROM users WHERE email=$1`, [dest])).rowCount).toBe(0);
     const ok = await login(dest, { accept_terms_version: '1.0' });

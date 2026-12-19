@@ -1,83 +1,55 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { X } from 'lucide-react';
 import { useDict } from '@/lib/i18n';
-import type { Me } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
-import { Dialog, DialogButton, toast } from '@/components/ui';
+
+const SEEN_KEY = 'rave.terms_notice_seen';
+const seen = () => {
+  try {
+    return localStorage.getItem(SEEN_KEY);
+  } catch {
+    return null;
+  }
+};
 
 /**
- * Setuju ulang Syarat & Ketentuan saat versi aktif dinaikkan (`me.terms_reaccept_required`). Wajib diputuskan:
- * Escape/klik latar tidak menutup, pilihannya setuju atau keluar. Server tetap sumber kebenaran (POST /v1/me/terms/accept).
+ * Pemberitahuan (BUKAN persetujuan wajib) saat versi S&K aktif naik (`me.terms_reaccept_required`). Banner sekali per
+ * versi yang bisa ditutup; status "sudah dibaca" disimpan di localStorage per versi — sengaja tidak memanggil
+ * POST /v1/me/terms/accept agar `consent_events` tidak mencatat "persetujuan" yang tidak pernah diberikan pengguna.
  */
 export function TermsReaccept() {
   const d = useDict('public').login.reaccept;
   const user = useAuth((s) => s.user);
-  const setUser = useAuth((s) => s.setUser);
-  const refreshToken = useAuth((s) => s.refreshToken);
-  const qc = useQueryClient();
-  const [checked, setChecked] = useState(false);
-  const [busy, setBusy] = useState(false);
   const { pathname } = useLocation();
+  const [dismissed, setDismissed] = useState<string | null>(seen);
   const version = user?.terms_version;
-  // Halaman S&K & Privasi tetap terbaca (tautan di modal membukanya di tab baru).
-  const readingTerms = pathname === '/ketentuan' || pathname === '/privasi';
-  const open = !!user && !!user.terms_reaccept_required && !!version && !readingTerms;
-  if (!open || !version) return null;
-
-  async function accept() {
-    if (!checked || busy || !version) return;
-    setBusy(true);
-    try {
-      await api('/v1/me/terms/accept', { body: { version } });
-      setUser(await api<Me>('/v1/me'));
-    } catch (err) {
-      toast.error(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function logout() {
-    try {
-      if (refreshToken) await api('/v1/auth/logout', { body: { refresh_token: refreshToken } });
-    } catch {
-      // keluar lokal tetap dijalankan
-    }
-    useAuth.getState().clear();
-    qc.clear();
-  }
+  const reading = pathname === '/ketentuan' || pathname === '/privasi';
+  if (!user || !user.terms_reaccept_required || !version || dismissed === version || reading) return null;
 
   return (
-    <Dialog
-      open
-      alert
-      dismissible={false}
-      onClose={() => {}}
-      kicker={d.kicker}
-      title={d.title}
-      initialFocus="#terms-reaccept-check"
-      footer={
-        <>
-          <DialogButton variant="ghost" className="!h-11" onClick={logout}>
-            {d.logout}
-          </DialogButton>
-          <DialogButton variant="primary" className="!h-11" disabled={!checked || busy} onClick={accept}>
-            {busy ? d.saving : d.accept}
-          </DialogButton>
-        </>
-      }
-    >
-      <p>{d.body(version)}</p>
-      <p className="mt-3">
-        <Link to="/ketentuan" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center font-semibold text-rave-primary-text underline decoration-2 underline-offset-4">
+    <div role="status" className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-xl items-start gap-3 border-2 border-b2b-ink bg-b2b-card p-3 text-sm text-b2b-ink shadow-[4px_4px_0_#F4C21F]">
+      <p className="flex-1">
+        {d.notice(version)}{' '}
+        <Link to="/ketentuan" className="font-semibold underline decoration-2 underline-offset-2">
           {d.read}
         </Link>
       </p>
-      <label htmlFor="terms-reaccept-check" className="mt-1 flex min-h-11 cursor-pointer items-start gap-3 py-1">
-        <input id="terms-reaccept-check" type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} className="mt-0.5 size-6 shrink-0 accent-[#F4C21F]" />
-        <span>{d.check}</span>
-      </label>
-    </Dialog>
+      <button
+        type="button"
+        aria-label={d.dismiss}
+        onClick={() => {
+          try {
+            localStorage.setItem(SEEN_KEY, version);
+          } catch {
+            /* penyimpanan diblokir — cukup tutup untuk sesi ini */
+          }
+          setDismissed(version);
+        }}
+        className="grid size-11 shrink-0 place-items-center"
+      >
+        <X className="size-5" />
+      </button>
+    </div>
   );
 }

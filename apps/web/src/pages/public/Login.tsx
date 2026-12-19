@@ -232,6 +232,8 @@ export default function Login() {
   const [status, setStatus] = useState<CodeSlotsStatus>('idle');
   const [busy, setBusy] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  // Centang S&K hanya untuk pendaftaran: tampil di tab Daftar, atau setelah server membalas TERMS_REQUIRED (akun baru).
+  const [needTerms, setNeedTerms] = useState(false);
   const [expiresAt, setExpiresAt] = useState(0);
   const [resendAt, setResendAt] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -252,11 +254,21 @@ export default function Login() {
   });
   const socials = SOCIALS.filter((p) => oauth.data?.providers.includes(p.id));
 
-  function startSocial(id: SocialId) {
-    const q = new URLSearchParams({ intent });
-    const next = params.get('next');
-    if (next) q.set('next', next);
-    window.location.assign(`/v1/auth/oauth/${id}/start?${q}`);
+  async function startSocial(id: SocialId) {
+    if (termsVersion && (signup || needTerms) && !agreed) return toast.error(d.termsRequired);
+    setBusy(true);
+    try {
+      // POST (bukan tautan GET): persetujuan S&K di body sehingga tautan tak bisa menyetujui atas nama orang lain.
+      // Dikirim hanya bila pengguna mencentang; server mencocokkannya hanya saat akun baru akan dibuat.
+      const r = await api<{ url: string }>(`/v1/auth/oauth/${id}/start`, {
+        body: { intent, ...(params.get('next') ? { next: params.get('next') } : {}), ...(termsVersion && agreed ? { accept_terms_version: termsVersion } : {}) },
+        auth: false,
+      });
+      window.location.assign(r.url);
+    } catch (err) {
+      toast.error(err);
+      setBusy(false);
+    }
   }
 
   // Kembali dari provider: ?oauth_code (tukar jadi token) atau ?oauth_error (tampilkan). Parameter dibuang dari URL.
@@ -270,7 +282,8 @@ export default function Login() {
     clean.delete('intent');
     setParams(clean, { replace: true });
     if (error) {
-      toast.error(error);
+      if (error === 'TERMS_REQUIRED') setNeedTerms(true);
+      toast.error(error === 'TERMS_REQUIRED' ? d.socialTermsRequired : error);
       return;
     }
     const as = params.get('intent');
@@ -316,7 +329,7 @@ export default function Login() {
 
   async function sendOtp(e?: FormEvent) {
     e?.preventDefault();
-    if (termsVersion && !agreed) return toast.error(d.termsRequired);
+    if (termsVersion && signup && !agreed) return toast.error(d.termsRequired);
     setBusy(true);
     try {
       const r = await requestOtp(email.trim());
@@ -341,8 +354,15 @@ export default function Login() {
       setStatus('success');
       setTimeout(() => finish(t), 350);
     } catch (err) {
-      setStatus('error');
-      toast.error(err);
+      if (err instanceof ApiError && err.problem?.code === 'TERMS_REQUIRED') {
+        // Akun baru: kode OTP belum terpakai → tampilkan centang, lalu kirim ulang kode yang sama.
+        setNeedTerms(true);
+        setStatus('idle');
+        toast.error(d.termsRequired);
+      } else {
+        setStatus('error');
+        toast.error(err);
+      }
     } finally {
       setBusy(false);
     }
@@ -375,16 +395,20 @@ export default function Login() {
     try {
       const r = await requestOtp(d.email);
       if (!r.dev_code) throw new Error(dict('public').login.devCodeUnavailable);
-      const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: d.email, code: r.dev_code, ...(termsVersion ? { accept_terms_version: termsVersion } : {}) }, auth: false });
+      const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: d.email, code: r.dev_code, ...(termsVersion && agreed ? { accept_terms_version: termsVersion } : {}) }, auth: false });
       finish(t, d.intent);
     } catch (err) {
-      toast.error(err);
+      // Akun demo yang belum pernah login diperlakukan sebagai pendaftaran → tampilkan centang S&K, lalu klik ulang.
+      if (err instanceof ApiError && err.problem?.code === 'TERMS_REQUIRED') {
+        setNeedTerms(true);
+        toast.error(dict('public').login.termsRequired);
+      } else toast.error(err);
     } finally {
       setBusy(false);
     }
   }
 
-  const social = 'b2b-surface flex h-11 flex-1 items-center justify-center gap-2 rounded-none border border-b2b-line text-sm font-bold text-b2b-ink transition hover:-translate-y-0.5 hover:border-rave-accent/40';
+  const social = 'b2b-surface flex h-11 flex-1 items-center justify-center gap-2 rounded-none border border-b2b-line text-sm font-bold text-b2b-ink transition hover:-translate-y-0.5 hover:border-rave-accent/40 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0';
   const step$ = {
     initial: reduce ? false : { opacity: 0, x: 16 },
     animate: { opacity: 1, x: 0 },
@@ -513,7 +537,7 @@ export default function Login() {
                       {d.weSend}{' '}
                       {registrationsOpen ? d.newHere : d.registrationsClosed}
                     </p>
-                    {termsVersion && (
+                    {termsVersion && (signup || needTerms) && (
                       <label htmlFor="login-terms" className="flex min-h-11 cursor-pointer items-start gap-3 py-1 text-xs leading-relaxed text-b2b-ink">
                         <input
                           id="login-terms"
@@ -532,7 +556,7 @@ export default function Login() {
                         </span>
                       </label>
                     )}
-                    <button disabled={busy || (!!termsVersion && !agreed)} className="group flex h-12 w-full items-center justify-center gap-2 rounded-none bg-b2b-ink text-sm font-bold text-b2b-on-ink transition hover:scale-[1.01] disabled:opacity-60">
+                    <button disabled={busy || (!!termsVersion && (signup || needTerms) && !agreed)} className="group flex h-12 w-full items-center justify-center gap-2 rounded-none bg-b2b-ink text-sm font-bold text-b2b-on-ink transition hover:scale-[1.01] disabled:opacity-60">
                       {busy ? d.sending : d.sendCode}
                       {!busy && <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />}
                     </button>
@@ -547,7 +571,7 @@ export default function Login() {
                         {socials.map(({ id, label, Icon }) => {
                           const name = id === 'dev' ? d.devProvider : label;
                           return (
-                            <button key={id} type="button" disabled={busy} onClick={() => startSocial(id)} className={social} aria-label={d.continueWith(name)} title={d.continueWith(name)}>
+                            <button key={id} type="button" disabled={busy || (!!termsVersion && (signup || needTerms) && !agreed)} onClick={() => startSocial(id)} className={social} aria-label={d.continueWith(name)} title={d.continueWith(name)}>
                               <Icon /> <span className="hidden sm:inline">{name}</span>
                             </button>
                           );
@@ -668,7 +692,7 @@ export default function Login() {
                         setCode(c);
                         if (status === 'error') setStatus('idle');
                       }}
-                      onComplete={verify}
+                      onComplete={(c) => { if (!(needTerms && !agreed)) void verify(c); }}
                       status={status}
                       autoFocus
                       disabled={busy || left === 0}
@@ -678,6 +702,23 @@ export default function Login() {
                       ariaLabel={d.otpAria}
                     />
                   </div>
+                  {termsVersion && needTerms && (
+                    <div className="mt-5 space-y-3 text-left">
+                      <label htmlFor="otp-terms" className="flex min-h-11 cursor-pointer items-start gap-3 py-1 text-xs leading-relaxed text-b2b-ink">
+                        <input id="otp-terms" type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 size-6 shrink-0 accent-[#5B2A6E]" />
+                        <span>
+                          {d.termsCheckBefore}{' '}
+                          <Link to="/ketentuan" target="_blank" rel="noopener" className="font-semibold underline decoration-2 underline-offset-2" aria-label={`${d.termsLink} ${d.termsOpensNew}`}>
+                            {d.termsLink}
+                          </Link>{' '}
+                          {d.termsCheckAfter} {termsVersion}.
+                        </span>
+                      </label>
+                      <button type="button" disabled={busy || !agreed || code.length < 6 || left === 0} onClick={() => void verify(code)} className="flex h-12 w-full items-center justify-center rounded-none bg-b2b-ink text-sm font-bold text-b2b-on-ink disabled:opacity-60">
+                        {d.termsContinue}
+                      </button>
+                    </div>
+                  )}
                   <p className={cx('mt-4 text-xs font-semibold', left === 0 ? 'text-red-500' : 'text-b2b-muted')} aria-live="polite">
                     {left === 0 ? d.expired : d.validFor(mmss(left))}
                   </p>
