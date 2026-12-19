@@ -274,7 +274,7 @@ karantina), pastikan sukses. `S3_PUBLIC_ENDPOINT` wajib `https://` di produksi. 
 
 Persiapan bucket: (1) privat, tanpa ACL/kebijakan publik; (2) aturan lifecycle kedaluwarsa 1 hari untuk prefiks `incoming/` (karantina);
 (3) CORS: izinkan `PUT` dari origin web (header `Content-Type`), `ETag` exposed; (4) versioning bila vendor mendukung.
-Tidak ada port baru di host; dev/e2e memakai `docker-compose.dev-storage.yml` (MinIO, 127.0.0.1:9000, hanya dev).
+Tidak ada port baru di host dan tidak ada server S3 lokal: uji otomatis memakai S3 tiruan dalam proses; kecocokan nyata diuji sekali ke bucket uji vendor terpilih sebelum aktivasi.
 RAM: tidak ada dependensi baru, tidak ada service baru di produksi. Rollback: `STORAGE_DRIVER=local` + restart catalog.
 
 ### Skala

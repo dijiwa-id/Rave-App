@@ -22,7 +22,7 @@
 1. `POST /v1/studio/uploads` (validasi kebijakan/kuota tidak berubah) → respons tetap berisi `upload_url` (PUT lewat server, kompatibel
    dengan klien lama) **ditambah** `direct { method, url, headers, expires_in, complete_url }`: presigned PUT ke kunci
    **karantina `incoming/<id>.<ext>`**, TTL 15 mnt (maks 60); `content-type` dan **`content-length` (= ukuran deklarasi) ikut
-   ditandatangani** sehingga bucket sendiri menolak PUT berukuran lain. **Perilaku ini perlu diverifikasi di MinIO dan R2** (tahap 1 hanya
+   ditandatangani** sehingga bucket sendiri menolak PUT berukuran lain. **Perilaku ini diverifikasi sekali ke bucket uji vendor terpilih sebelum aktivasi (tahap 2)** (tahap 1 hanya
    teruji terhadap S3 tiruan; bila suatu vendor mengabaikan `content-length` bertanda tangan, jaminan ukuran tetap ada di langkah 3).
 2. Klien PUT langsung ke bucket (tidak melewati Cloudflare/VPS → batas 100 MB hilang), lalu `POST …/complete`.
 3. Server (klaim atomik `uploads.completing_at` — hanya satu `complete`/PUT paralel yang diproses, lainnya 409; klaim basi >10 mnt
