@@ -398,7 +398,11 @@ export default function Login() {
       const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: d.email, code: r.dev_code, ...(termsVersion && agreed ? { accept_terms_version: termsVersion } : {}) }, auth: false });
       finish(t, d.intent);
     } catch (err) {
-      toast.error(err);
+      // Akun demo yang belum pernah login diperlakukan sebagai pendaftaran → tampilkan centang S&K, lalu klik ulang.
+      if (err instanceof ApiError && err.problem?.code === 'TERMS_REQUIRED') {
+        setNeedTerms(true);
+        toast.error(dict('public').login.termsRequired);
+      } else toast.error(err);
     } finally {
       setBusy(false);
     }
