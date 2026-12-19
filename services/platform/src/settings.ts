@@ -45,7 +45,10 @@ export const HISTORY_KEYS_MAX = 100;
  * (daftar dipisah koma, divalidasi terhadap katalog setting, maks HISTORY_KEYS_MAX). Keduanya → gabungan. Tanpa
  * filter → null (semua).
  */
-export function parseHistoryKeys(key?: string, keysCsv?: string): string[] | null {
+export function parseHistoryKeys(key?: unknown, keysCsv?: unknown): string[] | null {
+  // Parameter diulang (?keys=a&keys=b) menjadi array di Fastify → tolak 400, bukan TypeError/500.
+  if (key !== undefined && typeof key !== 'string') throw badRequest('Parameter key harus satu nilai');
+  if (keysCsv !== undefined && typeof keysCsv !== 'string') throw badRequest('Parameter keys harus satu daftar dipisah koma');
   const out = new Set<string>();
   if (key) out.add(key);
   if (keysCsv !== undefined && keysCsv !== '') {

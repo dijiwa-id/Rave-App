@@ -20,6 +20,10 @@ describe('parseHistoryKeys', () => {
   it('kunci tak dikenal → 400', () => {
     expect(() => parseHistoryKeys(undefined, `${SETTINGS[0]!.key},nope.nope`)).toThrow(/tidak dikenal/);
   });
+  it('parameter diulang (array) → 400, bukan 500', () => {
+    expect(() => parseHistoryKeys(undefined, [SETTINGS[0]!.key, SETTINGS[1]!.key])).toThrow(/dipisah koma/);
+    expect(() => parseHistoryKeys(['a', 'b'])).toThrow(/satu nilai/);
+  });
   it('melebihi batas → 400', () => {
     const many = Array.from({ length: HISTORY_KEYS_MAX + 1 }, (_, i) => `k${i}`).join(',');
     expect(() => parseHistoryKeys(undefined, many)).toThrow(/Maksimal/);
