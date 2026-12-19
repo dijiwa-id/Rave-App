@@ -63,11 +63,18 @@ export function canReviewAds(u: Me | null) {
   return isSuperAdmin(u) || ['OPS', 'CONTENT_QC'].includes(u?.admin_role ?? '');
 }
 
-/** Pengaturan grup `ads` (nilai server, fallback ke bawaan registri). */
+/**
+ * Pengaturan grup `ads` (nilai server, fallback ke bawaan registri).
+ * /v1/admin/platform/settings khusus Super Admin; peninjau OPS/CONTENT_QC membaca nilai baca-saja
+ * dari ringkasan iklan (`policy.settings`) agar tidak kena 403.
+ */
 function useAdSettings() {
-  const q = useQuery({ queryKey: ['platform-settings'], queryFn: () => api<SettingsResponse>('/v1/admin/platform/settings') });
-  const get = <T,>(key: string): T => (q.data?.values[key] ?? SETTINGS_BY_KEY[key]?.default) as T;
-  return { q, get, loaded: !!q.data };
+  const sup = useIsSuperAdmin();
+  const q = useQuery({ queryKey: ['platform-settings'], queryFn: () => api<SettingsResponse>('/v1/admin/platform/settings'), enabled: sup });
+  const ov = useQuery({ queryKey: ['ads-overview', '7'], queryFn: () => api<AdsOverview>('/v1/admin/ads/overview', { query: { days: '7' } }), enabled: !sup });
+  const values = sup ? q.data?.values : ov.data?.policy.settings;
+  const get = <T,>(key: string): T => (values?.[key] ?? SETTINGS_BY_KEY[key]?.default) as T;
+  return { q: sup ? q : ov, get, loaded: !!values };
 }
 
 /** Kreatif seperti yang akan dilihat pendengar: label & aturan lewati mengikuti pengaturan saat ini. */

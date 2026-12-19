@@ -920,6 +920,8 @@ export interface AdsOverview {
   policy: {
     fixed_rules: string[];
     categories: { key: AdCategory; label: string; tier: AdCategoryTier; license: string | null; blocked: boolean }[];
+    /** Nilai pengaturan grup `ads` (baca-saja; untuk peninjau yang bukan Super Admin). */
+    settings?: Record<string, unknown>;
   };
 }
 export interface AdSimulateInput {

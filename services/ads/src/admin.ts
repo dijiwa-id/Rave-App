@@ -203,6 +203,9 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
         policy: {
           fixed_rules: AD_FIXED_RULES,
           categories: Object.entries(AD_CATEGORIES).map(([key, d]) => ({ key, label: d.label, tier: d.tier, license: 'license' in d ? d.license : null, blocked: d.tier === 'prohibited' || blocked.includes(key) })),
+          // Nilai pengaturan grup `ads` (baca-saja) untuk peninjau non-Super Admin (OPS/CONTENT_QC):
+          // /v1/admin/platform/settings khusus Super Admin, jadi tab Kebijakan & pratinjau kreatif membaca dari sini.
+          settings: Object.fromEntries(Object.entries(settings.all()).filter(([key]) => key.startsWith('ads.'))),
         },
       };
     });
