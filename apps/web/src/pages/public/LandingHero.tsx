@@ -55,17 +55,17 @@ function RotatingWord({ words }: { words: string[] }) {
   );
 }
 
-function FloatCard({ className, delay = 0, drift = 8, children }: { className?: string; delay?: number; drift?: number; children: React.ReactNode }) {
+function FloatCard({ className, delay = 0, drift = 8, still = false, children }: { className?: string; delay?: number; drift?: number; still?: boolean; children: React.ReactNode }) {
   const reduce = useReducedMotion();
   return (
     <motion.div
       className={cx('absolute z-20 rounded-none border-2 border-rave-ink bg-[#1e1c1f] p-3 shadow-[5px_5px_0_#0b0a0c]', className)}
-      initial={{ opacity: 0, y: 24, scale: 0.96 }}
-      animate={reduce ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: [0, -drift, 0], scale: 1 }}
+      initial={still ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.96 }}
+      animate={still ? { opacity: 1 } : reduce ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: [0, -drift, 0], scale: 1 }}
       transition={{
         opacity: { duration: 0.6, delay },
         scale: { duration: 0.6, delay },
-        y: reduce ? { duration: 0.6, delay } : { duration: 6, delay, repeat: Infinity, ease: 'easeInOut' },
+        y: reduce || still ? { duration: 0.6, delay } : { duration: 6, delay, repeat: Infinity, ease: 'easeInOut' },
       }}
     >
       {children}
@@ -169,8 +169,8 @@ function HeroVisual() {
             </span>
           )}
         </FloatCard>
-
-        <FloatCard className="right-[2%] bottom-[24%] w-[80%] sm:right-[-4%] sm:bottom-[26%] sm:w-[62%]" delay={0.75} drift={10}>
+      </motion.div>
+        <FloatCard className="right-[2%] bottom-[24%] w-[80%] sm:right-[-4%] sm:bottom-[26%] sm:w-[62%]" delay={0.75} drift={10} still>
           <HeroPlayer
             fallback={
               <div>
@@ -185,7 +185,6 @@ function HeroVisual() {
             }
           />
         </FloatCard>
-      </motion.div>
     </div>
   );
 }

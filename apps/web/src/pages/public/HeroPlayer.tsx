@@ -2,14 +2,16 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useReducedMotion } from 'motion/react';
-import { Loader2, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import { Disc3, Loader2, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { Artist, MediaItem } from '@/lib/types';
 import { HERO_CONTEXT, pickPopularTracks, type HeroTrack } from '@/lib/heroTracks';
 import { sized } from '@/lib/media';
-import { canSeekNow } from '@/lib/platform';
+import { canSeekNow, setting, usePlatformConfig } from '@/lib/platform';
 import { useDict } from '@/lib/i18n';
+import { useAdCta } from '@/layouts/AdBreak';
 import { useAuth } from '@/stores/auth';
+import { currentAd, useAds } from '@/stores/ads';
 import { trackToPlayable, usePlayer, type Playable } from '@/stores/player';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rave-primary';
@@ -103,6 +105,80 @@ function Progress({ label, shownDuration }: { label: string; shownDuration: numb
   );
 }
 
+/** Sampul 48px; kosong / URL gagal dimuat → ikon Disc3 (seperti PlayerBar). */
+function HeroCover({ src }: { src: string | null | undefined }) {
+  const [bad, setBad] = useState(false);
+  useEffect(() => setBad(false), [src]);
+  if (!src || bad) {
+    return (
+      <span className="grid size-12 shrink-0 place-items-center border-2 border-rave-ink bg-rave-purple text-white/80" aria-hidden>
+        <Disc3 className="size-6" />
+      </span>
+    );
+  }
+  return <img src={sized(src, 48)} width={48} height={48} alt="" onError={() => setBad(true)} className="size-12 shrink-0 rounded-none border-2 border-rave-ink object-cover" />;
+}
+
+/**
+ * Jeda iklan (anonim, setelah pratinjau 30 dtk) di landing tidak punya AdBreakOverlay — kartu hero menampilkannya.
+ * Logika & pelaporan impresi tetap di stores/ads.ts; ini hanya tampilan + kontrol.
+ */
+function HeroAd() {
+  const d = useDict('common').ads;
+  const h = useDict('public').heroVisual;
+  const active = useAds((s) => s.active);
+  const ad = currentAd({ active });
+  const cta = useAdCta();
+  if (!active || !ad) return null;
+  const left = Math.max(0, Math.ceil(ad.duration_s - active.elapsedMs / 1000));
+  const canSkip = ad.skippable_after_s != null && active.elapsedMs >= ad.skippable_after_s * 1000;
+  const paused = active.paused;
+  return (
+    <section aria-label={d.breakRegion} aria-live="polite">
+      <div className="flex items-center gap-3">
+        <HeroCover src={ad.image_url} />
+        <div className="min-w-0 flex-1">
+          <p className="font-label text-[10px] font-bold tracking-[0.1em] text-rave-primary uppercase">{ad.label === 'Iklan' ? d.ad : ad.label}</p>
+          <p className="truncate text-sm font-bold text-white">{ad.title}</p>
+          <p className="truncate text-xs text-white/70">{ad.advertiser}</p>
+        </div>
+      </div>
+      <div className="mt-2">
+        <div className="flex h-5 items-center">
+          <div className="h-1.5 w-full overflow-hidden border border-rave-ink bg-white/10" role="progressbar" aria-label={d.progress} aria-valuemin={0} aria-valuemax={ad.duration_s} aria-valuenow={Math.round(active.elapsedMs / 1000)}>
+            <div className="h-full bg-rave-primary" style={{ width: `${Math.min(100, (active.elapsedMs / (ad.duration_s * 1000)) * 100)}%` }} />
+          </div>
+        </div>
+        <div className="flex justify-between font-label text-[11px] font-bold tabular-nums text-white/60">
+          <span>{paused ? d.paused : mmss(active.elapsedMs)}</span>
+          <span>{mmss(left * 1000)}</span>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => useAds.getState().toggle()}
+          aria-label={paused ? h.play(ad.title) : h.pause(ad.title)}
+          aria-pressed={!paused}
+          className={`grid size-12 shrink-0 place-items-center rounded-none border-2 border-rave-ink bg-rave-primary text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] ${FOCUS}`}
+        >
+          {paused ? <Play className="size-6 fill-current" /> : <Pause className="size-6 fill-current" />}
+        </button>
+        {ad.click_url && (
+          <button type="button" onClick={() => cta(ad.click_url)} className={`min-h-10 border-2 border-white/40 px-3 font-label text-xs font-bold text-white uppercase hover:border-white ${FOCUS}`}>
+            {ad.cta_label ?? d.learnMore}
+          </button>
+        )}
+        {ad.skippable_after_s != null && (
+          <button type="button" disabled={!canSkip} onClick={() => useAds.getState().skip()} className={`ml-auto min-h-10 px-2 font-label text-xs font-bold text-white/80 uppercase disabled:opacity-60 ${FOCUS}`}>
+            {canSkip ? d.skip : d.skipIn(Math.ceil((ad.skippable_after_s ?? 0) - active.elapsedMs / 1000))}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function PlayerSkeleton() {
   return (
     <div role="status" aria-busy="true" className="animate-pulse" aria-label="…">
@@ -132,8 +208,18 @@ export function HeroPlayer({ fallback }: { fallback: ReactNode }) {
   const playing = usePlayer((s) => s.playing);
   const buffering = usePlayer((s) => s.buffering);
   const [i, setI] = useState(0);
+  const adActive = useAds((s) => !!s.active);
+
+  // Sinkronkan saklar iklan dari konfigurasi (di app fan dilakukan AdBreakOverlay) agar aturan Super Admin berlaku di landing.
+  const cfg = usePlatformConfig();
+  const adsEnabled = setting<boolean>(cfg, 'ads.enabled', true) !== false;
+  const adsAnon = setting<boolean>(cfg, 'ads.anonymous_enabled', true) !== false;
+  useEffect(() => useAds.getState().setEnabled(adsEnabled), [adsEnabled]);
+  useEffect(() => useAds.setState({ anonymousEnabled: adsAnon }), [adsAnon]);
 
   const defaults: Playable[] = useMemo(() => (popular.data ?? []).map(trackToPlayable), [popular.data]);
+
+  if (adActive) return <HeroAd />;
 
   // Tidak ada lagu global & data populer belum ada → skeleton / fallback statis.
   if (!current && defaults.length === 0) return popular.isError || popular.isSuccess ? <>{fallback}</> : <PlayerSkeleton />;
@@ -158,11 +244,7 @@ export function HeroPlayer({ fallback }: { fallback: ReactNode }) {
   return (
     <section aria-label={d.playerAria}>
       <div className="flex items-center gap-3">
-        {shown.image_url ? (
-          <img src={sized(shown.image_url, 48)} width={48} height={48} alt="" className="size-12 shrink-0 rounded-none border-2 border-rave-ink object-cover" />
-        ) : (
-          <span className="size-12 shrink-0 border-2 border-rave-ink bg-rave-purple" aria-hidden />
-        )}
+        <HeroCover src={shown.image_url} />
         <div className="min-w-0 flex-1" aria-live="polite">
           {trackHref ? (
             <Link to={trackHref} className={`block truncate text-sm font-bold text-white hover:underline ${FOCUS}`}>{title}</Link>
