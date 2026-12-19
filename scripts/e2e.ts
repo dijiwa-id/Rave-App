@@ -2941,7 +2941,7 @@ console.log('\n▶ Langganan Premium (B2C)');
   const sum = await call(S, 'GET', `${base}/summary?range=30d`);
   check(
     'insights/summary: 200, semua bagian terisi (partial kosong), KPI & definisi pendapatan ada',
-    sum.status === 200 && Array.isArray(sum.data?.partial) && sum.data.partial.length === 0 && sum.data.kpis?.users_total > 0 && /neto PPN/.test(sum.data.definitions?.revenue ?? ''),
+    sum.status === 200 && Array.isArray(sum.data?.partial) && sum.data.partial.length === 0 && sum.data.kpis?.users_total > 0 && /neto ppn/i.test(JSON.stringify(sum.data.definitions?.kpis?.subscription_revenue_net ?? '')),
     [sum.status, sum.data?.partial, sum.data?.kpis],
   );
   const sum7 = await call(S, 'GET', `${base}/summary?range=7d`);
