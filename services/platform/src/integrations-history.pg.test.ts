@@ -43,6 +43,7 @@ describe.skipIf(!PG_URL)('platform: GET integrations/history (Postgres asli)', (
   const rows = async (qs: string) => {
     const r = await app.inject({ method: 'GET', url: `/v1/admin/platform/integrations/history${qs}`, headers: sa });
     expect(r.statusCode).toBe(200);
+    expect(r.headers['cache-control']).toBe('private, no-store');
     return JSON.parse(r.body).data as { kind: string; reason: string }[];
   };
   it('tanpa filter → semua; kind= menyaring; limit= membatasi', async () => {
@@ -55,5 +56,6 @@ describe.skipIf(!PG_URL)('platform: GET integrations/history (Postgres asli)', (
     const r = await app.inject({ method: 'GET', url: '/v1/admin/platform/integrations?kind=social', headers: sa });
     expect(r.statusCode).toBe(200);
     expect(JSON.parse(r.body).history).toHaveLength(1);
+    expect(r.headers['cache-control']).toBe('private, no-store');
   });
 });

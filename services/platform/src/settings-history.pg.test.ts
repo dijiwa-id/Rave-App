@@ -52,6 +52,7 @@ describe.skipIf(!PG_URL)('platform: GET settings/history (Postgres asli)', () =>
     const r = await get(`?keys=${a},${b}`);
     expect(r.statusCode).toBe(200);
     expect(new Set(keysOf(r))).toEqual(new Set([a, b]));
+    expect(r.headers['cache-control']).toBe('private, no-store');
     expect(keysOf(r)).toHaveLength(3);
   });
   it('key= lama tetap kompatibel; limit dihormati', async () => {
