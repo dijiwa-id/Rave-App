@@ -2,7 +2,7 @@ import { createHash, createHmac, createPrivateKey, createPublicKey, randomBytes,
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { enabledSocialProviders, type SocialProvider } from '@rave/domain/integrations';
 import { audit, badRequest, config, publicWebUrl, forbidden, getIntegration, HttpError, publish, settings, uuidv7, z, type Client, type ServiceContext } from '@rave/service-kit';
-import { buildMe, sha256 } from './core.js';
+import { activeTermsVersion, buildMe, recordTermsAcceptance, sha256 } from './core.js';
 import { completeLogin } from './mfa.js';
 
 /**
@@ -37,6 +37,15 @@ const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 const token = () => randomBytes(32).toString('base64url');
 
 class OAuthFail extends Error {}
+/** Akun baru akan dibuat tetapi S&K versi aktif belum disetujui → akun TIDAK dibuat. `code` = TERMS_REQUIRED. */
+export const TERMS_REQUIRED = 'TERMS_REQUIRED';
+export class TermsRequired extends OAuthFail {
+  constructor(public termsVersion: string) {
+    super(TERMS_REQUIRED);
+  }
+}
+const termsParam = z.string().trim().min(1).max(40);
+const termsRequired = (v: string) => new HttpError(400, 'Bad Request', 'Setujui Syarat & Ketentuan versi terbaru untuk mendaftar', { code: TERMS_REQUIRED, terms_version: v });
 
 /** Pembaca kredensial: dasbor (bila provider "oauth" tersimpan) → env. */
 async function credentials(): Promise<(k: string) => string | undefined> {
@@ -285,7 +294,7 @@ export async function verifyGoogleIdToken(idToken: string, audiences: string[], 
 // ---------------- Akun ----------------
 
 /** Cari / tautkan / buat akun untuk profil provider. Mengembalikan user id. */
-export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profile, ip: string): Promise<string> {
+export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profile, ip: string, acceptTermsVersion?: string | null): Promise<string> {
   const subject = p.sub;
   const email = p.email?.trim().toLowerCase();
   const byIdentity = (await tx.query(`SELECT user_id FROM identities WHERE provider = $1 AND subject = $2`, [provider, subject])).rows[0]?.user_id as string | undefined;
@@ -306,6 +315,9 @@ export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profil
   }
 
   if (!settings.bool('general.registrations_open')) throw new OAuthFail('Pendaftaran akun baru sedang ditutup');
+  // S&K berversi: dilempar SEBELUM INSERT apa pun → tidak ada akun yatim. Versi kosong = tanpa gerbang (perilaku lama).
+  const terms = activeTermsVersion();
+  if (terms && acceptTermsVersion !== terms) throw new TermsRequired(terms);
   const userId = uuidv7();
   // Email belum terverifikasi tidak disimpan sebagai email akun (bisa milik orang lain).
   const verifiedEmail = email && p.emailVerified ? email : null;
@@ -317,6 +329,7 @@ export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profil
   if (verifiedEmail) await tx.query(`INSERT INTO identities (provider, subject, user_id) VALUES ('email',$1,$2) ON CONFLICT DO NOTHING`, [verifiedEmail, userId]);
   await publish(tx, 'iam.user.registered', userId, { userId, email: verifiedEmail ?? '', displayName: name });
   await audit(tx, { actorId: userId, action: 'user.register', entity: 'user', entityId: userId, data: { provider }, ip });
+  if (terms) await recordTermsAcceptance(tx, userId, terms, 'oauth');
   return userId;
 }
 
@@ -353,11 +366,12 @@ function userCode() {
 }
 
 /** Status peluncuran aplikasi untuk polling. `done` → diklaim sekali menjadi `consumed`. */
-export async function pollAppLaunch(tx: Client, pollToken: string): Promise<{ status: 'pending' | 'error' | 'expired' | 'invalid'; error?: string } | { status: 'done'; userId: string }> {
+export async function pollAppLaunch(tx: Client, pollToken: string): Promise<{ status: 'pending' | 'error' | 'expired' | 'invalid'; error?: string; terms_version?: string } | { status: 'done'; userId: string }> {
   const r = (await tx.query(`SELECT * FROM oauth_app_launches WHERE poll_hash = $1 FOR UPDATE`, [sha256(pollToken)])).rows[0];
   if (!r || r.status === 'consumed') return { status: 'invalid' };
   if (r.status === 'error') {
     await tx.query(`DELETE FROM oauth_app_launches WHERE poll_hash = $1`, [r.poll_hash]);
+    if (r.error === TERMS_REQUIRED) return { status: 'error', error: TERMS_REQUIRED, terms_version: activeTermsVersion() };
     return { status: 'error', error: r.error ?? 'Login sosial gagal' };
   }
   if (new Date(r.expires_at) < new Date()) return { status: 'expired' };
@@ -379,7 +393,7 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
 
   /** Login Google native (aplikasi mobile): ID token dari lembar akun Google sistem → sesi RAVE (atau tantangan 2FA). */
   app.post('/v1/auth/oauth/google/native', async (req) => {
-    const b = z.object({ id_token: z.string().min(100).max(8000), client: z.enum(['mobile']).default('mobile') }).parse(req.body ?? {});
+    const b = z.object({ id_token: z.string().min(100).max(8000), client: z.enum(['mobile']).default('mobile'), accept_terms_version: termsParam.optional() }).parse(req.body ?? {});
     if (!(await enabledProviders()).includes('google')) throw new HttpError(404, 'Not Found', 'Login Google belum diaktifkan.');
     const get = await credentials();
     let profile: Profile;
@@ -392,8 +406,9 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
     return db.tx(async (tx) => {
       let userId: string;
       try {
-        userId = await resolveUser(tx, 'google', profile, clientIp(req));
+        userId = await resolveUser(tx, 'google', profile, clientIp(req), b.accept_terms_version);
       } catch (e) {
+        if (e instanceof TermsRequired) throw termsRequired(e.termsVersion);
         if (e instanceof OAuthFail) throw forbidden(e.message);
         throw e;
       }
@@ -411,14 +426,14 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
    */
   app.post('/v1/auth/oauth/:provider/app', async (req, reply) => {
     const { provider } = providerParam.parse(req.params);
-    const { client } = z.object({ client: z.enum(['desktop', 'mobile']) }).parse(req.body ?? {});
+    const { client, accept_terms_version } = z.object({ client: z.enum(['desktop', 'mobile']), accept_terms_version: termsParam.optional() }).parse(req.body ?? {});
     if (!(await enabledProviders()).includes(provider)) return reply.code(404).send({ type: 'about:blank', title: 'Not Found', status: 404, detail: 'Metode masuk ini belum diaktifkan.' });
     const launch = token();
     const poll = token();
     const code = userCode();
     await db.query(
-      `INSERT INTO oauth_app_launches (launch_hash, poll_hash, provider, client, user_code, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(secs => $6))`,
-      [sha256(launch), sha256(poll), provider, client, code, APP_TTL_SEC],
+      `INSERT INTO oauth_app_launches (launch_hash, poll_hash, provider, client, user_code, expires_at, accept_terms_version) VALUES ($1,$2,$3,$4,$5, now() + make_interval(secs => $6), $7)`,
+      [sha256(launch), sha256(poll), provider, client, code, APP_TTL_SEC, accept_terms_version ?? null],
     );
     return { start_path: `/v1/auth/oauth/${provider}/start?${new URLSearchParams({ app: launch })}`, poll_token: poll, user_code: code, expires_in: APP_TTL_SEC, interval: 2 };
   });
@@ -437,7 +452,10 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
     });
     if (out.status === 'done') return out.tokens;
     if (out.status === 'pending') throw new HttpError(428, 'authorization_pending', 'Menunggu login di browser');
-    if (out.status === 'error') throw badRequest(out.error ?? 'Login sosial gagal');
+    if (out.status === 'error') {
+      if (out.error === TERMS_REQUIRED) throw termsRequired(out.terms_version ?? activeTermsVersion());
+      throw badRequest(out.error ?? 'Login sosial gagal');
+    }
     throw new HttpError(410, 'expired_token', 'Sesi masuk kedaluwarsa. Mulai lagi dari aplikasi.');
   });
 
@@ -445,6 +463,7 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
     const parsed = providerParam.safeParse(req.params);
     const q = req.query as Record<string, string | undefined>;
     const next = safeNext(q.next);
+    const acceptTerms = termsParam.safeParse(q.accept_terms_version).data ?? null;
     const intent = typeof q.intent === 'string' && /^[a-z]{2,20}$/.test(q.intent) ? q.intent : null;
     if (!parsed.success || !(await enabledProviders()).includes(parsed.data.provider)) return toLogin(reply, { oauth_error: 'Metode masuk ini belum diaktifkan.', next });
     const provider = parsed.data.provider;
@@ -456,6 +475,7 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
     const f = { state: token(), nonce: token(), verifier: token() };
     // Peluncuran dari aplikasi: konfirmasi dulu di browser (kode pencocokan) — cegah tautan masuk yang dikirim orang lain.
     let appLaunch: string | null = null;
+    let flowTerms = acceptTerms;
     if (typeof q.app === 'string') {
       const l = (await db.query(`SELECT * FROM oauth_app_launches WHERE launch_hash = $1`, [sha256(q.app)]))[0];
       if (!l || l.provider !== provider || l.status !== 'pending' || new Date(l.expires_at) < new Date())
@@ -469,11 +489,12 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
         );
       }
       appLaunch = l.launch_hash;
+      flowTerms = l.accept_terms_version ?? null; // versi dari aplikasi (bukan dari URL browser)
     }
     const bind = token();
     await db.query(
-      `INSERT INTO oauth_flows (state_hash, provider, verifier, nonce, bind_hash, next_path, intent, app_launch, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(secs => $9))`,
-      [sha256(f.state), provider, f.verifier, f.nonce, sha256(bind), next, intent, appLaunch, FLOW_TTL_SEC],
+      `INSERT INTO oauth_flows (state_hash, provider, verifier, nonce, bind_hash, next_path, intent, app_launch, accept_terms_version, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now() + make_interval(secs => $10))`,
+      [sha256(f.state), provider, f.verifier, f.nonce, sha256(bind), next, intent, appLaunch, flowTerms, FLOW_TTL_SEC],
     );
     if (!appLaunch) reply.header('set-cookie', `${COOKIE}=${bind}; ${cookieFlags()}; Max-Age=${FLOW_TTL_SEC}`);
     reply.header('cache-control', 'no-store');
@@ -533,7 +554,7 @@ button{margin-top:18px;width:100%;padding:11px;border:2px solid #0b0a0c;backgrou
         const code = token();
         let appUser: string | null = null;
         await db.tx(async (tx) => {
-          const userId = await resolveUser(tx, provider, profile, clientIp(req));
+          const userId = await resolveUser(tx, provider, profile, clientIp(req), flow.accept_terms_version);
           const me = await buildMe(tx, userId);
           if (!me) throw new OAuthFail('Akun telah dihapus');
           if (me.suspended_at) throw new OAuthFail('Akun ini ditangguhkan. Hubungi dukungan RAVE.');
@@ -561,7 +582,8 @@ button{margin-top:18px;width:100%;padding:11px;border:2px solid #0b0a0c;backgrou
         else req.log.warn({ reason: msg }, 'login sosial ditolak');
         if (flow?.app_launch) {
           await db.query(`UPDATE oauth_app_launches SET status = 'error', error = $2 WHERE launch_hash = $1 AND status = 'pending'`, [flow.app_launch, msg]);
-          return page(reply, 'Gagal masuk', `<h1>Gagal masuk</h1><p>${esc(msg)}</p><p>Kembali ke aplikasi RAVE dan coba lagi.</p>`, 400);
+          const shown = msg === TERMS_REQUIRED ? 'Akun baru wajib menyetujui Syarat & Ketentuan terbaru.' : msg;
+          return page(reply, 'Gagal masuk', `<h1>Gagal masuk</h1><p>${esc(shown)}</p><p>Kembali ke aplikasi RAVE dan coba lagi.</p>`, 400);
         }
         return toLogin(reply, { oauth_error: msg, next, intent });
       }

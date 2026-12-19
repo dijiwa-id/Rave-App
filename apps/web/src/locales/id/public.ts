@@ -316,8 +316,12 @@ const dict = {
     termsCheckBefore: 'Saya telah membaca dan menyetujui',
     termsCheckAfter: 'RAVE versi',
     termsRequired: 'Centang persetujuan Ketentuan Layanan untuk melanjutkan.',
+    termsContinue: 'Lanjutkan',
+    socialTermsRequired: 'Akun baru wajib menyetujui Ketentuan Layanan. Centang persetujuan di atas, lalu pilih lagi metode masuknya.',
     termsOpensNew: '(dibuka di tab baru)',
     reaccept: {
+      notice: (v: string) => `Ketentuan Layanan RAVE diperbarui ke versi ${v}. Kamu tetap bisa memakai akun seperti biasa.`,
+      dismiss: 'Tutup pemberitahuan',
       kicker: 'Pembaruan ketentuan',
       title: 'Ketentuan Layanan diperbarui',
       body: (v: string) => `Kami memperbarui Ketentuan Layanan RAVE ke versi ${v}. Baca dan setujui untuk terus memakai akun kamu.`,

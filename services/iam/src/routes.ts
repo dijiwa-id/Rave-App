@@ -162,7 +162,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
           // kode OTP tidak hangus (pengguna cukup mencentang lalu kirim ulang), tetapi satu percobaan OTP_MAX_ATTEMPTS sudah
           // dipesan di atas. Sengaja: cek ini butuh tahu akun baru/lama, dan itu hanya boleh terungkap setelah kode terbukti benar.
           const terms = activeTermsVersion();
-          if (terms && b.accept_terms_version !== terms) throw badRequest('Setujui Syarat & Ketentuan versi terbaru untuk mendaftar');
+          if (terms && b.accept_terms_version !== terms) throw badRequest('Setujui Syarat & Ketentuan versi terbaru untuk mendaftar', { code: 'TERMS_REQUIRED', terms_version: terms });
           userId = uuidv7();
           const name = provider === 'email' ? dest.split('@')[0] : `Pengguna ${dest.slice(-4)}`;
           await tx.query(`INSERT INTO users (id, email, phone, display_name) VALUES ($1,$2,$3,$4)`, [
