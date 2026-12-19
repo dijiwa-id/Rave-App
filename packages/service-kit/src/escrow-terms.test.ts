@@ -35,7 +35,7 @@ describe('S&K Escrow (#115 D)', () => {
     const [sql, p] = t.query.mock.calls[0] as unknown as [string, unknown[]];
     expect(sql).toContain('audit_logs');
     expect(p.slice(0, 4)).toEqual(['u1', 'escrow_terms.accept', 'booking', 'b1']);
-    expect(JSON.parse(p[4] as string)).toMatchObject({ version: '2.0', action: 'offer.send', role: 'promotor', user_agent: 'ua' });
+    expect(JSON.parse(p[4] as string)).toMatchObject({ version: '2.0', action: 'offer.send', role: 'promotor', user_agent: 'ua', text_sha256: null });
     expect(p[5]).toBe('10.0.0.1');
   });
 });

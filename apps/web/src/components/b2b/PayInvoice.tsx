@@ -26,9 +26,17 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid?: () 
   // S&K Escrow (#115 D, titik 3): hanya DP/pelunasan booking. Sesi bayar baru dibuat setelah kotak dicentang.
   const terms = useEscrowTerms();
   const escrowGate = invoice.purpose === 'BOOKING_DP' || invoice.purpose === 'BOOKING_SETTLEMENT';
-  const gw = useCheckoutInfo(invoice, () => returnUrl(invoice.id), escrowGate ? { enabled: terms.ok, body: terms.body } : undefined);
+  // Checkout (yang mencatat persetujuan di server) HANYA dipicu tombol "Bayar" setelah centang — bukan otomatis saat dicentang.
+  const [started, setStarted] = useState(false);
+  const gw = useCheckoutInfo(invoice, () => returnUrl(invoice.id), escrowGate ? { enabled: terms.ok && started, body: terms.body } : undefined);
   useEffect(() => {
-    if (gw.error) handleEscrowTermsError(gw.error, terms);
+    if (!terms.ok) setStarted(false);
+  }, [terms.ok]);
+  useEffect(() => {
+    if (gw.error) {
+      handleEscrowTermsError(gw.error, terms);
+      setStarted(false);
+    }
   }, [gw.error]); // eslint-disable-line react-hooks/exhaustive-deps
   // Kembali dari halaman bayar (?invoice=<id>) → tarik status dari penyedia sampai final.
   const returning = invoice.status === 'PENDING' && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('invoice') === invoice.id;
@@ -53,6 +61,11 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid?: () 
         {invoice.paid_at && d.paidAt(fmt.dateTime(invoice.paid_at))}
       </p>
       {invoice.status === 'PENDING' && escrowGate && <EscrowTermsCheck terms={terms} className="mt-3" />}
+      {invoice.status === 'PENDING' && escrowGate && !gw.data && !gw.isFetching && (
+        <button type="button" disabled={!terms.ok || started} onClick={() => setStarted(true)} className="mt-2 inline-flex h-11 items-center gap-2 rounded-none bg-b2b-ink px-5 text-sm font-bold text-b2b-on-ink disabled:opacity-50">
+          <ShieldCheck className="size-4" /> {d.payNow} · {fmt.idrShort(invoice.amount)}
+        </button>
+      )}
       {invoice.status === 'PENDING' && returning && sync === 'checking' && <p className="mt-3 text-xs font-bold text-b2b-muted">{d.confirming}</p>}
       {invoice.status === 'PENDING' && returning && sync === 'PENDING' && <p className="mt-3 text-xs text-amber-700">{d.notConfirmed}</p>}
       {invoice.status === 'PENDING' && gw.data?.provider === 'midtrans' && (

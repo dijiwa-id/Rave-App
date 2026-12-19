@@ -25,6 +25,16 @@ export const proCommissionPolicy = (): CommissionPolicy => ({
   artistCommissionPct: settings.num('subscription.pro_artist_commission_pct'),
 });
 
+/** Konteks bukti persetujuan S&K Escrow: org kedua pihak + org & peran sebenarnya dari pelaku (bukan sekadar nama pihak). */
+export function escrowOrgCtx(u: AuthUser | null, b: Pick<BookingRow, 'artist_id' | 'artist_org_id' | 'promotor_org_id'>, party: string) {
+  const orgs = u?.orgs ?? [];
+  const m =
+    party === 'promotor'
+      ? orgs.find((o) => o.id === b.promotor_org_id && o.type === 'PROMOTOR')
+      : orgs.find((o) => (!!b.artist_org_id && o.id === b.artist_org_id) || (o.artistId ?? o.artist_id) === b.artist_id);
+  return { promotor_org_id: b.promotor_org_id, artist_org_id: b.artist_org_id ?? null, actor_org_id: m?.id ?? null, actor_org_role: m?.role ?? null };
+}
+
 type Q = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 export interface BookingCommission extends CommissionPolicy {
   /** Pihak yang mendapat tarif RAVE Pro (untuk ditampilkan di rincian & kontrak). */

@@ -19,16 +19,18 @@ export const ESCROW_TERMS_HREF = '/ketentuan#escrow';
 export function useEscrowTerms() {
   const cfg = usePlatformConfig();
   const version = String(setting<string>(cfg, 'legal.escrow_terms_version', '') ?? '').trim();
-  const [checked, setChecked] = useState(false);
+  // Yang dicentang = versi yang TAMPIL saat dicentang. Bila versi aktif berubah (konfigurasi dimuat ulang), centang gugur otomatis.
+  const [acceptedVersion, setAccepted] = useState<string | null>(null);
+  const checked = !!version && acceptedVersion === version;
   return {
     version,
     required: !!version,
     checked,
-    setChecked,
+    setChecked: (v: boolean) => setAccepted(v ? version : null),
     /** Boleh melanjutkan aksi (gerbang tidak aktif, atau sudah dicentang). */
     ok: !version || checked,
-    /** Sisipkan ke body permintaan. */
-    body: (version && checked ? { accept_escrow_terms_version: version } : {}) as { accept_escrow_terms_version?: string },
+    /** Sisipkan ke body permintaan: versi persis yang dicentang pengguna. */
+    body: (checked ? { accept_escrow_terms_version: acceptedVersion } : {}) as { accept_escrow_terms_version?: string },
   };
 }
 export type EscrowTermsState = ReturnType<typeof useEscrowTerms>;
@@ -41,7 +43,7 @@ export function handleEscrowTermsError(e: unknown, terms?: EscrowTermsState): vo
   }
 }
 
-export function EscrowTermsCheck({ terms, className }: { terms: Pick<EscrowTermsState, 'required' | 'checked' | 'setChecked'>; className?: string }) {
+export function EscrowTermsCheck({ terms, className }: { terms: Pick<EscrowTermsState, 'required' | 'checked' | 'setChecked' | 'version'>; className?: string }) {
   const d = useDict('b2b').escrowTerms;
   const id = useId();
   if (!terms.required) return null;
@@ -53,6 +55,7 @@ export function EscrowTermsCheck({ terms, className }: { terms: Pick<EscrowTerms
         <Link to={ESCROW_TERMS_HREF} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-2">
           {d.link}
         </Link>
+        {d.versionNote(terms.version)}
         {d.after}
       </span>
     </label>

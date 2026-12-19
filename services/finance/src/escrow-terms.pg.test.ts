@@ -38,7 +38,7 @@ describe.skipIf(!PG_URL)('finance: S&K Escrow di checkout invoice booking (Postg
     invalidateIntegration();
     await t?.close();
   });
-  afterEach(() => settings.apply({ 'legal.escrow_terms_version': '', 'legal.terms_version': '' }));
+  afterEach(() => settings.apply({ 'legal.escrow_terms_version': '', 'legal.escrow_terms_sha256': '', 'legal.terms_version': '' }));
 
   it('DP booking: tanpa/salah versi → 422 ESCROW_TERMS_REQUIRED tanpa catatan & invoice tetap PENDING; benar → sesi bayar + persetujuan tercatat', async () => {
     const inv = await invoice('BOOKING_DP');
@@ -54,8 +54,21 @@ describe.skipIf(!PG_URL)('finance: S&K Escrow di checkout invoice booking (Postg
     const rows = await accepts(inv.id);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ actor_id: PU, entity: 'invoice' });
-    expect(rows[0].data).toMatchObject({ version: V, action: 'escrow.pay', role: 'promotor', purpose: 'BOOKING_DP', amount: 5_000_000, user_agent: 'vitest-ua' });
+    expect(rows[0].data).toMatchObject({ version: V, action: 'escrow.pay', role: 'payer_org_member', actor_org_id: PORG, actor_org_role: 'OWNER', payer_org_id: PORG, purpose: 'BOOKING_DP', amount: 5_000_000, user_agent: 'vitest-ua' });
     expect((await t.q(`SELECT status FROM invoices WHERE id=$1`, [inv.id]))[0].status).toBe('PENDING');
+    // Checkout ulang oleh pengguna yang sama: tidak menggandakan bukti.
+    expect((await checkout(promotor, inv.id, { accept_escrow_terms_version: V })).statusCode).toBe(200);
+    expect(await accepts(inv.id)).toHaveLength(1);
+  });
+
+  it('bukti memuat org & peran pembayar sebenarnya + hash naskah (anggota ADMIN org pembayar)', async () => {
+    const inv = await invoice('BOOKING_DP');
+    const ADM = uuidv7();
+    settings.apply({ 'legal.escrow_terms_version': V, 'legal.escrow_terms_sha256': 'cd'.repeat(32) });
+    const r = await checkout({ sub: ADM, orgs: [{ id: PORG, type: 'PROMOTOR', role: 'ADMIN' }] }, inv.id, { accept_escrow_terms_version: V });
+    expect(r.statusCode).toBe(200);
+    const d = (await accepts(inv.id))[0].data;
+    expect(d).toMatchObject({ role: 'payer_org_member', actor_org_id: PORG, actor_org_role: 'ADMIN', payer_org_id: PORG, text_sha256: 'cd'.repeat(32) });
   });
 
   it('pelunasan: gerbang berlaku sama; DP belum lunas → 422 "Bayar DP" TANPA mencatat persetujuan', async () => {
@@ -83,13 +96,13 @@ describe.skipIf(!PG_URL)('finance: S&K Escrow di checkout invoice booking (Postg
     expect(await accepts(inv.id)).toHaveLength(0);
   });
 
-  it('konkurensi: dua checkout bersamaan dengan versi → keduanya aman (idempoten), tiap percobaan tercatat, invoice & ledger tak berubah', async () => {
+  it('konkurensi: dua checkout bersamaan dengan versi → keduanya aman (idempoten), persetujuan tercatat sekali, invoice & ledger tak berubah', async () => {
     const inv = await invoice('BOOKING_DP');
     settings.apply({ 'legal.escrow_terms_version': V });
     const body = { accept_escrow_terms_version: V };
     const [a, b] = await Promise.all([checkout(promotor, inv.id, body), checkout(promotor, inv.id, body)]);
     expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
-    expect(await accepts(inv.id)).toHaveLength(2);
+    expect(await accepts(inv.id)).toHaveLength(1); // sekali per (invoice, pengguna, versi, aksi) walau paralel
     expect((await t.q(`SELECT status FROM invoices WHERE id=$1`, [inv.id]))[0].status).toBe('PENDING');
     expect(Number((await t.q(`SELECT count(*) n FROM ledger_transactions`))[0].n)).toBe(0); // checkout tidak menggerakkan uang
   });

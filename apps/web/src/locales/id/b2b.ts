@@ -69,6 +69,7 @@ const b2b = {
   escrowTerms: {
     before: 'Saya telah membaca dan menyetujui ',
     link: 'S&K Escrow & Layanan Kontrak Artis–Promotor',
+    versionNote: (v: string) => ` (versi ${v})`,
     after: ' untuk transaksi ini.',
     required: 'Centang persetujuan S&K Escrow untuk melanjutkan.',
   },

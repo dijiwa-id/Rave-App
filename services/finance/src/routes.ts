@@ -235,8 +235,21 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       }
       // S&K Escrow (#115 D, titik 3): hanya invoice booking (DP/pelunasan). Tiket/Premium/Pro (fan) tidak digerbang.
       // Dicatat per percobaan checkout (append-only) SEBELUM panggilan HTTP ke penyedia — tidak ada HTTP di dalam transaksi berkunci.
-      if (inv.purpose === 'BOOKING_DP' || inv.purpose === 'BOOKING_SETTLEMENT')
-        await requireEscrowTerms(db, req, { action: 'escrow.pay', entity: 'invoice', entityId: inv.id, role: 'promotor', context: { purpose: inv.purpose, reference_id: inv.reference_id, amount: Number(inv.amount) } });
+      if (inv.purpose === 'BOOKING_DP' || inv.purpose === 'BOOKING_SETTLEMENT') {
+        const hold = await db.one(`SELECT promotor_org_id, artist_org_id, artist_id FROM escrow_holds WHERE reference_id=$1`, [inv.reference_id]);
+        const payerOrg = inv.payer_org_id ? orgMembership(req.user!, inv.payer_org_id, [...ORG_PAY_ROLES]) : null;
+        // Sekali per (invoice, pengguna, versi, aksi): checkout boleh diulang (sesi Snap dipakai ulang) tanpa menggandakan bukti.
+        await db.tx((c) =>
+          requireEscrowTerms(c, req, {
+            action: 'escrow.pay', entity: 'invoice', entityId: inv.id, role: payerOrg ? 'payer_org_member' : 'payer_user', once: true,
+            context: {
+              purpose: inv.purpose, reference_id: inv.reference_id, amount: Number(inv.amount),
+              payer_user_id: inv.payer_user_id, payer_org_id: inv.payer_org_id ?? null, actor_org_id: payerOrg?.id ?? null, actor_org_role: payerOrg?.role ?? null,
+              promotor_org_id: hold?.promotor_org_id ?? inv.payer_org_id ?? null, artist_org_id: hold?.artist_org_id ?? null, artist_id: hold?.artist_id ?? null,
+            },
+          }),
+        );
+      }
       const ps = await paymentSettings();
       if (ps.provider === 'sandbox') return { provider: 'sandbox', simulate: config.isDev, invoice: invoiceView(inv) };
       // Sesi lama yang masih berlaku dipakai ulang (Midtrans menolak order_id yang sama dibuat dua kali).

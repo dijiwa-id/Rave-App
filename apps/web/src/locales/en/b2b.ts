@@ -70,6 +70,7 @@ const b2b: Shape<typeof id> = {
   escrowTerms: {
     before: 'I have read and agree to the ',
     link: 'Escrow & Artist–Promoter Contract Service Terms',
+    versionNote: (v: string) => ` (version ${v})`,
     after: ' for this transaction.',
     required: 'Tick the Escrow Terms agreement to continue.',
   },

@@ -9,7 +9,7 @@ import {
   type SignParty,
 } from '@rave/domain';
 import { artistClaims, assertEscrowTerms, audit, canActForArtist, conflict, forbidden, freshAuthUser, notFound, orgRoleAllows, publish, requireEscrowTerms, unprocessable, type AuthUser, type Client, type Db } from '@rave/service-kit';
-import { bookingCommission, isPromotorMember, type BookingRow } from './common.js';
+import { bookingCommission, escrowOrgCtx, isPromotorMember, type BookingRow } from './common.js';
 import { enqueueContractJob } from './contract-jobs.js';
 import { contractAudit } from './routes-contracts.js';
 import { loadBooking, managementOrgId, transition, freezeReleaseTerms } from './repo.js';
@@ -97,7 +97,7 @@ export async function verifySignOtp(db: Db, req: FastifyRequest, contractId: str
     if (expectedSigner(cur.status) !== party) throw conflict('Status kontrak berubah; muat ulang halaman');
     if (cur.draft_sha256 !== k.draft_sha256) throw conflict('Dokumen berubah sejak OTP diminta; minta OTP baru');
     const name = u.name ?? u.email ?? 'Penandatangan';
-    await requireEscrowTerms(c, req, { action: 'contract.sign', entity: 'contract', entityId: contractId, role: party, context: { booking_id: k.booking_id } });
+    const escrowVersion = await requireEscrowTerms(c, req, { action: 'contract.sign', entity: 'contract', entityId: contractId, role: party, context: { ...escrowOrgCtx(u, b, party), booking_id: k.booking_id, doc_sha256: cur.draft_sha256 } });
     const ins = await c.query(
       `INSERT INTO signatures (contract_id, party, signer_name, signer_user_id, provider_ref, method, status, ip_address, user_agent, otp_verified_at, doc_sha256)
        VALUES ($1,$2,$3,$4,$5,$6,'SIGNED',$7,$8,$9,$10) ON CONFLICT DO NOTHING`,
@@ -111,7 +111,7 @@ export async function verifySignOtp(db: Db, req: FastifyRequest, contractId: str
     const next = statusAfterSign(cur.status, party, cur.require_artist_ack);
     assertContractTransition(cur.status, next, 'system');
     await c.query(`UPDATE contracts SET status=$2, signed_at = CASE WHEN $2='ACTIVE' THEN now() ELSE signed_at END WHERE id=$1`, [contractId, next]);
-    await contractAudit(c, { contractId, action: party === 'artist' ? 'ack' : 'sign', actorId: u.sub, party, req, data: { method: result.method, doc_sha256: cur.draft_sha256, status: next } });
+    await contractAudit(c, { contractId, action: party === 'artist' ? 'ack' : 'sign', actorId: u.sub, party, req, data: { method: result.method, doc_sha256: cur.draft_sha256, status: next, ...(escrowVersion ? { escrow_terms_version: escrowVersion } : {}) } });
     await audit(c, { actorId: u.sub, action: 'contract.sign', entity: 'contract', entityId: contractId, data: { party, sha256: cur.draft_sha256 }, ip: req.ip });
     if (next === 'ACTIVE') {
       await activateBooking(c, b, contractId, cur.draft_sha256);

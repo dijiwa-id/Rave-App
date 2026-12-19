@@ -42,13 +42,14 @@ membatalkan), termasuk kompensasi Artis **[…% fee]** bila Artis membatalkan, d
 ## Pasal 6. Pencairan dan Pembagian Dana
 6.1 Setelah acara selesai dan kedua pihak mengonfirmasi (atau sesuai tenggat/putusan sengketa), dana dicairkan setelah dipotong
 pajak dan komisi sesuai kontrak, lalu dibagikan kepada penerima menurut split yang tertera di kontrak.
+6.1a **Pencairan otomatis.** Bila hanya satu pihak yang mengonfirmasi "Show Done" dan pihak lain tidak merespons serta tidak membuka sengketa, dana dicairkan otomatis **24 jam setelah acara/konfirmasi pertama** (jendela auto-complete sistem). Dengan menandatangani kontrak dan membayar escrow, para pihak **menyetujui mekanisme pencairan otomatis ini** dan bahwa diam setelah jendela tersebut dianggap tidak ada keberatan. [Angka jendela dan titik mulai dikonfirmasi advokat.]
 6.2 Pembagian dilakukan dalam rupiah utuh; sisa pembulatan dialokasikan dengan metode sisa terbesar sehingga total pembagian
 selalu sama dengan jumlah yang dicairkan.
 6.3 Pencairan ke rekening bank mensyaratkan verifikasi identitas dan kecocokan nama pemilik rekening.
 
 ## Pasal 7. Sengketa
 7.1 Pihak yang keberatan dapat membuka sengketa melalui RAVE; dana terkait dibekukan selama proses mediasi.
-7.2 Keputusan mediasi RAVE bersifat final untuk pembagian dana yang ditahan; tidak menghilangkan hak para pihak menempuh
+7.2 Dengan menandatangani kontrak dan membayar escrow, para pihak **menyetujui bahwa putusan mediator RAVE** atas pembagian dana yang ditahan (termasuk klaim force majeure dan biaya riil) mengikat untuk pencairan dana tersebut. Keputusan mediasi RAVE bersifat final untuk pembagian dana yang ditahan; tidak menghilangkan hak para pihak menempuh
 jalur hukum. Hukum yang berlaku dan forum penyelesaian: **[… — ditentukan advokat]**.
 
 ## Pasal 8. Catatan Persetujuan
@@ -57,6 +58,11 @@ yang tidak dapat diubah, dan dapat ditampilkan kepada para pihak serta pihak ber
 
 ---
 ### Catatan internal (tidak ikut diterbitkan)
+- **Hash naskah:** setelah naskah disahkan dan diterbitkan, hitung `sha256sum` berkas yang diterbitkan dan isi `legal.escrow_terms_sha256`
+  BERSAMA `legal.escrow_terms_version`; hash itu dicatat di setiap persetujuan sebagai bukti isi yang disetujui.
+- **Retensi bukti (untuk advokat):** catatan persetujuan memuat alamat IP dan user agent yang merupakan data pribadi (UU PDP). Tentukan dasar
+  pemrosesan (pelaksanaan kontrak/kepentingan sah), jangka retensi (usulan: selama kontrak + masa daluwarsa gugatan), dan perlakuan saat
+  penghapusan akun (catatan bersifat append-only; perlu keputusan anonimisasi vs. pengecualian kewajiban hukum), lalu cantumkan di Kebijakan Privasi.
 - Halaman web publik untuk naskah ini belum ada; UI menaut ke `/ketentuan#escrow` sementara. Tambahkan halaman/route khusus
   setelah naskah disahkan (butuh locale publik).
 - Pertanyaan terbuka untuk advokat/pemilik: batas hari pelunasan, persentase denda default, hukum yang berlaku & forum sengketa,
