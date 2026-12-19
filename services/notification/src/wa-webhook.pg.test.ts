@@ -80,6 +80,36 @@ describe.skipIf(!PG_URL)('notification: webhook WhatsApp (Postgres asli)', () =>
     invalidateIntegration();
   });
 
+  it('GET handshake: parameter ganda (array) / challenge berkarakter aneh → 403, bukan 500', async () => {
+    const base = '/v1/webhooks/whatsapp';
+    const dup = await app.inject({ method: 'GET', url: `${base}?hub.mode=subscribe&hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=1` });
+    expect(dup.statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `${base}?hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.verify_token=${VERIFY}&hub.challenge=1` })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `${base}?hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=1&hub.challenge=2` })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `${base}?hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=${encodeURIComponent('<script>x</script>')}` })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `${base}?hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=${'a'.repeat(201)}` })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `${base}?hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=abc-1.2_3` })).body).toBe('abc-1.2_3');
+  });
+
+  it('batch dengan timestamp rusak tetap diproses seluruhnya (200)', async () => {
+    const body = payload(st('wamid.TS1', 'sent', 0, { timestamp: 'bukan-angka' }), st('wamid.TS2', 'delivered', 1766100000), st('wamid.TS3', 'read', 0, { timestamp: '1e30' }));
+    const r = await post(body, { 'x-hub-signature-256': sign(body) });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().processed).toBe(3);
+    expect((await row('wamid.TS1')).status).toBe('sent');
+    expect((await row('wamid.TS3')).status).toBe('read');
+  });
+
+  it('judul galat dengan nomor disamarkan sebelum disimpan (status & deliveries.last_error)', async () => {
+    const nid = uuidv7();
+    await q(`INSERT INTO notifications (id, user_id, category, title, body) VALUES ($1,$2,'event','T','B')`, [nid, uuidv7()]);
+    const d = (await q(`INSERT INTO deliveries (notification_id, channel, status, provider, provider_ref) VALUES ($1,'whatsapp','SENT','meta','wamid.PII') RETURNING id`, [nid]))[0].id;
+    const body = payload(st('wamid.PII', 'failed', 1766100020, { errors: [{ code: 131026, title: 'Nomor 6281234567890 tidak punya WhatsApp' }] }));
+    expect((await post(body, { 'x-hub-signature-256': sign(body) })).statusCode).toBe(200);
+    expect(JSON.stringify(await row('wamid.PII'))).not.toContain('6281234567890');
+    expect((await q(`SELECT last_error FROM deliveries WHERE id=$1`, [d]))[0].last_error).not.toContain('6281234567890');
+  });
+
   it('POST tanpa/salah tanda tangan → 401 dan tidak menulis apa pun', async () => {
     const body = payload(st('wamid.NOSIG', 'delivered', 1766100000));
     expect((await post(body)).statusCode).toBe(401);

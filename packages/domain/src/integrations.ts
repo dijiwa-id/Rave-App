@@ -79,7 +79,7 @@ export const INTEGRATION_PROVIDERS: Record<IntegrationKind, Record<string, Integ
       fields: [
         FROM,
         { key: 'EMAIL_WEBHOOK_URL', label: 'URL relay', type: 'url', required: true, placeholder: 'https://relay.example.id/send' },
-        { key: 'MESSAGING_WEBHOOK_SECRET', label: 'Secret HMAC', type: 'secret', hint: 'Header x-rave-signature = HMAC-SHA256(secret, "<x-rave-timestamp>.<body>"). Kosong = INTERNAL_SERVICE_SECRET.' },
+        { key: 'MESSAGING_WEBHOOK_SECRET', label: 'Secret HMAC', type: 'secret', required: true, hint: 'Header x-rave-signature = HMAC-SHA256(secret, "<x-rave-timestamp>.<body>"). Wajib diisi (tidak ada nilai bawaan). Host relay tidak boleh alamat internal di produksi.' },
       ],
     },
   },
@@ -116,7 +116,7 @@ export const INTEGRATION_PROVIDERS: Record<IntegrationKind, Record<string, Integ
       description: 'RAVE mengirim JSON bertanda tangan HMAC ke gateway BSP/relay Anda, yang meneruskannya ke WhatsApp.',
       fields: [
         { key: 'WHATSAPP_WEBHOOK_URL', label: 'URL relay', type: 'url', required: true, placeholder: 'https://bsp.example.id/wa/send' },
-        { key: 'WHATSAPP_WEBHOOK_SECRET', label: 'Secret HMAC', type: 'secret', hint: 'Header x-rave-signature = HMAC-SHA256(secret, "<x-rave-timestamp>.<body>"). Kosong = MESSAGING_WEBHOOK_SECRET / INTERNAL_SERVICE_SECRET.' },
+        { key: 'WHATSAPP_WEBHOOK_SECRET', label: 'Secret HMAC', type: 'secret', required: true, hint: 'Header x-rave-signature = HMAC-SHA256(secret, "<x-rave-timestamp>.<body>"). Wajib diisi (tidak ada nilai bawaan). Host relay tidak boleh alamat internal di produksi.' },
       ],
     },
   },

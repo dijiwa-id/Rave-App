@@ -1936,6 +1936,7 @@ console.log('\n▶ Akses per peran (fan, artis, manajer, promotor, admin, Super 
     }
     check('webhook Meta GET: verify token benar → 200 + challenge', hv.status === 200 && (await hv.text()) === '987654', hv.status);
     check('webhook Meta GET: verify token salah → 403', (await hub('salah')).status === 403);
+    check('webhook Meta GET: parameter ganda → 403 (bukan 500)', (await fetch(`${BASE}/v1/webhooks/whatsapp?hub.mode=subscribe&hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=1`)).status === 403);
     const wamid = `wamid.E2E${Date.now()}`;
     const waBody = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: 'W', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', statuses: [{ id: wamid, status: 'delivered', timestamp: String(Math.floor(Date.now() / 1000)), recipient_id: '6281200000002' }] } }] }] });
     const postWa = (body: string, sig?: string) => fetch(`${BASE}/v1/webhooks/whatsapp`, { method: 'POST', headers: { 'content-type': 'application/json', ...(sig ? { 'x-hub-signature-256': sig } : {}) }, body });

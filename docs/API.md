@@ -642,23 +642,27 @@ Kind integrasi `whatsapp` (selain `email`, `payment`, `social`) memakai endpoint
 | `WA_NOTIFY_TEMPLATE` | opsional; templat Utility 3 variabel (judul, isi, tautan) untuk notifikasi. Tanpa ini notifikasi dikirim sebagai pesan bebas (hanya sah di jendela 24 jam Meta) |
 | `WHATSAPP_WEBHOOK_URL` | provider `webhook`; `https://` (http hanya localhost) |
 
-Rahasia (`secrets`, terenkripsi AES-256-GCM, respons hanya `••••1234`): `WA_ACCESS_TOKEN` (wajib meta), `WA_APP_SECRET`, `WA_VERIFY_TOKEN`, `WHATSAPP_WEBHOOK_SECRET`. Setiap ubah/reset/uji tercatat di `integration_history` + audit (`integration.update|reset|test|test_send`), tanpa nilai rahasia.
+Rahasia (`secrets`, terenkripsi AES-256-GCM; respons `••••1234` hanya bila rahasia ≥ 16 karakter, selain itu `••••`): `WA_ACCESS_TOKEN` (wajib meta), `WA_APP_SECRET`, `WA_VERIFY_TOKEN`, `WHATSAPP_WEBHOOK_SECRET`. Setiap ubah/reset/uji tercatat di `integration_history` + audit (`integration.update|reset|test|test_send`), tanpa nilai rahasia.
 
 `GET /v1/admin/platform/integrations` → menambah `whatsapp_webhook_url` (= `<PUBLIC_WEB_URL>/v1/webhooks/whatsapp`).
 
 `POST /v1/admin/platform/integrations/whatsapp/test` (Super Admin; konfigurasi harus tersimpan di dasbor) — body `{ to?: string, mode?: "template"|"text" }`:
 - tanpa `to`, provider `meta` → **uji koneksi** (tanpa mengirim pesan): membaca nomor pengirim dari Graph API (nama tampilan, quality rating, status) dan, bila `WA_WABA_ID` terisi, memastikan templat OTP berstatus `APPROVED` per bahasa. Respons `{ ok, message, message_en }` (multi-baris). 401 token ditolak · 403 izin/aset kurang · 404 ID nomor/WABA salah dibedakan; token tidak pernah muncul di pesan. Provider `webhook` tanpa `to` → 400.
-- dengan `to` (08xx/+62…) → **kirim pesan uji**: `mode=template` (bawaan) mengirim templat OTP dengan kode `000000`; `text` pesan bebas. Nomor tak valid → 400; maks. **5 pesan uji / 10 menit / admin** (429); nomor termasking di respons & audit.
+- dengan `to` (08xx/+62…) → **kirim pesan uji**: `mode=template` (bawaan) mengirim templat OTP dengan kode `000000`; `text` pesan bebas. Nomor tak valid → 400; batas **tersimpan di DB** (`platform.wa_test_sends`, tahan restart/instance; tujuan di-hash): 5 pesan / 10 menit / admin, **2 / jam / nomor tujuan**, 20 / jam global → `429`. Isi pesan uji selalu teks/templat tetap bawaan RAVE (tidak ada teks bebas dari admin). Uji koneksi (tanpa `to`): 10 / 10 menit / admin. Nomor termasking di respons & audit.
 
 `GET /v1/admin/platform/integrations/whatsapp/delivery` → `{ last_24h: { sent?, delivered?, read?, failed? }, last_event_at }` (`unavailable: true` bila notification tak terjangkau).
 
 **Webhook masuk Meta (publik, melalui gateway → notification)**
 | Endpoint | Perilaku |
 |---|---|
-| `GET /v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…` | `200 text/plain` = challenge bila token cocok (timing-safe) dan provider `meta`; selain itu `403` |
+| `GET /v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…` | `200 text/plain` = challenge bila token cocok (timing-safe) dan provider `meta`; selain itu `403`. Tiap parameter harus string tunggal (parameter ganda → 403) dan challenge `^[\w.-]{1,200}$` |
 | `POST /v1/webhooks/whatsapp` | header `X-Hub-Signature-256: sha256=<HMAC-SHA256(app secret, body mentah)>` wajib; tanpa/salah/app secret kosong → `401` (satu pesan untuk semua sebab). Sah → `200 { ok, processed }`. Hanya `statuses[]` (sent/delivered/read/failed) yang dibaca; pesan masuk pengguna diabaikan |
 
 Status disimpan di `notify.wa_message_status` (satu baris per `wamid`, pembaruan monoton `sent < failed < delivered < read` → replay/urutan terbalik idempoten; tanpa isi pesan/OTP; nomor termasking; retensi 30 hari). `failed` asinkron juga menandai baris `deliveries` (`provider='meta'`, `provider_ref=wamid`, status `SENT`) menjadi `FAILED`. Rate limit gateway kelas `wa`: 600/menit/IP.
+
+**Relay webhook (BSP/email).** `WHATSAPP_WEBHOOK_SECRET` / `MESSAGING_WEBHOOK_SECRET` kini **wajib eksplisit** (tidak lagi jatuh ke `INTERNAL_SERVICE_SECRET`; tanpa secret kirim = galat permanen). Di produksi (`NODE_ENV` bukan development) URL relay yang host-nya loopback, jaringan privat, link-local, metadata cloud, atau nama internal (`.internal`, `.local`, tanpa titik) ditolak `400` saat disimpan, dan saat kirim nama host di-resolve ulang (alamat privat → galat permanen). Di development tidak dibatasi.
+
+**PDP.** Deretan digit mirip nomor (8–15 digit) pada pesan galat Graph, judul galat status, `deliveries.last_error`, log worker, dan hasil uji dasbor disamarkan (4 digit terakhir).
 
 **Perilaku pengirim.** Nomor dinormalisasi E.164 (`08xx` → `+628xx`; panjang di luar 8–15 digit = galat permanen tanpa panggilan jaringan). Galat Graph `429`, `5xx`, dan kode laju (`4`, `17`, `80007`, `130429`, `131056`) = sementara (worker notifikasi mengulang dengan backoff, maks. 5×); `131026` (nomor tak punya WhatsApp), `401/403`, dan 4xx lain = permanen. OTP tidak diulang otomatis (pengguna meminta ulang; batas `security.otp_*` tetap) dan **tidak ada fallback email baru** — gagal kirim = `502/503` seperti sebelumnya. Preferensi kanal & jam tenang notifikasi (#24) tetap berlaku; kategori `system` dan OTP langsung.
 

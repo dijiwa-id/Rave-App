@@ -41,10 +41,12 @@ export async function waWebhookRoutes(app: FastifyInstance, { db }: ServiceConte
     s.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => done(null, body));
 
     s.get('/v1/webhooks/whatsapp', async (req, reply) => {
-      const q = req.query as Record<string, string | undefined>;
+      // Query berulang (?hub.mode=a&hub.mode=b) menjadi array — hanya string tunggal yang sah.
+      const q = req.query as Record<string, unknown>;
+      const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
       const st = await whatsappSettings();
-      const challenge = q['hub.challenge'];
-      if (st.provider !== 'meta' || q['hub.mode'] !== 'subscribe' || !safeEqual(q['hub.verify_token'], st.get('WA_VERIFY_TOKEN')) || !challenge || challenge.length > 200)
+      const challenge = str(q['hub.challenge']);
+      if (st.provider !== 'meta' || str(q['hub.mode']) !== 'subscribe' || !safeEqual(str(q['hub.verify_token']), st.get('WA_VERIFY_TOKEN')) || !challenge || !/^[\w.-]{1,200}$/.test(challenge))
         throw forbidden('Verifikasi webhook WhatsApp ditolak');
       // text/plain + nosniff: nilai yang dipantulkan tidak pernah ditafsirkan sebagai HTML.
       return reply.type('text/plain; charset=utf-8').header('x-content-type-options', 'nosniff').send(challenge);

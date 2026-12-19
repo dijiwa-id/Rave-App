@@ -1,3 +1,4 @@
+import { claimWaTest } from './wa-test-limit.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { enabledSocialProviders, INTEGRATION_KINDS, INTEGRATION_PROVIDERS, SOCIAL_PROVIDERS, validateIntegration, type IntegrationKind } from '@rave/domain/integrations';
 import {
@@ -15,6 +16,8 @@ import {
   testWhatsAppMeta,
   normalizePhone,
   maskPhone,
+  redactPhones,
+  relayUrlProblem,
   whatsappProvider,
   HttpError,
   requireSuperAdmin,
@@ -35,22 +38,6 @@ import {
  */
 
 const kindParam = z.object({ kind: z.enum(['email', 'whatsapp', 'payment', 'social']) });
-/** Batas "Kirim pesan uji" WhatsApp: tiap pesan = biaya & risiko spam ke nomor orang lain. Per admin, dalam memori (satu instance platform). */
-const WA_TEST_MAX = 5;
-const WA_TEST_WINDOW_MS = 10 * 60_000;
-const waTestHits = new Map<string, number[]>();
-function waTestAllowed(actor: string): boolean {
-  const now = Date.now();
-  const hits = (waTestHits.get(actor) ?? []).filter((t) => now - t < WA_TEST_WINDOW_MS);
-  if (hits.length >= WA_TEST_MAX) {
-    waTestHits.set(actor, hits);
-    return false;
-  }
-  hits.push(now);
-  waTestHits.set(actor, hits);
-  if (waTestHits.size > 200) for (const [k, v] of waTestHits) if (!v.some((t) => now - t < WA_TEST_WINDOW_MS)) waTestHits.delete(k);
-  return true;
-}
 const actorName = (req: FastifyRequest) => req.user?.name ?? req.user?.email ?? req.user?.sub ?? null;
 
 async function load(db: Db, kind: IntegrationKind): Promise<IntegrationConfig | null> {
@@ -153,6 +140,12 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
       const errors = validateIntegration(kind, b.provider, config, new Set(Object.keys(keep)));
       if (errors.length) throw badRequest('Konfigurasi integrasi tidak valid: ' + errors.map((e) => e.message).join('; '), { type: 'https://rave.id/problems/validation', errors });
 
+      // Relay webhook (email/WhatsApp BSP): di produksi host internal/privat ditolak (SSRF ke jaringan Docker/VPS/metadata).
+      for (const f of def.fields.filter((f) => f.type === 'url')) {
+        const bad = config[f.key] ? relayUrlProblem(config[f.key]!) : null;
+        if (bad) throw badRequest(`Konfigurasi integrasi tidak valid: ${bad}`, { type: 'https://rave.id/problems/validation', errors: [{ path: f.key, message: bad }] });
+      }
+
       const changed = [
         ...(prev?.provider !== b.provider ? ['provider'] : []),
         ...Object.keys({ ...prev?.config, ...config }).filter((k) => (prev?.config?.[k] ?? '') !== (config[k] ?? '')),
@@ -217,7 +210,8 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
           // Kirim pesan uji ke nomor yang diisi admin (rate-limited & diaudit); isi hanya kode uji 000000 / teks uji, tanpa data pengguna.
           const phone = normalizePhone(b.to);
           if (!phone) throw badRequest('Nomor tujuan WhatsApp tidak valid');
-          if (!waTestAllowed(req.user!.sub)) throw new HttpError(429, 'Too Many Requests', 'Batas pesan uji WhatsApp tercapai, coba lagi nanti');
+          const claim = await claimWaTest(db, { kind: 'send', actor: req.user!.sub, dest: phone.e164 });
+          if (!claim.ok) throw new HttpError(429, 'Too Many Requests', claim.scope === 'dest' ? 'Batas pesan uji ke nomor ini tercapai, coba lagi nanti' : 'Batas pesan uji WhatsApp tercapai, coba lagi nanti');
           const sender = { provider: cfg.provider, get: (k: string) => cfg.secrets[k] || cfg.config[k] || undefined };
           try {
             const r = await sendWhatsAppWith(sender, { to: phone.e164, text: 'Pesan uji RAVE: konfigurasi WhatsApp berhasil. / RAVE test message: WhatsApp configuration works.', ...(b.mode === 'template' ? { otpCode: '000000' } : {}) });
@@ -227,10 +221,15 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
               message_en: `Sent to ${maskPhone(phone.e164)} via ${r.provider}${r.id ? ` (id ${r.id})` : ''}.${b.mode === 'template' ? ' Content: OTP template with test code 000000 (ignore it).' : ' Free-form messages are only delivered if the recipient messaged the business number in the last 24 hours.'}`,
             };
           } catch (e: any) {
-            result = { ok: false, message: `Gagal mengirim: ${e?.message ?? e}`, message_en: `Send failed: ${e?.message ?? e}` };
+            const m = redactPhones(String(e?.message ?? e));
+            result = { ok: false, message: `Gagal mengirim: ${m}`, message_en: `Send failed: ${m}` };
           }
           await audit(db, { actorId: req.user!.sub, action: 'integration.test_send', entity: 'integration', entityId: kind, data: { provider: cfg.provider, mode: b.mode, to: maskPhone(phone.e164), ok: result.ok }, ip: req.ip });
-        } else if (cfg.provider === 'meta') result = await testWhatsAppMeta((k) => cfg.secrets[k] || cfg.config[k] || undefined);
+        } else if (cfg.provider === 'meta') {
+          const claim = await claimWaTest(db, { kind: 'conn', actor: req.user!.sub });
+          if (!claim.ok) throw new HttpError(429, 'Too Many Requests', 'Batas pesan uji WhatsApp tercapai, coba lagi nanti');
+          result = await testWhatsAppMeta((k) => cfg.secrets[k] || cfg.config[k] || undefined);
+        }
         else throw badRequest('Provider webhook tidak punya uji koneksi; isi nomor tujuan untuk mengirim pesan uji');
       } else if (kind === 'email') {
         const to = b.to ?? req.user!.email;

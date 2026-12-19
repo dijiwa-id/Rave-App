@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto';
-import { config } from './config.js';
+import { assertPublicRelay } from './egress.js';
 import { getIntegration } from './integrations.js';
 import { settings } from './settings.js';
-import { graphUrl, normalizePhone, parseGraphError } from './whatsapp.js';
+import { graphUrl, normalizePhone, parseGraphError, redactPhones } from './whatsapp.js';
 
 /**
  * Pengiriman pesan keluar (GO-LIVE P0 #1): OTP login, OTP tanda tangan kontrak, dan notifikasi email/WhatsApp.
@@ -114,9 +114,16 @@ async function http(url: string, init: RequestInit & { timeoutMs?: number }): Pr
   }
 }
 
-function signedWebhook(url: string, payload: unknown, secretOverride?: string) {
+async function signedWebhook(url: string, payload: unknown, secretOverride?: string) {
+  // Secret relay WAJIB eksplisit: jatuh ke INTERNAL_SERVICE_SECRET akan membocorkan secret antar-service ke pihak ketiga (relay mem-verifikasi dengan kunci yang sama).
+  const secret = secretOverride ?? env('MESSAGING_WEBHOOK_SECRET');
+  if (!secret) throw new DeliveryError('secret relay webhook belum diisi', false);
+  try {
+    await assertPublicRelay(url);
+  } catch (e: any) {
+    throw new DeliveryError(`relay webhook ditolak: ${e?.message ?? e}`, false);
+  }
   const body = JSON.stringify(payload);
-  const secret = secretOverride ?? env('MESSAGING_WEBHOOK_SECRET') ?? config.internalSecret;
   const ts = Math.floor(Date.now() / 1000).toString();
   const sig = createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');
   return http(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-rave-timestamp': ts, 'x-rave-signature': sig }, body });

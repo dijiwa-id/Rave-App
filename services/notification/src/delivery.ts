@@ -1,6 +1,6 @@
 import { render, toLoc } from './templates.js';
 import { signUnsubscribe } from './unsubscribe.js';
-import { brandedEmail, publicWebUrl, callService, DeliveryError, sendEmail, sendWhatsApp, wakeJob, type Job } from '@rave/service-kit';
+import { brandedEmail, publicWebUrl, callService, DeliveryError, redactPhones, sendEmail, sendWhatsApp, wakeJob, type Job } from '@rave/service-kit';
 
 /**
  * Worker kanal luar (REQ-NTF-01: pesan transaksional terkirim ≤ 60 detik).
@@ -125,13 +125,13 @@ export const deliveryJob: Job = {
         }
       } catch (e: any) {
         const retry = (e instanceof DeliveryError ? e.retryable : true) && d.attempts + 1 < MAX_ATTEMPTS;
-        log.warn({ id: d.id, channel: d.channel, attempt: d.attempts + 1, retry, err: e?.message }, 'pengiriman notifikasi gagal');
+        log.warn({ id: d.id, channel: d.channel, attempt: d.attempts + 1, retry, err: redactPhones(String(e?.message ?? e)) }, 'pengiriman notifikasi gagal');
         if (retry)
           await db.query(
             `UPDATE deliveries SET status='PENDING', attempts=attempts+1, claimed_at=NULL, last_error=$2, next_attempt_at = now() + make_interval(secs => $3) WHERE id=$1`,
-            [d.id, String(e?.message ?? e).slice(0, 500), 30 * 2 ** d.attempts],
+            [d.id, redactPhones(String(e?.message ?? e)).slice(0, 500), 30 * 2 ** d.attempts],
           );
-        else await finish(d.id, 'FAILED', { error: String(e?.message ?? e).slice(0, 500) });
+        else await finish(d.id, 'FAILED', { error: redactPhones(String(e?.message ?? e)).slice(0, 500) });
       }
     }
     // Batch penuh → kemungkinan masih ada antrean; lanjutkan segera tanpa menunggu interval cadangan.

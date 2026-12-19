@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { explainGraphError, maskPhone, normalizePhone, parseGraphError, parseMetaStatuses, safeEqual, testWhatsAppMeta, verifyMetaSignature } from './whatsapp.js';
+import { explainGraphError, maskPhone, redactPhones, normalizePhone, parseGraphError, parseMetaStatuses, safeEqual, testWhatsAppMeta, verifyMetaSignature } from './whatsapp.js';
 
 const sign = (body: string, secret: string) => 'sha256=' + createHmac('sha256', secret).update(body).digest('hex');
 
@@ -68,7 +68,29 @@ describe('parseMetaStatuses', () => {
   });
 });
 
+describe('PDP & ketahanan parser', () => {
+  it('redactPhones menyamarkan deretan 8–15 digit, bukan angka pendek', () => {
+    expect(redactPhones('to +6281234567890 failed code 131026')).toBe('to *********7890 failed code 131026');
+    expect(redactPhones('nomor 081234567890 gagal')).not.toContain('081234567890');
+    expect(redactPhones('kode 131026, 4 percobaan')).toBe('kode 131026, 4 percobaan');
+  });
+  it('judul galat pada status failed disamarkan', () => {
+    const ev = parseMetaStatuses({ entry: [{ changes: [{ value: { statuses: [{ id: 'w', status: 'failed', timestamp: '1', errors: [{ code: 1, title: 'Gagal ke 6281234567890' }] }] } }] }] });
+    expect(ev[0]!.errorTitle).not.toContain('6281234567890');
+  });
+  it('timestamp rusak/di luar rentang tidak menggagalkan batch (fallback sekarang)', () => {
+    const mk = (timestamp: unknown, id: string) => ({ id, status: 'sent', timestamp, recipient_id: '6281234567890' });
+    const ev = parseMetaStatuses({ entry: [{ changes: [{ value: { statuses: [mk('abc', 'a'), mk('1e20', 'b'), mk(99999999999999999, 'c'), mk(undefined, 'd'), mk('1766100000', 'e')] } }] }] });
+    expect(ev.map((e) => e.wamid)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    for (const e of ev.slice(0, 4)) expect(Math.abs(Date.parse(e.at) - Date.now())).toBeLessThan(5000);
+    expect(ev[4]!.at).toBe(new Date(1766100000_000).toISOString());
+  });
+});
+
 describe('parseGraphError', () => {
+  it('nomor di pesan galat disamarkan', () => {
+    expect(parseGraphError(400, JSON.stringify({ error: { code: 131026, message: 'Recipient 6281234567890 invalid' } })).message).not.toContain('6281234567890');
+  });
   it('429/5xx dan kode laju = sementara; 400/401/403/404 lain = permanen; token disamarkan', () => {
     expect(parseGraphError(429, '{}').retryable).toBe(true);
     expect(parseGraphError(503, 'x').retryable).toBe(true);

@@ -27,9 +27,11 @@ describe('integrasi whatsapp', () => {
     expect(validateIntegration('whatsapp', 'meta', { ...ok, WA_TEMPLATE_LANG_EN: 'en_US' }, t)).toEqual([]);
   });
   it('webhook BSP butuh URL https (atau localhost)', () => {
-    expect(validateIntegration('whatsapp', 'webhook', {}, new Set()).map((x) => x.path)).toEqual(['WHATSAPP_WEBHOOK_URL']);
+    expect(validateIntegration('whatsapp', 'webhook', {}, new Set()).map((x) => x.path)).toEqual(['WHATSAPP_WEBHOOK_URL', 'WHATSAPP_WEBHOOK_SECRET']);
     expect(validateIntegration('whatsapp', 'webhook', { WHATSAPP_WEBHOOK_URL: 'http://bsp.example/x' }, new Set())[0]?.path).toBe('WHATSAPP_WEBHOOK_URL');
-    expect(validateIntegration('whatsapp', 'webhook', { WHATSAPP_WEBHOOK_URL: 'https://bsp.example/x' }, new Set())).toEqual([]);
+    expect(validateIntegration('whatsapp', 'webhook', { WHATSAPP_WEBHOOK_URL: 'https://bsp.example/x' }, new Set(['WHATSAPP_WEBHOOK_SECRET']))).toEqual([]);
+    expect(validateIntegration('whatsapp', 'webhook', { WHATSAPP_WEBHOOK_URL: 'https://bsp.example/x' }, new Set()).map((x) => x.path)).toEqual(['WHATSAPP_WEBHOOK_SECRET']);
+    expect(validateIntegration('email', 'webhook', { EMAIL_FROM: 'a <a@b.id>', EMAIL_WEBHOOK_URL: 'https://r.id/x' }, new Set()).map((x) => x.path)).toEqual(['MESSAGING_WEBHOOK_SECRET']);
   });
   it('field provider lain ditolak', () => {
     expect(validateIntegration('whatsapp', 'webhook', { WHATSAPP_WEBHOOK_URL: 'https://b.id/x', WA_PHONE_NUMBER_ID: '1' }, new Set())[0]?.message).toContain('tidak dikenal');

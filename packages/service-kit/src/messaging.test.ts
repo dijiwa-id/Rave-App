@@ -3,7 +3,7 @@ import { settings } from './settings.js';
 import { brandedEmail, DeliveryError, messagingStatus, sendEmail, sendEmailWith, sendWhatsApp, setMessagingLogger, whatsappSettings } from './messaging.js';
 import { invalidateIntegration, setIntegrationLoader } from './integrations.js';
 
-const KEYS = ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'MAILGUN_API_KEY', 'MAILGUN_DOMAIN', 'POSTMARK_SERVER_TOKEN', 'EMAIL_WEBHOOK_URL', 'WHATSAPP_PROVIDER', 'WA_PHONE_NUMBER_ID', 'WA_ACCESS_TOKEN', 'WHATSAPP_WEBHOOK_URL', 'WA_GRAPH_BASE_URL'];
+const KEYS = ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'MAILGUN_API_KEY', 'MAILGUN_DOMAIN', 'POSTMARK_SERVER_TOKEN', 'EMAIL_WEBHOOK_URL', 'WHATSAPP_PROVIDER', 'WA_PHONE_NUMBER_ID', 'WA_ACCESS_TOKEN', 'WHATSAPP_WEBHOOK_URL', 'WA_GRAPH_BASE_URL', 'MESSAGING_WEBHOOK_SECRET'];
 const saved: Record<string, string | undefined> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -80,7 +80,7 @@ describe('messaging', () => {
   });
 
   it('webhook: body ditandatangani HMAC dengan timestamp', async () => {
-    Object.assign(process.env, { EMAIL_PROVIDER: 'webhook', EMAIL_FROM: 'x@y.id', EMAIL_WEBHOOK_URL: 'https://relay.example/send' });
+    Object.assign(process.env, { EMAIL_PROVIDER: 'webhook', EMAIL_FROM: 'x@y.id', EMAIL_WEBHOOK_URL: 'https://relay.example/send', MESSAGING_WEBHOOK_SECRET: 'relay-secret' });
     await sendEmail({ to: 'a@b.co', subject: 's', text: 't' });
     const h = fetchMock.mock.calls[0]![1].headers as Record<string, string>;
     expect(h['x-rave-timestamp']).toMatch(/^\d+$/);
@@ -150,6 +150,14 @@ describe('adapter email log', () => {
     expect(logged.join('')).not.toContain('482913');
   });
 
+  it('relay webhook tanpa secret eksplisit ditolak permanen (tidak jatuh ke INTERNAL_SERVICE_SECRET), tanpa panggilan jaringan', async () => {
+    Object.assign(process.env, { EMAIL_PROVIDER: 'webhook', EMAIL_FROM: 'x@y.id', EMAIL_WEBHOOK_URL: 'https://relay.example/send' });
+    const e = await sendEmail({ to: 'a@b.co', subject: 's', text: 't' }).catch((x) => x);
+    expect(e).toBeInstanceOf(DeliveryError);
+    expect(e.retryable).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   describe('whatsapp dasbor + normalisasi + galat', () => {
     const dash = (provider: string, config: Record<string, string>, secrets: Record<string, string> = {}) => {
       setIntegrationLoader(async () => ({ kind: 'whatsapp', provider, config, secrets, updated_at: '' }));
@@ -201,6 +209,9 @@ describe('adapter email log', () => {
       const unauth: any = await fail(401, { code: 190, message: 'Invalid token EAAGsecret' });
       expect(unauth.retryable).toBe(false);
       expect(unauth.message).not.toContain('EAAGsecret');
+      const withPhone: any = await fail(400, { code: 131026, message: 'Recipient 6281234567890 is not a WhatsApp user' });
+      expect(withPhone.message).not.toContain('6281234567890');
+      expect(withPhone.message).toContain('7890');
       fetchMock.mockRejectedValueOnce(new Error('ECONNRESET EAAGsecret'));
       const net = await sendWhatsApp({ to: '081234567890', text: 'x' }).catch((x) => x);
       expect(net.retryable).toBe(true);

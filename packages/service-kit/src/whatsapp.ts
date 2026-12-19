@@ -25,6 +25,9 @@ export function normalizePhone(raw: string): { e164: string; digits: string } | 
   return { e164: `+${d}`, digits: d };
 }
 
+/** Samarkan deretan digit mirip nomor telepon di teks bebas (galat provider, judul galat) — PDP: nomor tidak masuk log/DB/respons. */
+export const redactPhones = (s: string) => s.replace(/\+?\d{8,15}/g, (m) => '*'.repeat(Math.max(m.replace('+', '').length - 4, 0)) + m.slice(-4));
+
 /** Samarkan nomor untuk log/tampilan: hanya 4 digit terakhir. */
 export const maskPhone = (s: string) => s.replace(/\D/g, '').replace(/.(?=.{4})/g, '*');
 
@@ -57,6 +60,7 @@ export function parseGraphError(status: number, text: string, secret?: string): 
     /* bukan JSON */
   }
   if (secret && secret.length >= 6) message = message.split(secret).join('***');
+  message = redactPhones(message);
   const retryable = status === 429 || status >= 500 || (code !== undefined && TRANSIENT_CODES.has(code));
   return { status, code, subcode, message, retryable };
 }
@@ -110,14 +114,16 @@ export function parseMetaStatuses(payload: unknown): WaStatusEvent[] {
         const status = String(st?.status ?? '');
         if (!['sent', 'delivered', 'read', 'failed'].includes(status) || typeof st?.id !== 'string' || !st.id || st.id.length > 200) continue;
         const ts = Number(st.timestamp);
+        // Timestamp rusak/di luar rentang tidak boleh menggagalkan seluruh batch (toISOString melempar RangeError pada Date tak valid).
+        const when = new Date(Number.isFinite(ts) && ts > 0 ? ts * 1000 : NaN);
         const err = Array.isArray(st.errors) ? st.errors[0] : undefined;
         out.push({
           wamid: st.id,
           status: status as WaStatus,
-          at: new Date(Number.isFinite(ts) && ts > 0 ? ts * 1000 : Date.now()).toISOString(),
+          at: (Number.isNaN(when.getTime()) ? new Date() : when).toISOString(),
           recipient: typeof st.recipient_id === 'string' ? maskPhone(st.recipient_id) : null,
           errorCode: typeof err?.code === 'number' ? err.code : null,
-          errorTitle: typeof err?.title === 'string' ? err.title.slice(0, 200) : typeof err?.message === 'string' ? err.message.slice(0, 200) : null,
+          errorTitle: typeof err?.title === 'string' ? redactPhones(err.title.slice(0, 200)) : typeof err?.message === 'string' ? redactPhones(err.message.slice(0, 200)) : null,
         });
       }
     }
@@ -161,7 +167,7 @@ async function graphGet(path: string, token: string): Promise<{ ok: true; body: 
   try {
     res = await fetch(graphUrl(path), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
   } catch (e: any) {
-    return { ok: false, err: { status: 0, message: `tidak terjangkau: ${String(e?.message ?? e).split(token).join('***')}`, retryable: true } };
+    return { ok: false, err: { status: 0, message: redactPhones(`tidak terjangkau: ${String(e?.message ?? e).split(token).join('***')}`), retryable: true } };
   }
   const text = await res.text();
   if (!res.ok) return { ok: false, err: parseGraphError(res.status, text, token) };
