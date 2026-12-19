@@ -2,6 +2,7 @@ import { createService, config, type ServiceContext } from '@rave/service-kit';
 import type { FastifyInstance } from 'fastify';
 import { backupJob, backupRoutes } from './backups.js';
 import { brandingRoutes } from './branding.js';
+import { insightRoutes } from './insights.js';
 import { integrationRoutes } from './integrations.js';
 import { newsRoutes } from './news.js';
 import { overviewRoutes } from './overview.js';
@@ -13,6 +14,7 @@ import { telemetryRoutes } from './telemetry.js';
 async function routes(app: FastifyInstance, ctx: ServiceContext) {
   await settingsRoutes(app, ctx);
   await overviewRoutes(app, ctx);
+  await insightRoutes(app, ctx);
   await storageRoutes(app, ctx);
   await backupRoutes(app, ctx);
   await brandingRoutes(app, ctx);

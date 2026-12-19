@@ -7,6 +7,7 @@ import { proLifecycleJob, proRoutes } from './pro.js';
 import { premiumConsumers, premiumLifecycleJob, premiumRoutes } from './premium.js';
 import { royaltyJob, royaltyRoutes } from './royalty.js';
 import { reportRoutes } from './reports.js';
+import { insightRoutes } from './insights.js';
 import { routes } from './routes.js';
 import { userExportRoutes } from './user-export.js';
 import { seed } from './seed.js';
@@ -20,6 +21,7 @@ const svc = createService({
     await routes(app, ctx);
     userExportRoutes(app, ctx);
     await reportRoutes(app, ctx);
+    await insightRoutes(app, ctx);
     await proRoutes(app, ctx);
     await premiumRoutes(app, ctx);
     await royaltyRoutes(app, ctx);

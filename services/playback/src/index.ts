@@ -6,6 +6,7 @@ import { consumers } from './consumers.js';
 import { eventRoutes } from './events.js';
 import { seed } from './seed.js';
 import { reportRoutes } from './reports.js';
+import { insightRoutes } from './insights.js';
 import { sessionRoutes } from './sessions.js';
 import { offlineExpireJob, offlineRoutes } from './offline.js';
 import { offlinePlayRoutes, offlinePlaysPurgeJob } from './offline-plays.js';
@@ -20,6 +21,7 @@ async function routes(app: FastifyInstance, ctx: ServiceContext) {
   await eventRoutes(app, ctx);
   await analyticsRoutes(app, ctx);
   await reportRoutes(app, ctx);
+  await insightRoutes(app, ctx);
   await offlineRoutes(app, ctx);
   await offlinePlayRoutes(app, ctx);
   await offlineReportRoutes(app, ctx);

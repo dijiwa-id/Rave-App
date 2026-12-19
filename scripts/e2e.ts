@@ -2934,5 +2934,34 @@ console.log('\n▶ Langganan Premium (B2C)');
   if (okEv.data?.id) await call(P, 'POST', `/v1/ticketing/events/${okEv.data.id}/cancel`, { reason: 'uji e2e' });
 }
 
+// ---------------- Dasbor Super Admin: insights (#120) ----------------
+{
+  console.log('\n▶ Dasbor Super Admin: ringkasan, demografi, analitik');
+  const base = '/v1/admin/platform/insights';
+  const sum = await call(S, 'GET', `${base}/summary?range=30d`);
+  check(
+    'insights/summary: 200, semua bagian terisi (partial kosong), KPI & definisi pendapatan ada',
+    sum.status === 200 && Array.isArray(sum.data?.partial) && sum.data.partial.length === 0 && sum.data.kpis?.users_total > 0 && /neto PPN/.test(sum.data.definitions?.revenue ?? ''),
+    [sum.status, sum.data?.partial, sum.data?.kpis],
+  );
+  const sum7 = await call(S, 'GET', `${base}/summary?range=7d`);
+  check('insights/summary: rentang 7d berbeda, deret 7 hari', sum7.status === 200 && sum7.data?.playback?.streams?.series?.length === 7, [sum7.status, sum7.data?.playback?.streams?.series?.length]);
+  const demo = await call(S, 'GET', `${base}/demographics`);
+  check(
+    'insights/demographics: 200, k=10, heat tanpa titik < k, tanpa email/id',
+    demo.status === 200 && demo.data?.k === 10 && demo.data.iam?.heat?.every((h: any) => h.weight >= 10) && !/@|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/.test(JSON.stringify(demo.data)),
+    [demo.status, demo.data?.k, demo.data?.iam?.heat],
+  );
+  const ana = await call(S, 'GET', `${base}/analytics?range=30d`);
+  check('insights/analytics: 200 & bentuk konten/checkout/ticketing', ana.status === 200 && Array.isArray(ana.data?.partial) && 'content' in ana.data && 'checkout' in ana.data, [ana.status, ana.data?.partial]);
+  check('insights: rentang tidak valid ditolak (4xx)', (await call(S, 'GET', `${base}/summary?range=1y`)).status >= 400);
+  const insArtist = F; // pengguna biasa (fan)
+  for (const ep of ['summary', 'demographics', 'analytics']) {
+    check(`insights/${ep}: pengguna biasa 403, tanpa token 401`, (await call(insArtist, 'GET', `${base}/${ep}`)).status === 403 && (await call(null, 'GET', `${base}/${ep}`)).status === 401);
+  }
+  const insInternal = await call(S, 'GET', '/internal/insights/summary');
+  check('endpoint internal tidak diteruskan gateway (404)', insInternal.status === 404, insInternal.status);
+}
+
 console.log(`\n${failed ? '\x1b[31m' : '\x1b[32m'}${passed} lulus, ${failed} gagal\x1b[0m\n`);
 process.exit(failed ? 1 : 0);

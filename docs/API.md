@@ -714,6 +714,9 @@ Registri pengaturan = `packages/domain/src/settings.ts` (`SETTINGS`, `coerceSett
 | `POST /v1/admin/platform/branding?slot=logo\|logo_dark\|icon` | W | body biner `image/svg+xml` (≤ 512 KB) atau `image/png` (≤ 2 MB) | `201 { slot, url, content_type, size, width, height, sha256 }` — file belum dipakai sampai `branding.*_url` disimpan lewat `PUT /settings`. `422` bila SVG berisi skrip/`on*`/`foreignObject`/DOCTYPE/tautan eksternal, PNG rusak/terlalu kecil, atau ikon tidak persegi |
 | `GET /v1/platform/branding/:file` | publik | | file logo/ikon; `cache-control: immutable` (nama = hash isi), `x-content-type-options: nosniff`, CSP `default-src 'none'; sandbox` |
 | `GET /v1/admin/platform/overview` | R | | `PlatformOverview` |
+| `GET /v1/admin/platform/insights/summary` | **Super Admin** (admin terdelegasi 403) | `range=7d\|30d\|90d` (bawaan 30d) | `InsightsSummary` — lihat "Dasbor Super Admin" di bawah |
+| `GET /v1/admin/platform/insights/demographics` | **Super Admin** (diaudit) | | `InsightsDemographics` |
+| `GET /v1/admin/platform/insights/analytics` | **Super Admin** | `range=7d\|30d\|90d` | `InsightsAnalytics` |
 | `GET /v1/admin/platform/storage` | R | | `StorageOverview` |
 | `GET /v1/admin/platform/storage/buckets/:bucket/files` | R | `q?, sort=date\|size\|name, order=desc\|asc, cursor?, limit?` | `{ data: StoredFile[], next_cursor, total_files, total_bytes }` |
 | `GET /v1/admin/platform/storage/buckets/:bucket/files/:key/download` | R | | biner (attachment) |
@@ -792,6 +795,30 @@ NewsDetail = NewsRow & { content: { id: { title, excerpt, image_alt, body: NewsB
 ```
 
 Foto utama diunggah lewat `POST /v1/studio/uploads` dengan `{ kind: "artwork", purpose: "news" }` (izin `news.publish`; JPEG/PNG ≤ 8 MB, sisi pendek ≥ 600 px; peringatan bila bukan 16:9 atau lebar < 1600 px). `image_url` menerima `/v1/catalog/media/…` atau URL `https://`.
+
+#### Dasbor Super Admin — `/v1/admin/platform/insights/*` (#120)
+
+Semua agregat (tanpa id/email/nama/telepon orang). Dilayani `platform` yang memanggil `GET /internal/insights/*` tiap service (hanya token service, `requireServiceOnly`) secara paralel; **timeout 3 dtk per service**, kueri domain `statement_timeout` 5 dtk (transaksi READ ONLY). Bagian yang gagal → `null` dan nama service masuk `partial: string[]` (HTTP tetap 200). Cache dalam proses **10 menit per (bagian, rentang)**; kegagalan tidak di-cache; `generated_at` = waktu data tertua. Kontrak `/overview` tidak berubah. Tanpa ekspor.
+
+**`summary?range=`** — `{ range, generated_at, partial, definitions, kpis, iam, playback, finance, ticketing, catalog, booking }`
+- `kpis` (datar, `null` bila bagian sumbernya gagal): `users_total, users_new, dau, wau, mau, listeners_mau, streams, premium_active, pro_active, subscription_revenue_net, ticket_gmv_gross, tickets_sold, events_upcoming, releases_new, kyc_pending, releases_in_review, disputes_open`.
+- **Definisi uang (rupiah utuh, ADR-0003)** — sama dengan laporan Premium & Pro: `finance.subscription_revenue_net` = Σ `premium_orders.dpp` + Σ (`pro_orders.total − ppn`) pesanan `PAID` dengan `paid_at` dalam rentang → **neto PPN**; `subscription_billed_gross` = Σ total termasuk PPN. `ticketing.gmv_gross.in_range` = Σ `orders.total` PAID (**kotor**, refund tidak dikurangi). `finance.invoices_paid[purpose]` = `{count, gross, fee}` (gross = `amount`, fee = service fee platform; `SUBSCRIPTION` dikecualikan agar tak ganda), `platform_fees` = Σ fee. `booking.contracted_value` = Σ `agreed_fee` booking terkunci (snapshot, bukan per rentang).
+- Pengguna aktif: `dau/wau/mau` = pengguna unik dengan refresh token baru (login/rotasi) dalam 1/7/30 hari. `iam.active.series` = deret harian (hari WIB) dari rangkuman `iam.daily_active` (job `daily-active` tiap 30 mnt) — **dimulai dari hari pertama yang tercatat**, tanpa nol palsu; `series_days` = panjangnya (≤ rentang). `playback.listeners_mau` = pendengar unik 30 hari (stream tidak mencurigakan). `playback.streams` dari agregat harian `agg_artist_daily` (tertinggal ±5 dtk).
+- `iam.users.by_role`: pengguna unik per jenis org (`artist|management|label|promotor|venue|creator`) + `admin` + `listener_only` (tanpa keanggotaan org).
+
+**`demographics`** — `{ k, generated_at, partial, iam, ticketing }`; setiap akses dicatat ke audit log (`insights.demographics.view`, gagal mencatat → gagal tertutup 500).
+- Ambang **k = 10** (`INSIGHTS_K_MIN` di `packages/domain/src/insights.ts`; terpisah dari `K_ANONYMITY_MIN=50` milik artis): sel < k digabung ke `*_other`/`other`; hanya rincian satu dimensi (tanpa silang).
+- `iam`: `users_total`; `provinces: {code (BPS 2 digit), name, count}[]` + `provinces_other` (sel < k) + `unknown` (kota kosong/tak dikenali, mis. "Lainnya"); `cities: {key, count}[]` + `cities_other`; `age {fill_rate, cells[<18,18-24,25-34,35-44,45-54,55+], other}`; `gender {fill_rate, cells, other}`; `locale` (`id|en|unset`); `signup_method` (penyedia identitas pertama); `org_types` (entitas usaha → tanpa k).
+- Kota → provinsi lewat kamus statis `packages/domain/src/geo-id.ts` (`provinceCodeForCity`) — tanpa migrasi, tanpa data baru.
+- **`iam.heat: {lat, lng, weight, label}[]`** untuk heatmap OpenStreetMap: titik = **pusat kota** dari kamus statis (`cityCoords`, 2 desimal), `weight` = jumlah pengguna di kota itu (varian penulisan se-koordinat digabung), **hanya titik ≥ k**; sisanya tidak dipetakan (tetap terhitung di `provinces_other`/`unknown`). Ini BUKAN geolokasi pengguna: tidak ada GPS/IP yang dikumpulkan atau disimpan dan tidak ada kolom lokasi baru.
+- `ticketing`: `event_cities: {key, events, tickets}[]`, `heat_events: {lat, lng, weight (=tiket terjual non-refund), label}[]` (atribut acara publik → tanpa k).
+
+**`analytics?range=`** — `{ range, generated_at, partial, content, checkout, ticketing }`
+- `content` (playback + catalog; `null` + `partial` bila salah satu gagal): `top_tracks[{title, artist, genre, streams}]` (10), `top_artists[{name, streams}]`, `top_genres[{genre, streams}]` (dari 100 lagu teratas, `genre_basis`). **Entitas publik saja** (rilis LIVE) — lagu/artis non-publik dibuang.
+- `checkout`: per tujuan invoice (`TICKET_ORDER|BOOKING_DP|BOOKING_SETTLEMENT|SUBSCRIPTION|TIP`) `{created, paid, rate (% | null)}` untuk invoice dibuat dalam rentang.
+- `ticketing`: `orders {created, paid, rate}`, `tickets_by_city[{key, tickets}]`.
+
+Internal (tidak lewat gateway): `GET /internal/insights/{summary,demographics,analytics}` di iam/playback/finance/ticketing/catalog/booking (sesuai kontrak di `packages/domain/src/insights.ts`) dan `GET /internal/insights/entities?tracks=&artists=` (catalog; ≤100 uuid).
 
 ## 10. Live Streaming (konser & sesi live)
 
