@@ -140,7 +140,7 @@ describe('applyTelemetryConfig — saklar & sampling', () => {
     reportPlaybackStart('ok', 612.4);
     reportPlaybackStart('fail', undefined, 'server');
     reportBoundaryError(new Error('x'));
-    document.visibilityState = 'hidden' as any;
+    (document as any).visibilityState = 'hidden';
     dl.visibilitychange!.forEach((f) => f({}));
     const all = sent.flat();
     expect(all).toEqual([
