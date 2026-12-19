@@ -222,6 +222,77 @@ services:
       # Mode dir: disk kedua/NAS di host. Tanpa BACKUP_OFFSITE_DIR dipasang volume kosong (tidak dipakai).
       - ${BACKUP_OFFSITE_DIR:-offsite_unused}:/offsite
 
+  # Pemantauan opt-in (#37): `--profile monitoring` (PROFILES=monitoring scripts/prod.sh up). Tidak ikut stack default; mati = hapus
+  # profil lalu `docker compose stop prometheus alertmanager`. Tanpa port publik; UI di 127.0.0.1 saja (ssh -L). Panduan: docs/OPERATIONS.md.
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    profiles: [monitoring]
+    restart: unless-stopped
+    logging: *logging
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ['/tmp:size=8m,uid=65534,gid=65534,mode=0700']
+    cpus: ${PROMETHEUS_CPUS:-0.5}
+    mem_limit: ${PROMETHEUS_MEM:-256m}
+    mem_reservation: 96m
+    pids_limit: 128
+    environment:
+      GOMEMLIMIT: 200MiB # selaras mem_limit (GC lebih agresif sebelum OOM)
+      METRICS_TOKEN: ${METRICS_TOKEN:-} # header X-Metrics-Token ke tiap service; ditulis entrypoint ke tmpfs
+    entrypoint: ['/bin/sh', '/prometheus-entrypoint.sh']
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-7d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-512MB}
+      - --web.listen-address=0.0.0.0:9090
+    # Hanya loopback host (akses lewat `ssh -L 9090:127.0.0.1:19090`); bukan 80/443/8081 (milik Danantrex/cloudflared).
+    ports: ['127.0.0.1:${PROMETHEUS_PORT:-19090}:9090']
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/rules:/etc/prometheus/rules:ro
+      - ./infra/monitoring/prometheus-entrypoint.sh:/prometheus-entrypoint.sh:ro
+      - prometheus_data:/prometheus
+    healthcheck: { test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9090/-/healthy'], interval: 30s, timeout: 5s, retries: 3, start_period: 20s }
+    # Prometheus menjembatani: `default` (scrape service RAVE) + `monitoring` (ke Alertmanager).
+    networks: [default, monitoring]
+    depends_on:
+      alertmanager: { condition: service_healthy }
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    profiles: [monitoring]
+    restart: unless-stopped
+    logging: *logging
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ['/tmp:size=4m,uid=65534,gid=65534,mode=0700']
+    cpus: ${ALERTMANAGER_CPUS:-0.25}
+    mem_limit: ${ALERTMANAGER_MEM:-64m}
+    mem_reservation: 24m
+    pids_limit: 64
+    # Kanal alert SAMA dengan monitor:prod: membaca berkas yang sama (/etc/rave/monitor.env, root 0600; nama env identik:
+    # ALERT_EMAIL_TO/FROM, ALERT_SMTP_*, RESEND_API_KEY, ALERT_WEBHOOK_URL, ALERT_TELEGRAM_CHAT_ID). Sengaja BUKAN .env.production
+    # (file itu berisi semua secret dan masuk ke env tiap container). Berkas tak ada = tanpa kanal (alert hanya di UI). Butuh Compose >= 2.24.
+    # Dibaca oleh klien compose (root pada rave-deploy), jadi 0600 aman; container hanya menerima nilainya sebagai env.
+    env_file:
+      - { path: '${MONITOR_ENV_FILE:-/etc/rave/monitor.env}', required: false }
+    environment:
+      GOMEMLIMIT: 48MiB
+    entrypoint: ['/bin/sh', '/alertmanager-entrypoint.sh']
+    command:
+      - --storage.path=/alertmanager
+      - --web.listen-address=0.0.0.0:9093
+      - --cluster.listen-address= # satu instance; matikan gossip
+    networks: [monitoring] # terpisah dari service RAVE/Postgres (hanya Prometheus yang bisa menjangkau; egress untuk kirim notifikasi)
+    ports: ['127.0.0.1:${ALERTMANAGER_PORT:-19093}:9093']
+    volumes:
+      - ./infra/monitoring/alertmanager-entrypoint.sh:/alertmanager-entrypoint.sh:ro
+      - alertmanager_data:/alertmanager
+    healthcheck: { test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9093/-/healthy'], interval: 30s, timeout: 5s, retries: 3, start_period: 10s }
+
   # HTTPS otomatis (Let's Encrypt) — aktifkan dengan `--profile tls` dan RAVE_DOMAIN.
   caddy:
     image: caddy:2.8.4-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
@@ -241,6 +312,9 @@ services:
       - caddy_data:/data
       - caddy_config:/config
 
+networks:
+  monitoring: {}
+
 volumes:
   pgdata:
   storage:
@@ -248,3 +322,5 @@ volumes:
   caddy_data:
   caddy_config:
   offsite_unused:
+  prometheus_data:
+  alertmanager_data:

@@ -593,7 +593,7 @@ Pagar server: body <= 16 KB, skema ketat (<= 10 event), label `route` hanya dari
 
 Biaya: tanpa `METRICS_ENABLED=1` semua pencatat adalah no-op (tidak ada alokasi). Dengan metrik aktif: <= 300 deret per metrik, beberapa KB RAM per service.
 
-### Ambang alert (usulan; scraper & Alertmanager = langkah VPS, belum dipasang)
+### Ambang alert (diterapkan di `infra/monitoring/rules/rave.yml`, lihat tahap 3 di bawah)
 
 Disetel untuk trafik kecil VPS 2 GB: setiap alert rasio punya syarat volume minimum agar tidak berisik saat sepi. Semua ekspresi PromQL; `for` = lama berkelanjutan.
 
@@ -611,6 +611,73 @@ Disetel untuk trafik kecil VPS 2 GB: setiap alert rasio punya syarat volume mini
 | Lonjakan error web | `sum(rate(rave_web_errors_total[15m]))` | > 3x rerata 24 jam dan > 0,05/dtk | rilis web baru? lihat event vendor (release = versi web) dan bandingkan `/v1/version`; rollback bila dimulai tepat setelah deploy |
 
 Antrean job & kegagalan background (outbox/webhook retry) belum punya metrik: perlu kueri DB per service, tidak murah -> issue lanjutan.
+
+## Prometheus + Alertmanager (#37 tahap 3)
+
+Scraper dan alert untuk metrik `/metrics` (tahap 1-2). **Opt-in** (`profiles: [monitoring]`), tidak ikut `up` biasa, tanpa perubahan pada service RAVE, nginx, atau package.json.
+Berkas: `infra/monitoring/{prometheus.yml,rules/rave.yml,tests/rave.test.yml,*-entrypoint.sh}`, service `prometheus` & `alertmanager` di `docker-compose.prod.yml`.
+
+**Keputusan.** Prometheus + Alertmanager (image resmi, tag + digest tetap) dipilih daripada agen SaaS: metrik sudah berformat Prometheus, data tidak keluar server (UU PDP), tanpa biaya,
+dan tambahan RAM kecil. Terukur (stack uji, 14 target, scrape 30 dtk): **Prometheus ±41 MiB, Alertmanager ±13,5 MiB** (batas `mem_limit` 256m / 64m, `GOMEMLIMIT` 200/48 MiB);
+total ±55 MiB dari 2 GB. Retensi 7 hari dan maks 512 MB (`PROMETHEUS_RETENTION`, `PROMETHEUS_RETENTION_SIZE`); deret ±beberapa ribu = disk puluhan MB. Tanpa cAdvisor/node_exporter
+(hemat RAM): RAM/disk host tetap dijaga `monitor:prod`; alert memori di sini memakai RSS proses Node vs `mem_limit` compose.
+
+### Menyalakan (butuh izin pemilik; ini perubahan produksi)
+
+1. Di `.env.production`: `METRICS_ENABLED=1` dan `METRICS_TOKEN=<acak panjang>` (`openssl rand -hex 32`). Deploy/restart service agar `/metrics` hidup (mereka membaca env saat start).
+2. Kanal alert = `/etc/rave/monitor.env` yang sama dengan `monitor:prod` (nama env identik: `ALERT_EMAIL_TO/FROM`, `ALERT_SMTP_URL` atau `ALERT_SMTP_HOST/PORT/USER/PASS`, `RESEND_API_KEY`, `ALERT_WEBHOOK_URL`, `ALERT_TELEGRAM_CHAT_ID`).
+   Alertmanager hanya membaca berkas itu (bukan `.env.production`); entrypoint menyusun konfigurasi: SMTP/Resend (via `smtp.resend.com`), Telegram/Discord/Slack memakai integrasi bawaan, URL lain = webhook JSON Alertmanager. Pesan "resolved" ikut terkirim.
+3. `PROFILES="monitoring" scripts/prod.sh up` (atau `docker compose ... --profile monitoring up -d prometheus alertmanager`). Service RAVE tidak ikut di-restart.
+4. Verifikasi: `docker compose ps` (healthy), UI Prometheus (di bawah) → Status → Targets: 12 target `rave` + 2 internal `UP`; log `alertmanager` menyebut `kanal aktif -> email=1 webhook=...`.
+
+Target `rave` yang `DOWN` dengan 404/401 = `METRICS_ENABLED`/`METRICS_TOKEN` belum cocok di service itu (token dikirim sebagai header `X-Metrics-Token`; tidak ada port metrik di host).
+Rollback: `docker compose --profile monitoring stop prometheus alertmanager` (lalu `rm -f`); service RAVE tidak terpengaruh. Volume `prometheus_data`/`alertmanager_data` dibiarkan (hapus hanya dengan izin).
+
+### Akses UI (tanpa port publik)
+
+Hanya loopback host: Prometheus `127.0.0.1:19090`, Alertmanager `127.0.0.1:19093` (`PROMETHEUS_PORT`, `ALERTMANAGER_PORT`; bukan 80/443/8081). Dari mesin dev:
+`ssh -L 9090:127.0.0.1:19090 -L 9093:127.0.0.1:19093 $RAVE_VPS_SSH` lalu buka `http://127.0.0.1:9090` / `:9093`. UI tidak punya autentikasi: jangan dipublikasikan lewat tunnel Cloudflare/nginx.
+Admin API dan lifecycle API Prometheus tidak diaktifkan. Reload aturan: `docker compose --profile monitoring restart prometheus`.
+
+### Alert & runbook
+
+`severity=page` = segera, diulang tiap 4 jam; `warn` = tinjau jam kerja, diulang tiap 12 jam. Dikelompokkan per severity (satu pesan memuat beberapa alert), tunda 30 dtk, subjek email `[RAVE ALERT]` / `[RAVE PULIH]`.
+Semua ratio punya syarat volume minimum. Alert yang metriknya belum ada (mis. `rave_business_flow_total` dari tahap 2 sebelum dirilis) tidak aktif, bukan error.
+
+| Alert (`for`) | Kondisi | Tindakan (runbook) |
+|---|---|---|
+| `RaveTargetDown` (3 mnt, page) | `up{job="rave"} == 0` <a id="alert-target-down"></a> | `docker compose ps/logs <svc>`; 404/401 = env metrik; baru deploy = rollback. `RaveGatewayUpstreamDown` (503/504 dari gateway) sama |
+| `RaveServiceCrashLoop` (page) | >= 3 restart/30 mnt <a id="alert-crash-loop"></a> | `docker inspect` OOMKilled, `rave-deploy mem`, log sebelum mati; rollback bila baru deploy |
+| `RaveMemoryNearLimit` (10 mnt, warn) | RSS > 400 MB (> 800 MB: catalog/booking/live) <a id="alert-memori"></a> | cek kebocoran/beban; ffmpeg/Chromium dihitung terpisah; naikkan limit hanya setelah menilai RAM host (`free -m`) |
+| `RaveEventLoopLag`, `RaveDbPoolWaiting`, `RaveLatencyP95High`, `RaveTicketOrderP95High`, `RaveWebPlaybackStartSlow` <a id="alert-latensi"></a> | lag p99 > 0,2 dtk; pool antre; p95 service > 1 dtk; **order tiket p95 > 500 ms (target #36)**; p95 mulai putar browser > 2 dtk | CPU sinkron / query lambat / `DB_POOL_MAX`; ruang tunggu #36; rute `/v1/playback/sessions` |
+| `RaveHttp5xxWarn/Page`, `RaveGatewayUpstream5xxWarn/Page` (5 mnt) <a id="alert-5xx"></a> | 5xx > 2% (warn) / > 10% (page), min 100 req | cari `request_id` pada event pelapor/log; lihat `upstream` & `route`; rollback bila tepat setelah deploy |
+| `RaveCheckoutFailWarn/Page` (10 mnt), `RavePaymentWebhookFailWarn/Page` <a id="alert-checkout"></a> | checkout server_error > 2% / 5% (min 20); webhook gagal >= 1 / >= 5 per 10 mnt | runbook Midtrans di bawah; dana bisa belum tercatat -> sinkron invoice `/invoices/:id/sync` setelah pulih |
+| `RavePlaybackStartFailWarn/Page`, `RaveWebPlaybackStartFailBrowser` <a id="alert-playback"></a> | playback server_error > 1% / 3% (min 50); browser fail > 3% (warn saja) | catalog/storage/disk/RAM; hanya browser naik = CDN/tunnel/HLS |
+| `RaveObjectStoreDenied` (warn) <a id="alert-objectstore"></a> | `rave_objectstore_denied_total` naik > 5/15 mnt | kredensial S3 salah/kedaluwarsa, izin dicabut, bucket salah (#38) |
+| `RaveWebVitalsPoor`, `RaveWebErrorSpike` (warn) <a id="alert-web-vitals"></a> | LCP/INP/TTFB p75 buruk 1 jam; error browser > 3x rerata | regresi aset/bundle; bandingkan `/v1/version`. RUM tersampel & bisa diracuni: tidak pernah page |
+| `RaveAlertNotificationsFailing`, `RaveMonitoringDown` (warn) <a id="alert-kanal"></a> | Alertmanager gagal kirim; Prometheus/Alertmanager mati | kredensial kanal (uji dengan langkah di bawah), `docker compose logs alertmanager`; `monitor:prod` & uptime GitHub tetap berjalan terpisah |
+
+Batas yang disengaja: tidak ada alert RAM/disk **host**, container restart tingkat Docker, dan backup di sini; itu tugas `monitor:prod` (§1). Jika VPS atau seluruh stack mati, Prometheus ikut mati: sinyal itu datang dari `monitor:prod` + uptime eksternal (§2.6).
+
+### Uji
+
+- Statis (tanpa menjalankan stack; image resmi lewat Docker): dari `infra/monitoring`
+  `docker run --rm -v "$PWD:/w:ro" -w /w --entrypoint promtool prom/prometheus:v3.17.0 check config prometheus.yml`, `... check rules rules/rave.yml`, `... test rules tests/rave.test.yml`
+  (9 skenario: target down, crash loop, 5xx, checkout, p95 order tiket, webhook, objectstore, memori).
+  Konfigurasi Alertmanager disusun saat start; periksa dengan `docker compose exec alertmanager amtool check-config /tmp/alertmanager.yml`.
+- Alert uji ke kanal asli (tanpa mengubah aturan): `docker compose exec alertmanager amtool alert add RaveUji severity=warn --annotation=summary="uji kanal" --annotation=runbook="OPERATIONS.md#alert-kanal" --alertmanager.url=http://127.0.0.1:9093`
+  — pesan tiba setelah ±30 dtk; hapus dengan `amtool silence add alertname=RaveUji` (opsi `--alertmanager.url` sama).
+- Integrasi uji lokal: scrape `gateway` dengan token sungguhan (header `X-Metrics-Token`), `RaveTargetDown` sungguhan menembak ke penerima webhook (2026-12-19). Email SMTP/Telegram belum diuji dengan kredensial asli (butuh `monitor.env` terisi).
+
+### Keamanan
+
+Token metrik hanya di `.env.production` (env Prometheus), ditulis entrypoint ke tmpfs 0600 dan dibaca lewat `http_headers.files`; tidak ada di repo, image, argv. Kredensial kanal hanya di `monitor.env` -> env container Alertmanager -> berkas tmpfs 0600 (opsi `*_file`); tidak muncul di YAML/log.
+Container: root filesystem read-only, `cap_drop: ALL`, `no-new-privileges`, user `nobody`, port loopback. Jaringan: Alertmanager hanya di network `monitoring` (tidak bisa menjangkau service RAVE/Postgres); Prometheus di `default` (scrape) + `monitoring`. Pesan alert hanya memuat nama alert, label (`service`, `flow`, `upstream`), angka agregat; tanpa data pengguna.
+
+**Rahasia di environ: batas yang jujur.** Entrypoint menulis rahasia ke tmpfs lalu `unset` sebelum `exec`, sehingga proses Prometheus/Alertmanager tidak mewarisinya (`/proc/1/environ` kosong dari rahasia, diuji).
+Namun `docker inspect <container>` tetap menampilkan nilai env yang diberikan compose; siapa pun yang bisa menjalankan docker di host (root/grup docker) dapat membacanya, sama seperti semua service RAVE lain.
+**Rotasi `METRICS_TOKEN`** (tiap 90 hari atau bila bocor): buat token baru (`openssl rand -hex 32`), ganti di `.env.production`, deploy ulang service RAVE (membaca env saat start) lalu `docker compose --profile monitoring up -d --force-recreate prometheus`;
+selama jeda target tampil DOWN 401/404 (alert `RaveTargetDown` menunggu 3 mnt). Kredensial kanal: ganti di `monitor.env`, `up -d --force-recreate alertmanager`.
 
 ## Runbook: diagnosa Midtrans & refund gagal 401/403
 

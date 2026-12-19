@@ -169,6 +169,9 @@ case "$cmd" in
   push) dc push "$@" ;;
   pull) dc pull "$@" ;;
   up)
+    # env_file `required: false` (monitor.env) butuh Compose >= 2.24; versi lama gagal mem-parse SELURUH compose.
+    cv="$(docker compose version --short 2>/dev/null | sed 's/^v//')"
+    [ "$(printf '2.24\n%s\n' "${cv:-0}" | sort -V | head -1)" = "2.24" ] || { echo "✗ Docker Compose $cv < 2.24 — upgrade plugin compose dulu (docs/DEPLOYMENT.md)"; exit 1; }
     bash scripts/prod-preflight.sh "$ENV_FILE"
     dc up -d --remove-orphans "$@"
     wait_healthy
