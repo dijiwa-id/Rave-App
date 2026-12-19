@@ -2,7 +2,7 @@ import { createHash, createHmac, createPrivateKey, createPublicKey, randomBytes,
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { enabledSocialProviders, type SocialProvider } from '@rave/domain/integrations';
 import { audit, badRequest, config, publicWebUrl, forbidden, getIntegration, HttpError, publish, settings, uuidv7, z, type Client, type ServiceContext } from '@rave/service-kit';
-import { activeTermsVersion, buildMe, recordTermsAcceptance, sha256 } from './core.js';
+import { activeTermsVersion, buildMe, isFirstLogin, recordTermsAcceptance, sha256 } from './core.js';
 import { completeLogin } from './mfa.js';
 
 /**
@@ -294,11 +294,33 @@ export async function verifyGoogleIdToken(idToken: string, audiences: string[], 
 // ---------------- Akun ----------------
 
 /** Cari / tautkan / buat akun untuk profil provider. Mengembalikan user id. */
-export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profile, ip: string, acceptTermsVersion?: string | null): Promise<string> {
+export interface TermsCtx {
+  /** Versi S&K yang dicentang pengguna (dari sesi OAuth / body native). */
+  accept?: string | null;
+  /** Klien asal: web | desktop | mobile — membentuk channel bukti `<client>:oauth:<provider>`. */
+  client?: string;
+  userAgent?: string | null;
+}
+
+/**
+ * Login PERTAMA akun yang belum pernah login & belum punya persetujuan S&K (mis. akun bayangan undangan org) diperlakukan
+ * sebagai pendaftaran: wajib versi cocok, dan persetujuan dicatat. Akun yang sudah pernah login tidak dikenai gerbang.
+ */
+async function gateFirstLogin(tx: Client, userId: string, provider: OAuthProvider, ip: string, ctx: TermsCtx) {
+  const terms = activeTermsVersion();
+  if (!terms || !(await isFirstLogin(tx, userId))) return;
+  if (ctx.accept !== terms) throw new TermsRequired(terms);
+  await recordTermsAcceptance(tx, userId, terms, `${ctx.client ?? 'web'}:oauth:${provider}`, { ip, userAgent: ctx.userAgent });
+}
+
+export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profile, ip: string, ctx: TermsCtx = {}): Promise<string> {
   const subject = p.sub;
   const email = p.email?.trim().toLowerCase();
   const byIdentity = (await tx.query(`SELECT user_id FROM identities WHERE provider = $1 AND subject = $2`, [provider, subject])).rows[0]?.user_id as string | undefined;
-  if (byIdentity) return byIdentity;
+  if (byIdentity) {
+    await gateFirstLogin(tx, byIdentity, provider, ip, ctx);
+    return byIdentity;
+  }
 
   if (email && p.emailVerified) {
     const existing = (
@@ -308,6 +330,7 @@ export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profil
       )
     ).rows[0]?.id as string | undefined;
     if (existing) {
+      await gateFirstLogin(tx, existing, provider, ip, ctx);
       await tx.query(`INSERT INTO identities (provider, subject, user_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [provider, subject, existing]);
       await audit(tx, { actorId: existing, action: 'identity.link', entity: 'user', entityId: existing, data: { provider }, ip });
       return existing;
@@ -317,7 +340,7 @@ export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profil
   if (!settings.bool('general.registrations_open')) throw new OAuthFail('Pendaftaran akun baru sedang ditutup');
   // S&K berversi: dilempar SEBELUM INSERT apa pun → tidak ada akun yatim. Versi kosong = tanpa gerbang (perilaku lama).
   const terms = activeTermsVersion();
-  if (terms && acceptTermsVersion !== terms) throw new TermsRequired(terms);
+  if (terms && ctx.accept !== terms) throw new TermsRequired(terms);
   const userId = uuidv7();
   // Email belum terverifikasi tidak disimpan sebagai email akun (bisa milik orang lain).
   const verifiedEmail = email && p.emailVerified ? email : null;
@@ -329,7 +352,7 @@ export async function resolveUser(tx: Client, provider: OAuthProvider, p: Profil
   if (verifiedEmail) await tx.query(`INSERT INTO identities (provider, subject, user_id) VALUES ('email',$1,$2) ON CONFLICT DO NOTHING`, [verifiedEmail, userId]);
   await publish(tx, 'iam.user.registered', userId, { userId, email: verifiedEmail ?? '', displayName: name });
   await audit(tx, { actorId: userId, action: 'user.register', entity: 'user', entityId: userId, data: { provider }, ip });
-  if (terms) await recordTermsAcceptance(tx, userId, terms, 'oauth');
+  if (terms) await recordTermsAcceptance(tx, userId, terms, `${ctx.client ?? 'web'}:oauth:${provider}`, { ip, userAgent: ctx.userAgent });
   return userId;
 }
 
@@ -406,7 +429,7 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
     return db.tx(async (tx) => {
       let userId: string;
       try {
-        userId = await resolveUser(tx, 'google', profile, clientIp(req), b.accept_terms_version);
+        userId = await resolveUser(tx, 'google', profile, clientIp(req), { accept: b.accept_terms_version, client: b.client, userAgent: req.headers['user-agent'] });
       } catch (e) {
         if (e instanceof TermsRequired) throw termsRequired(e.termsVersion);
         if (e instanceof OAuthFail) throw forbidden(e.message);
@@ -459,23 +482,52 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
     throw new HttpError(410, 'expired_token', 'Sesi masuk kedaluwarsa. Mulai lagi dari aplikasi.');
   });
 
+  /** Buat sesi OAuth (state + PKCE + nonce + cookie pengikat) dan kembalikan URL otorisasi provider. */
+  async function beginFlow(reply: FastifyReply, o: { provider: OAuthProvider; next: string | null; intent: string | null; appLaunch: string | null; terms: string | null; client: string }) {
+    const get = await credentials();
+    const f = { state: token(), nonce: token(), verifier: token() };
+    const bind = token();
+    await db.query(
+      `INSERT INTO oauth_flows (state_hash, provider, verifier, nonce, bind_hash, next_path, intent, app_launch, accept_terms_version, client, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now() + make_interval(secs => $11))`,
+      [sha256(f.state), o.provider, f.verifier, f.nonce, sha256(bind), o.next, o.intent, o.appLaunch, o.terms, o.client, FLOW_TTL_SEC],
+    );
+    if (!o.appLaunch) reply.header('set-cookie', `${COOKIE}=${bind}; ${cookieFlags()}; Max-Age=${FLOW_TTL_SEC}`);
+    reply.header('cache-control', 'no-store');
+    return authorizeUrl(o.provider, get, f);
+  }
+  const intentOf = (v: unknown) => (typeof v === 'string' && /^[a-z]{2,20}$/.test(v) ? v : null);
+
+  /**
+   * Web: mulai login sosial. Persetujuan S&K dikirim di BODY (bukan query) sehingga tautan yang dibagikan tidak bisa
+   * menyetujui S&K atas nama orang lain; cookie pengikat browser ditetapkan oleh respons fetch ini.
+   */
+  app.post('/v1/auth/oauth/:provider/start', async (req, reply) => {
+    const parsed = providerParam.parse(req.params);
+    const b = z.object({ accept_terms_version: termsParam.optional(), next: z.string().max(500).optional(), intent: z.string().max(20).optional() }).parse(req.body ?? {});
+    const provider = parsed.provider;
+    if (!(await enabledProviders()).includes(provider)) throw new HttpError(404, 'Not Found', 'Metode masuk ini belum diaktifkan.');
+    const canon = canonicalStartUrl((req.headers['x-forwarded-host'] as string | undefined) ?? req.headers.host, webBase(), req.url);
+    if (canon) throw new HttpError(409, 'Conflict', `Buka RAVE lewat ${webBase()} untuk masuk dengan akun sosial.`);
+    const url = await beginFlow(reply, { provider, next: safeNext(b.next), intent: intentOf(b.intent), appLaunch: null, terms: b.accept_terms_version ?? null, client: 'web' });
+    return { url };
+  });
+
   app.get('/v1/auth/oauth/:provider/start', async (req, reply) => {
     const parsed = providerParam.safeParse(req.params);
     const q = req.query as Record<string, string | undefined>;
     const next = safeNext(q.next);
-    const acceptTerms = termsParam.safeParse(q.accept_terms_version).data ?? null;
-    const intent = typeof q.intent === 'string' && /^[a-z]{2,20}$/.test(q.intent) ? q.intent : null;
+    const intent = intentOf(q.intent);
     if (!parsed.success || !(await enabledProviders()).includes(parsed.data.provider)) return toLogin(reply, { oauth_error: 'Metode masuk ini belum diaktifkan.', next });
     const provider = parsed.data.provider;
     if (typeof q.app !== 'string') {
       const canon = canonicalStartUrl((req.headers['x-forwarded-host'] as string | undefined) ?? req.headers.host, webBase(), req.url);
       if (canon) return reply.redirect(canon, 302);
     }
-    const get = await credentials();
-    const f = { state: token(), nonce: token(), verifier: token() };
+    // `accept_terms_version` di query SENGAJA diabaikan (tautan tidak boleh menyetujui S&K atas nama korban).
     // Peluncuran dari aplikasi: konfirmasi dulu di browser (kode pencocokan) — cegah tautan masuk yang dikirim orang lain.
     let appLaunch: string | null = null;
-    let flowTerms = acceptTerms;
+    let flowTerms: string | null = null;
+    let client = 'web';
     if (typeof q.app === 'string') {
       const l = (await db.query(`SELECT * FROM oauth_app_launches WHERE launch_hash = $1`, [sha256(q.app)]))[0];
       if (!l || l.provider !== provider || l.status !== 'pending' || new Date(l.expires_at) < new Date())
@@ -489,16 +541,10 @@ export async function oauthRoutes(app: FastifyInstance, { db }: ServiceContext) 
         );
       }
       appLaunch = l.launch_hash;
-      flowTerms = l.accept_terms_version ?? null; // versi dari aplikasi (bukan dari URL browser)
+      flowTerms = l.accept_terms_version ?? null; // versi dari aplikasi (POST /app), bukan dari URL browser
+      client = l.client;
     }
-    const bind = token();
-    await db.query(
-      `INSERT INTO oauth_flows (state_hash, provider, verifier, nonce, bind_hash, next_path, intent, app_launch, accept_terms_version, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now() + make_interval(secs => $10))`,
-      [sha256(f.state), provider, f.verifier, f.nonce, sha256(bind), next, intent, appLaunch, flowTerms, FLOW_TTL_SEC],
-    );
-    if (!appLaunch) reply.header('set-cookie', `${COOKIE}=${bind}; ${cookieFlags()}; Max-Age=${FLOW_TTL_SEC}`);
-    reply.header('cache-control', 'no-store');
-    return reply.redirect(authorizeUrl(provider, get, f), 302);
+    return reply.redirect(await beginFlow(reply, { provider, next, intent, appLaunch, terms: flowTerms, client }), 302);
   });
 
   // Halaman "provider" simulasi (dev saja): pilih email & nama → kembali ke callback seperti provider sungguhan.
@@ -554,7 +600,7 @@ button{margin-top:18px;width:100%;padding:11px;border:2px solid #0b0a0c;backgrou
         const code = token();
         let appUser: string | null = null;
         await db.tx(async (tx) => {
-          const userId = await resolveUser(tx, provider, profile, clientIp(req), flow.accept_terms_version);
+          const userId = await resolveUser(tx, provider, profile, clientIp(req), { accept: flow.accept_terms_version, client: flow.client ?? 'web', userAgent: req.headers['user-agent'] });
           const me = await buildMe(tx, userId);
           if (!me) throw new OAuthFail('Akun telah dihapus');
           if (me.suspended_at) throw new OAuthFail('Akun ini ditangguhkan. Hubungi dukungan RAVE.');

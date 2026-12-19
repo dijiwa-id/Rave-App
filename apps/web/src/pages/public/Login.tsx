@@ -254,15 +254,21 @@ export default function Login() {
   });
   const socials = SOCIALS.filter((p) => oauth.data?.providers.includes(p.id));
 
-  function startSocial(id: SocialId) {
-    if (termsVersion && signup && !agreed) return toast.error(d.termsRequired);
-    if (termsVersion && needTerms && !agreed) return toast.error(d.termsRequired);
-    const q = new URLSearchParams({ intent });
-    // S&K wajib disetujui SEBELUM akun baru dibuat; server mencocokkan versi ini hanya bila akun baru akan dibuat.
-    if (termsVersion && agreed) q.set('accept_terms_version', termsVersion);
-    const next = params.get('next');
-    if (next) q.set('next', next);
-    window.location.assign(`/v1/auth/oauth/${id}/start?${q}`);
+  async function startSocial(id: SocialId) {
+    if (termsVersion && (signup || needTerms) && !agreed) return toast.error(d.termsRequired);
+    setBusy(true);
+    try {
+      // POST (bukan tautan GET): persetujuan S&K di body sehingga tautan tak bisa menyetujui atas nama orang lain.
+      // Dikirim hanya bila pengguna mencentang; server mencocokkannya hanya saat akun baru akan dibuat.
+      const r = await api<{ url: string }>(`/v1/auth/oauth/${id}/start`, {
+        body: { intent, ...(params.get('next') ? { next: params.get('next') } : {}), ...(termsVersion && agreed ? { accept_terms_version: termsVersion } : {}) },
+        auth: false,
+      });
+      window.location.assign(r.url);
+    } catch (err) {
+      toast.error(err);
+      setBusy(false);
+    }
   }
 
   // Kembali dari provider: ?oauth_code (tukar jadi token) atau ?oauth_error (tampilkan). Parameter dibuang dari URL.
@@ -389,7 +395,7 @@ export default function Login() {
     try {
       const r = await requestOtp(d.email);
       if (!r.dev_code) throw new Error(dict('public').login.devCodeUnavailable);
-      const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: d.email, code: r.dev_code, ...(termsVersion ? { accept_terms_version: termsVersion } : {}) }, auth: false });
+      const t = await api<LoginResponse>('/v1/auth/token', { body: { grant_type: 'otp', destination: d.email, code: r.dev_code, ...(termsVersion && agreed ? { accept_terms_version: termsVersion } : {}) }, auth: false });
       finish(t, d.intent);
     } catch (err) {
       toast.error(err);

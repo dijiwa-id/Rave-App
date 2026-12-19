@@ -1,11 +1,12 @@
 // Persetujuan S&K berversi (iam) terhadap Postgres ASLI (hanya bila RAVE_PG_TEST_URL diisi).
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { invalidateIntegration, migrate, settings, type Db } from '@rave/service-kit';
+import { invalidateIntegration, migrate, settings, uuidv7, type Db } from '@rave/service-kit';
 import { asService, authAs, testApp } from '@rave/service-kit/testing';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { routes } from './routes.js';
 import { oauthRoutes } from './oauth.js';
+import { sha256 } from './core.js';
 import type { FastifyInstance } from 'fastify';
 
 const PG_URL = process.env.RAVE_PG_TEST_URL;
@@ -55,15 +56,14 @@ describe.skipIf(!PG_URL)('S&K wajib-setuju sebelum akun dibuat lewat login sosia
   const HOST = new URL(process.env.PUBLIC_WEB_URL || 'http://localhost:5173').host;
   const web = { host: HOST };
   const users = async (email: string) => (await pool.query(`SELECT id FROM users WHERE email=$1`, [email])).rows;
-  const events = async (id: string) => (await pool.query(`SELECT purpose, policy_version, granted, channel FROM consent_events WHERE user_id=$1 AND purpose='terms' ORDER BY id`, [id])).rows;
+  const events = async (id: string) => (await pool.query(`SELECT purpose, policy_version, granted, channel, ip, user_agent FROM consent_events WHERE user_id=$1 AND purpose='terms' ORDER BY id`, [id])).rows;
 
   /** Alur web (provider dev) sampai callback; kembalikan URL redirect ke /login. */
   async function webFlow(email: string, accept?: string) {
-    const q = new URLSearchParams(accept === undefined ? {} : { accept_terms_version: accept });
-    const s = await app.inject({ method: 'GET', url: `/v1/auth/oauth/dev/start?${q}`, headers: web });
-    expect(s.statusCode).toBe(302);
+    const s = await app.inject({ method: 'POST', url: '/v1/auth/oauth/dev/start', headers: web, payload: accept === undefined ? {} : { accept_terms_version: accept } });
+    expect(s.statusCode).toBe(200);
     const cookie = String(s.headers['set-cookie']).split(';')[0]!;
-    const state = new URL(s.headers.location as string, 'http://x').searchParams.get('state')!;
+    const state = new URL(s.json().url, 'http://x').searchParams.get('state')!;
     const a = await app.inject({ method: 'GET', url: `/v1/auth/oauth/dev/authorize?${new URLSearchParams({ email, name: 'Sosial', state })}` });
     const cb = await app.inject({ method: 'GET', url: a.headers.location as string, headers: { ...web, cookie } });
     expect(cb.statusCode).toBe(302);
@@ -99,7 +99,7 @@ describe.skipIf(!PG_URL)('S&K wajib-setuju sebelum akun dibuat lewat login sosia
     const t = await exchange(u.searchParams.get('oauth_code')!);
     expect(t.statusCode).toBe(200);
     const id = t.json().user.id;
-    expect(await events(id)).toEqual([{ purpose: 'terms', policy_version: '1.0', granted: true, channel: 'oauth' }]);
+    expect(await events(id)).toMatchObject([{ purpose: 'terms', policy_version: '1.0', granted: true, channel: 'web:oauth:dev' }]);
     settings.apply({ 'legal.terms_version': '1.1' });
     const again = await webFlow(email);
     expect(again.searchParams.get('oauth_code')).toBeTruthy();
@@ -134,6 +134,64 @@ describe.skipIf(!PG_URL)('S&K wajib-setuju sebelum akun dibuat lewat login sosia
     await app.inject({ method: 'GET', url: a.headers.location as string });
     expect((await app.inject({ method: 'POST', url: '/v1/auth/oauth/poll', payload: { poll_token: l.json().poll_token } })).json().code).toBe('TERMS_REQUIRED');
     expect(await users(email)).toHaveLength(0);
+  });
+
+  it('web: accept_terms_version di QUERY GET /start diabaikan (tautan tidak bisa menyetujui atas nama korban)', async () => {
+    const s = await app.inject({ method: 'GET', url: '/v1/auth/oauth/dev/start?accept_terms_version=1.0', headers: web });
+    expect(s.statusCode).toBe(302);
+    const cookie = String(s.headers['set-cookie']).split(';')[0]!;
+    const state = new URL(s.headers.location as string, 'http://x').searchParams.get('state')!;
+    const email = `q${Date.now()}@rave.test`;
+    const a = await app.inject({ method: 'GET', url: `/v1/auth/oauth/dev/authorize?${new URLSearchParams({ email, state })}` });
+    const cb = await app.inject({ method: 'GET', url: a.headers.location as string, headers: { ...web, cookie } });
+    expect(new URL(cb.headers.location as string).searchParams.get('oauth_error')).toBe('TERMS_REQUIRED');
+    expect(await users(email)).toHaveLength(0);
+  });
+
+  it('bukti persetujuan: ip & user_agent terisi (dipangkas), channel client:jalur', async () => {
+    const l = await app.inject({ method: 'POST', url: '/v1/auth/oauth/dev/app', payload: { client: 'mobile', accept_terms_version: '1.0' } });
+    const s = await app.inject({ method: 'GET', url: `${l.json().start_path}&confirm=1` });
+    const state = new URL(s.headers.location as string, 'http://x').searchParams.get('state')!;
+    const email = `ev${Date.now()}@rave.test`;
+    const a = await app.inject({ method: 'GET', url: `/v1/auth/oauth/dev/authorize?${new URLSearchParams({ email, state })}` });
+    await app.inject({ method: 'GET', url: a.headers.location as string, headers: { 'user-agent': 'U'.repeat(500), 'x-forwarded-for': '203.0.113.7, 10.0.0.1' } });
+    const t = await app.inject({ method: 'POST', url: '/v1/auth/oauth/poll', payload: { poll_token: l.json().poll_token } });
+    const [ev] = await events(t.json().user.id);
+    expect(ev).toMatchObject({ channel: 'mobile:oauth:dev', ip: '203.0.113.7' });
+    expect(ev.user_agent).toHaveLength(300);
+  });
+
+  it('akun bayangan undangan (belum pernah login, tanpa persetujuan): login pertama = pendaftaran (OAuth & OTP)', async () => {
+    const mk = async (email: string) => {
+      const id = uuidv7();
+      await pool.query(`INSERT INTO users (id, email, display_name) VALUES ($1,$2,'x')`, [id, email]);
+      await pool.query(`INSERT INTO identities (provider, subject, user_id) VALUES ('email',$1,$2)`, [email, id]);
+      return id;
+    };
+    // OAuth (tertaut lewat email terverifikasi)
+    const e1 = `sh${Date.now()}@rave.test`;
+    const id1 = await mk(e1);
+    expect((await webFlow(e1)).searchParams.get('oauth_error')).toBe('TERMS_REQUIRED');
+    expect(await events(id1)).toHaveLength(0);
+    const ok = await webFlow(e1, '1.0');
+    expect(ok.searchParams.get('oauth_code')).toBeTruthy();
+    expect(await events(id1)).toMatchObject([{ channel: 'web:oauth:dev' }]);
+    // OTP
+    const e2 = `sh2${Date.now()}@rave.test`;
+    const id2 = await mk(e2);
+    await pool.query(`INSERT INTO otp_codes (destination, channel, code_hash, expires_at) VALUES ($1,'email',$2, now() + interval '5 minutes')`, [e2, sha256(`${e2}:123456`)]);
+    const post = (extra: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: '/v1/auth/token', payload: { grant_type: 'otp', destination: e2, code: '123456', ...extra } });
+    const rej = await post();
+    expect(rej.statusCode).toBe(400);
+    expect(rej.json().code).toBe('TERMS_REQUIRED');
+    const row = (await pool.query(`SELECT attempts, consumed_at FROM otp_codes WHERE destination=$1`, [e2])).rows[0];
+    expect(row.attempts).toBe(1); // percobaan terpakai, kode tidak hangus
+    expect(row.consumed_at).toBeNull();
+    expect((await post({ accept_terms_version: '1.0', client: 'desktop' })).statusCode).toBe(200);
+    expect(await events(id2)).toMatchObject([{ channel: 'desktop:otp' }]);
+    // login berikutnya (sudah pernah login) tanpa gerbang
+    settings.apply({ 'legal.terms_version': '1.1' });
+    expect((await webFlow(e1)).searchParams.get('oauth_code')).toBeTruthy();
   });
 
   describe('google native', () => {
@@ -171,7 +229,7 @@ describe.skipIf(!PG_URL)('S&K wajib-setuju sebelum akun dibuat lewat login sosia
       expect(await users(email)).toHaveLength(0);
       const ok = await native(email, { accept_terms_version: '1.0' });
       expect(ok.statusCode).toBe(200);
-      expect(await events(ok.json().user.id)).toHaveLength(1);
+      expect(await events(ok.json().user.id)).toMatchObject([{ channel: 'mobile:oauth:google' }]);
       expect((await native(email)).statusCode).toBe(200);
     });
 
