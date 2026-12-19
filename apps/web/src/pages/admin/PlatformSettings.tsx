@@ -1,9 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  ChevronDown,
   History,
   ImageUp,
   RotateCcw,
@@ -16,13 +15,12 @@ import {
   SETTING_GROUPS,
   SETTINGS,
   SETTINGS_BY_KEY,
-  type PartnerEntry,
   type SettingDef,
   type SettingGroup,
 } from "@rave/domain/settings";
 import { api, ApiError, fmt } from "@/lib/api";
-import { dict, localeTag, useDict } from "@/lib/i18n";
-import type { SettingsHistoryItem, SettingsResponse } from "@/lib/types";
+import { dict, useDict } from "@/lib/i18n";
+import type { SettingsResponse } from "@/lib/types";
 import {
   Badge,
   Button,
@@ -33,10 +31,14 @@ import {
   Modal,
   PageHeader,
   Select,
+  Tabs,
   Textarea,
   toast,
+  useTabParam,
 } from "@/components/ui";
-import { Empty, QueryState, Table } from "@/components/b2b/common";
+import { ChangeHistory } from "@/components/b2b/ChangeHistory";
+import { QueryState } from "@/components/b2b/common";
+import { fmtSetting } from "@/lib/settingFormat";
 import { DEFAULT_BRAND } from "@/lib/platform";
 import {
   fmtBytes,
@@ -44,6 +46,9 @@ import {
   useIsSuperAdmin,
   WriteButton,
 } from "./Platform";
+
+const SETTINGS_TABS = ["settings", "history"] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 // Pengaturan platform (docs/API.md §9). Form dirender dari registri @rave/domain/settings;
 // draf disimpan sebagai nilai input mentah lalu divalidasi dengan coerceSetting sebelum dikirim.
@@ -89,35 +94,9 @@ function coerce(
     return { error: (e as Error).message };
   }
 }
+export { fmtSetting };
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
-
-/** Tampilan ringkas nilai (riwayat, default, modal konfirmasi). */
-export function fmtSetting(v: unknown, def?: SettingDef): string {
-  if (v === undefined || v === null) return "—";
-  const t = dict("admin").settings.value;
-  if (typeof v === "boolean") return v ? t.on : t.off;
-  if (def?.type === "partners" && Array.isArray(v))
-    return v.length
-      ? (v as PartnerEntry[])
-          .map((p) => p.name + (p.logo ? "" : t.noLogo))
-          .join(", ")
-      : t.emptyPartners;
-  if (Array.isArray(v)) return v.length ? v.join(", ") : t.empty;
-  if (def?.type === "enum")
-    return def.options?.find((o) => o.value === v)?.label ?? String(v);
-  if (typeof v === "number")
-    return `${v.toLocaleString(localeTag())}${def?.unit ? " " + def.unit : ""}`;
-  if (def?.type === "image" && typeof v === "string")
-    return v === "" ? t.defaultImage : v.replace(BRANDING_PUBLIC_PREFIX, "");
-  if (typeof v === "string") return v === "" ? t.empty : v;
-  // Objek besar (mis. konten landing) diringkas — detail lengkap ada di panel Detail riwayat.
-  if (typeof v === "object")
-    return dict("admin").settings.objectSummary(
-      Object.keys(v as object).length,
-    );
-  return String(v);
-}
 
 /** Path error dari backend bisa `key`, `changes.key`, atau `/changes/key`. */
 function errorKey(path: string) {
@@ -544,12 +523,15 @@ export function SettingsEditor({
   title,
   subtitle,
   embedded,
+  onShowHistory,
 }: {
   groups: SettingGroup[];
   filter?: (d: SettingDef) => boolean;
   title?: string;
   subtitle?: string;
   embedded?: boolean;
+  /** Tautan "riwayat" per pengaturan. Tanpa ini (embedded) tautannya disembunyikan; halaman induk yang memegang tab Riwayat. */
+  onShowHistory?: (key: string) => void;
 }) {
   const d = useDict("admin");
   const t = d.settings;
@@ -582,7 +564,6 @@ export function SettingsEditor({
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [reset, setReset] = useState<string[] | null>(null);
-  const [historyKey, setHistoryKey] = useState("");
   const [saveOpen, setSaveOpen] = useState(false);
 
   const server = (key: string) => {
@@ -688,17 +669,24 @@ export function SettingsEditor({
       ?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [group]);
 
-  return (
-    <div className={dirty.length ? "pb-20" : undefined}>
-      {!embedded && (
-        <PageHeader
-          title={title ?? t.title}
-          subtitle={
-            subtitle ??
-            t.subtitle(q.data ? t.versionSuffix(q.data.version) : "")
-          }
-        />
-      )}
+  const [tab, setTab] = useTabParam("tab", SETTINGS_TABS, "settings");
+  const showHistory =
+    onShowHistory ?? (embedded ? undefined : (key: string) => setTab("history", { key }));
+  const historyKey = params.get("key") ?? "";
+  const setHistoryKey = (key: string) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        if (key) n.set("key", key);
+        else n.delete("key");
+        return n;
+      },
+      { replace: true },
+    );
+  const onHistoryTab = !embedded && tab === "history";
+
+  const body = (
+    <>
       <ReadOnlyNote>{t.readOnly}</ReadOnlyNote>
       <QueryState q={q}>
         <div
@@ -919,18 +907,15 @@ export function SettingsEditor({
                           </p>
                         )}
                         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold">
-                          <button
-                            type="button"
-                            className="flex items-center gap-1 text-b2b-muted hover:text-b2b-ink"
-                            onClick={() => {
-                              setHistoryKey(def.key);
-                              document
-                                .getElementById("settings-history")
-                                ?.scrollIntoView({ behavior: "smooth" });
-                            }}
-                          >
-                            <History className="size-3.5" /> {t.history}
-                          </button>
+                          {showHistory && (
+                            <button
+                              type="button"
+                              className="flex min-h-8 items-center gap-1 text-b2b-muted hover:text-b2b-ink"
+                              onClick={() => showHistory(def.key)}
+                            >
+                              <History className="size-3.5" /> {t.history}
+                            </button>
+                          )}
                           {isDirty && (
                             <button
                               type="button"
@@ -959,13 +944,42 @@ export function SettingsEditor({
                 })}
               </div>
             </section>
-
-            <SettingsHistory k={historyKey} setK={setHistoryKey} />
           </div>
         </div>
       </QueryState>
+    </>
+  );
 
-      {dirty.length > 0 && (
+  return (
+    <div className={dirty.length ? "pb-20" : undefined}>
+      {!embedded && (
+        <PageHeader
+          title={title ?? t.title}
+          subtitle={
+            subtitle ??
+            t.subtitle(q.data ? t.versionSuffix(q.data.version) : "")
+          }
+        />
+      )}
+      {embedded ? (
+        body
+      ) : (
+        <Tabs
+          label={d.dashTabs.aria(title ?? t.title)}
+          value={tab}
+          onChange={(id) => setTab(id as SettingsTab)}
+          tabs={[
+            { id: "settings", label: d.dashTabs.settings, keepMounted: true, render: () => body },
+            {
+              id: "history",
+              label: d.dashTabs.history,
+              render: () => <ChangeHistory k={historyKey} setK={setHistoryKey} />,
+            },
+          ]}
+        />
+      )}
+
+      {!onHistoryTab && dirty.length > 0 && (
         <div className="sticky bottom-0 z-20 -mx-4 mt-6 border-t border-b2b-line bg-b2b-card/95 px-4 py-3 backdrop-blur md:-mx-8 md:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm font-semibold">
@@ -1148,183 +1162,5 @@ function SaveModal({
         ))}
       </ul>
     </ReasonModal>
-  );
-}
-
-function SettingsHistory({
-  k,
-  setK,
-}: {
-  k: string;
-  setK: (k: string) => void;
-}) {
-  const t = useDict("admin").settings;
-  const [limit, setLimit] = useState<number>(5);
-  const [open, setOpen] = useState<string | null>(null);
-  const q = useQuery({
-    queryKey: ["platform-settings-history", k],
-    queryFn: () =>
-      api<{ data: SettingsHistoryItem[] }>(
-        "/v1/admin/platform/settings/history",
-        { query: { key: k || undefined } },
-      ),
-  });
-  const all = q.data?.data ?? [];
-  const rows = limit ? all.slice(0, limit) : all;
-  /** Nilai lengkap untuk panel detail (objek → JSON rapi). */
-  const full = (v: unknown, def?: SettingDef) =>
-    v && typeof v === "object" && !Array.isArray(v)
-      ? JSON.stringify(v, null, 2)
-      : fmtSetting(v, def);
-  return (
-    <Card
-      title={
-        <span
-          id="settings-history"
-          className="flex scroll-mt-6 items-center gap-2"
-        >
-          <History className="size-4" /> {t.historyTitle}
-        </span>
-      }
-      action={
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Select
-            value={k}
-            onChange={(e) => setK(e.target.value)}
-            aria-label={t.allSettings}
-            className="!min-h-9 !w-full sm:!w-56 !py-1.5 text-sm"
-          >
-            <option value="">{t.allSettings}</option>
-            {SETTINGS.map((s) => (
-              <option key={s.key} value={s.key}>
-                {SETTING_GROUPS[s.group].label} · {s.label}
-              </option>
-            ))}
-          </Select>
-          <label className="flex items-center gap-2 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">
-            {t.historyView}
-            <Select
-              value={String(limit)}
-              onChange={(e) => setLimit(Number(e.target.value))}
-              className="!min-h-9 !w-36 !py-1.5 font-sans text-sm tracking-normal normal-case"
-            >
-              {[5, 10, 25].map((n) => (
-                <option key={n} value={n}>
-                  {t.historyRows(n)}
-                </option>
-              ))}
-              <option value="0">{t.historyAll}</option>
-            </Select>
-          </label>
-        </div>
-      }
-    >
-      <QueryState
-        q={q}
-        empty={
-          q.data && !all.length ? <Empty title={t.noHistory} /> : undefined
-        }
-      >
-        <Table head={[...t.historyHead, ""]} className="border-0">
-          {rows.map((h) => {
-            const def = SETTINGS_BY_KEY[h.key];
-            const isOpen = open === h.id;
-            return (
-              <Fragment key={h.id}>
-                <tr>
-                  <td className="whitespace-nowrap">
-                    {fmt.dateTime(h.created_at)}
-                  </td>
-                  <td className="max-w-[14rem]">
-                    <span className="block truncate">
-                      {def?.label ?? h.key}
-                    </span>
-                    <span className="block truncate font-mono text-xs font-normal text-b2b-muted">
-                      {h.key}
-                    </span>
-                  </td>
-                  <td className="max-w-[18rem]">
-                    <span
-                      className="flex min-w-0 items-center gap-1.5"
-                      title={`${fmtSetting(h.old_value, def)} → ${fmtSetting(h.new_value, def)}`}
-                    >
-                      <span className="min-w-0 truncate text-b2b-muted line-through">
-                        {fmtSetting(h.old_value, def)}
-                      </span>
-                      <span className="shrink-0 text-b2b-muted">→</span>
-                      <strong className="min-w-0 truncate">
-                        {fmtSetting(h.new_value, def)}
-                      </strong>
-                    </span>
-                  </td>
-                  <td className="max-w-[16rem]">
-                    <span className="block truncate" title={h.reason}>
-                      {h.reason}
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {h.by_name ?? h.by_user_id?.slice(0, 8) ?? t.system}
-                  </td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      onClick={() => setOpen(isOpen ? null : h.id)}
-                      className="inline-flex items-center gap-1 font-label text-xs font-bold tracking-[0.1em] text-b2b-muted uppercase hover:text-b2b-ink"
-                    >
-                      {isOpen ? t.historyHide : t.historyDetail}
-                      <ChevronDown
-                        className={cx(
-                          "size-3.5 transition",
-                          isOpen && "rotate-180",
-                        )}
-                      />
-                    </button>
-                  </td>
-                </tr>
-                {isOpen && (
-                  <tr>
-                    <td colSpan={6} className="!font-normal">
-                      <div className="grid gap-3 md:grid-cols-2">
-                        {(
-                          [
-                            ["historyBefore", h.old_value],
-                            ["historyAfter", h.new_value],
-                          ] as const
-                        ).map(([lbl, v]) => (
-                          <div key={lbl} className="min-w-0">
-                            <p className="mb-1 font-label text-xs font-bold tracking-[0.12em] text-b2b-muted uppercase">
-                              {t[lbl]}
-                            </p>
-                            <pre className="max-h-64 overflow-auto border-2 border-b2b-line bg-b2b-bg p-3 font-mono text-xs whitespace-pre-wrap break-words">
-                              {full(v, def)}
-                            </pre>
-                          </div>
-                        ))}
-                        <p className="text-xs text-b2b-muted md:col-span-2">
-                          {h.reason}
-                        </p>
-                      </div>
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </Table>
-        {all.length > rows.length && (
-          <div className="mt-3 flex items-center justify-between gap-3 text-xs text-b2b-muted">
-            <span>{t.historyShowing(rows.length, all.length)}</span>
-            <button
-              type="button"
-              onClick={() => setLimit(0)}
-              className="font-label text-xs font-bold tracking-[0.1em] uppercase hover:text-b2b-ink"
-            >
-              {t.historyAll} →
-            </button>
-          </div>
-        )}
-      </QueryState>
-    </Card>
   );
 }

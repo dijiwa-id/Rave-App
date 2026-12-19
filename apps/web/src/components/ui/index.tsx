@@ -4,8 +4,9 @@ import { useBranding } from '@/lib/platform';
 import { dict, useDict } from '@/lib/i18n';
 import { create } from 'zustand';
 
-const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+import { cx } from './cx';
 export { cx };
+export { Tabs, useTabParam, type TabDef } from './Tabs';
 
 // ---------- Button ----------
 /**

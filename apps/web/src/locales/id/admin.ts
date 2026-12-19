@@ -1541,5 +1541,12 @@ const admin = {
     settings: 'Parameter royalti',
     noPerm: 'Peran Anda hanya dapat melihat. Menghitung, menyetujui & menerbitkan butuh izin royalty.manage.',
   },
+  // Tab bersama dasbor (#117) + tab Riwayat.
+  dashTabs: {
+    report: 'Laporan',
+    settings: 'Pengaturan',
+    history: 'Riwayat',
+    aria: (name: string) => `Bagian ${name}`,
+  },
 } as const;
 export default admin;

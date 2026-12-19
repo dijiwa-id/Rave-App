@@ -37,6 +37,28 @@ export async function loadSettings(q: Db | Client) {
   return { version, values, meta };
 }
 
+/** Batas jumlah kunci pada filter riwayat `keys=` (satu layanan memuat puluhan pengaturan). */
+export const HISTORY_KEYS_MAX = 100;
+
+/**
+ * Filter riwayat: `key` (satu, perilaku lama — tak divalidasi agar kunci usang tetap bisa dilihat) dan/atau `keys`
+ * (daftar dipisah koma, divalidasi terhadap katalog setting, maks HISTORY_KEYS_MAX). Keduanya → gabungan. Tanpa
+ * filter → null (semua).
+ */
+export function parseHistoryKeys(key?: string, keysCsv?: string): string[] | null {
+  const out = new Set<string>();
+  if (key) out.add(key);
+  if (keysCsv !== undefined && keysCsv !== '') {
+    const list = keysCsv.split(',').map((k) => k.trim()).filter(Boolean);
+    if (list.length > HISTORY_KEYS_MAX) throw badRequest(`Maksimal ${HISTORY_KEYS_MAX} kunci per permintaan`);
+    for (const k of list) {
+      if (!(k in SETTINGS_BY_KEY)) throw badRequest(`Pengaturan tidak dikenal: ${k}`);
+      out.add(k);
+    }
+  }
+  return out.size ? [...out] : null;
+}
+
 /** Versi pengaturan terkini (memori) — diperbarui saat start & setiap applyChanges; dipakai `/v1/platform/config`. */
 let currentVersion = 0;
 
@@ -155,11 +177,12 @@ export async function settingsRoutes(app: FastifyInstance, { db }: ServiceContex
     });
 
     a.get('/v1/admin/platform/settings/history', async (req) => {
-      const q = req.query as { key?: string; limit?: string };
+      const q = req.query as { key?: string; keys?: string; limit?: string };
+      const keys = parseHistoryKeys(q.key, q.keys);
       const rows = await db.query(
         `SELECT id, key, old_value, new_value, reason, by_user_id, by_name, created_at FROM settings_history
-         WHERE ($1::text IS NULL OR key = $1) ORDER BY id DESC LIMIT $2`,
-        [q.key || null, Math.min(Number(q.limit) || 100, 500)],
+         WHERE ($1::text[] IS NULL OR key = ANY($1::text[])) ORDER BY id DESC LIMIT $2`,
+        [keys, Math.min(Number(q.limit) || 100, 500)],
       );
       return { data: rows };
     });

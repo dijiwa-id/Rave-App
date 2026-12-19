@@ -2,15 +2,17 @@ import type { ComponentType } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Construction, Power } from 'lucide-react';
-import { SETTINGS_BY_KEY } from '@rave/domain/settings';
+import { SETTINGS, SETTINGS_BY_KEY } from '@rave/domain/settings';
 import { RAVE_SERVICES } from '@/lib/raveServices';
 import { api } from '@/lib/api';
 import type { SettingsResponse } from '@/lib/types';
 import { useDict } from '@/lib/i18n';
-import { Badge, Card, cx, PageHeader } from '@/components/ui';
+import { Badge, Card, cx, PageHeader, Tabs, useTabParam, type TabDef } from '@/components/ui';
+import { ChangeHistory } from '@/components/b2b/ChangeHistory';
 import { SettingsEditor } from './PlatformSettings';
 import { ServiceReport } from './ServiceReport';
 
+type ServiceTab = 'report' | 'settings' | 'history';
 type ServicesDict = ReturnType<typeof useDict<'admin'>>['services'];
 
 /** Tab Laporan untuk layanan yang endpoint laporannya belum ada: jujur "segera hadir" + metrik yang direncanakan. */
@@ -88,16 +90,59 @@ const SUMMARY: Record<string, ComponentType<{ t: ServicesDict }>> = { downloads:
  */
 export function PlatformService() {
   const { id = '' } = useParams();
-  const t = useDict('admin').services;
+  const d = useDict('admin');
+  const t = d.services;
   const [params, setParams] = useSearchParams();
   const svc = RAVE_SERVICES.find((s) => s.id === id);
+  const hasReport = !!svc?.report;
+  const allowed: readonly ServiceTab[] = hasReport ? ['report', 'settings', 'history'] : ['settings', 'history'];
+  const [tab, setTab] = useTabParam<ServiceTab>('tab', allowed, hasReport && svc?.report !== 'soon' ? 'report' : 'settings');
   if (!svc) return <Navigate to="/admin/platform" replace />;
   const info = t.items[svc.id as keyof typeof t.items];
   const filter = svc.keys ? (d: { key: string }) => svc.keys!(d.key) : undefined;
   const Icon = svc.icon;
-  // Laporan 'soon' (endpoint belum ada) → buka Pengaturan dulu; tab Laporan tetap bisa dipilih.
-  const want = params.get('tab');
-  const tab = svc.report && want !== 'settings' && (svc.report !== 'soon' || want === 'report') ? 'report' : 'settings';
+  // Laporan 'soon' (endpoint belum ada) → default Pengaturan; tab Laporan tetap bisa dipilih.
+  const historyKey = params.get('key') ?? '';
+  const settingKeys = SETTINGS.filter((s) => svc.groups.includes(s.group) && (!svc.keys || svc.keys(s.key))).map((s) => s.key);
+  const tabs: TabDef[] = [
+    ...(hasReport
+      ? [{ id: 'report', label: d.dashTabs.report, render: () => (svc.report === 'soon' ? <ReportSoon id={svc.id} t={t} /> : <ServiceReport id={svc.reportId ?? svc.id} />) }]
+      : []),
+    {
+      id: 'settings',
+      label: d.dashTabs.settings,
+      keepMounted: true, // draf form tidak hilang saat pindah tab
+      render: () => (
+        <>
+          {svc.status === 'soon' && (
+            <>
+              <h3 className="mb-1 font-bold">{t.preparedSettings}</h3>
+              <p className="mb-4 text-sm text-b2b-muted">{t.preparedSettingsHint}</p>
+            </>
+          )}
+          <SettingsEditor key={svc.id} groups={svc.groups} filter={filter} embedded onShowHistory={(key) => setTab('history', { key })} />
+        </>
+      ),
+    },
+    {
+      id: 'history',
+      label: d.dashTabs.history,
+      render: () => (
+        <ChangeHistory
+          keys={settingKeys}
+          k={historyKey}
+          setK={(key) =>
+            setParams((p) => {
+              const n = new URLSearchParams(p);
+              if (key) n.set('key', key);
+              else n.delete('key');
+              return n;
+            }, { replace: true })
+          }
+        />
+      ),
+    },
+  ];
   const Summary = SUMMARY[svc.id];
   return (
     <div>
@@ -132,45 +177,7 @@ export function PlatformService() {
           </div>
         </Card>
       )}
-      {svc.report && (
-        <div className="mb-5 flex gap-1 border-b-2 border-b2b-line" role="tablist">
-          {(['report', 'settings'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              onClick={() =>
-                setParams(
-                  (p) => {
-                    p.set('tab', k);
-                    return p;
-                  },
-                  { replace: true },
-                )
-              }
-              className={cx('-mb-0.5 border-b-2 px-4 py-2 text-sm font-bold', tab === k ? 'border-b2b-ink text-b2b-ink' : 'border-transparent text-b2b-muted hover:text-b2b-ink')}
-            >
-              {k === 'report' ? t.tabReport : t.tabSettings}
-            </button>
-          ))}
-        </div>
-      )}
-      {tab === 'report' && svc.report === 'soon' ? (
-        <ReportSoon id={svc.id} t={t} />
-      ) : tab === 'report' && svc.report ? (
-        <ServiceReport id={svc.reportId ?? svc.id} />
-      ) : (
-        <>
-          {svc.status === 'soon' && (
-            <>
-              <h3 className="mb-1 font-bold">{t.preparedSettings}</h3>
-              <p className="mb-4 text-sm text-b2b-muted">{t.preparedSettingsHint}</p>
-            </>
-          )}
-          <SettingsEditor key={svc.id} groups={svc.groups} filter={filter} embedded />
-        </>
-      )}
+      <Tabs label={d.dashTabs.aria(info.name)} value={tab} onChange={(id) => setTab(id as ServiceTab)} tabs={tabs} />
     </div>
   );
 }
