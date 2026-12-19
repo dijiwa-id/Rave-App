@@ -16,6 +16,8 @@ export const INSIGHTS_STATEMENT_TIMEOUT_MS = 5000;
 /** Batas panggilan platform → service (ms) dan umur cache (ms). */
 export const INSIGHTS_FETCH_TIMEOUT_MS = 3000;
 export const INSIGHTS_CACHE_TTL_MS = 10 * 60_000;
+/** Cache negatif: bagian yang gagal tidak dicoba ulang selama ini. */
+export const INSIGHTS_NEGATIVE_TTL_MS = 20_000;
 
 export interface Cell {
   key: string;
@@ -32,6 +34,43 @@ export function foldSmallCells<T extends { count: number }>(cells: T[], k: numbe
   }
   kept.sort((a, b) => b.count - a.count);
   return { kept, other };
+}
+
+/** Pembulatan kelipatan 5 untuk `unknown`/`*_other` (menyulitkan pengurangan total − sel); hasil tetap ≥ k bila x > 0. */
+export function roundNoise(x: number, k: number = INSIGHTS_K_MIN): number {
+  if (x <= 0) return 0;
+  const r = Math.round(x / 5) * 5;
+  return r >= k ? r : Math.ceil(k / 5) * 5;
+}
+
+/** Hitungan 0 atau ≥ k; 0 < x < k → null (klien menampilkan "< k"). */
+export const nullIfSmall = (x: number, k: number = INSIGHTS_K_MIN): number | null => (x > 0 && x < k ? null : x);
+
+/**
+ * Suppresi sel kecil BESERTA komplemennya. Sel < k dan `unknown` kecil digabung; setiap nilai yang terlihat sebagai residu
+ * (`other`, `unknown`) adalah 0 atau ≥ k, sehingga tidak dapat dikurangkan dari total untuk menyingkap sel kecil:
+ * - 0 < unknown < k → dilebur ke `other` (unknown = 0);
+ * - 0 < other < k → sel terlihat terkecil dilebur ke `other` sampai ≥ k; bila seluruh data pun < k → `other = null`.
+ * `other`/`unknown` yang tampil dibulatkan ke kelipatan 5 (tetap ≥ k).
+ */
+export function suppressGroup<T extends { count: number }>(cells: T[], unknown = 0, k: number = INSIGHTS_K_MIN): { kept: T[]; other: number | null; unknown: number } {
+  const { kept, other: small } = foldSmallCells(cells, k);
+  let other = small;
+  let u = unknown;
+  if (u > 0 && u < k) {
+    other += u;
+    u = 0;
+  }
+  while (other > 0 && other < k && kept.length) other += kept.pop()!.count; // kept urut menurun → pop = terkecil
+  if (other > 0 && other < k) return { kept, other: null, unknown: roundNoise(u, k) };
+  return { kept, other: roundNoise(other, k), unknown: roundNoise(u, k) };
+}
+
+/** fill_rate (2 desimal) hanya bila jumlah terisi maupun komplemennya 0 atau ≥ k — selain itu null. */
+export function fillRate(filled: number, total: number, k: number = INSIGHTS_K_MIN): number | null {
+  if (total <= 0) return null;
+  if ((filled > 0 && filled < k) || (total - filled > 0 && total - filled < k)) return null;
+  return Math.round((filled * 100) / total) / 100;
 }
 
 /** Tipe minimal yang dibutuhkan agar domain tidak bergantung pada `pg`. */
@@ -70,9 +109,9 @@ export type Series = { date: string; value: number }[];
 
 // ---------------- Ringkasan (B1) ----------------
 export interface IamSummary {
-  users: { total: number; new_in_range: number; by_role: Record<string, number>; signups: Series };
+  users: { total: number; new_in_range: number; /** null = < k (disembunyikan) */ by_role: Record<string, number | null>; signups: Series };
   active: { dau: number; wau: number; mau: number; series: Series; series_days: number };
-  premium: { active: number; by_type: Record<string, number> };
+  premium: { active: number; by_type: Record<string, number | null> };
   pro_orgs_active: number;
   queues: { kyc_pending: number };
 }
@@ -93,6 +132,8 @@ export interface FinanceSummary {
   /** Invoice PAID dalam rentang per tujuan (kotor = amount; fee = fee_amount platform). SUBSCRIPTION dikecualikan (sudah di atas). */
   invoices_paid: Record<string, { count: number; gross: number; fee: number }>;
   platform_fees: number;
+  /** Tiket (ACTUAL, basis kas): refund COMPLETED dalam rentang (tanggal refund) & fee layanan platform neto refund fee. */
+  ticket: { refunds: number; refunds_count: number; service_fee_gross: number; service_fee_refunded: number; service_fee: number };
 }
 export interface TicketingSummary {
   tickets_sold: { in_range: number; series: Series };
@@ -107,27 +148,39 @@ export interface CatalogSummary {
 }
 export interface BookingSummary {
   bookings: { created_in_range: number; active: number; settled: number };
-  contracted_value: number;
+  /** Snapshot (bukan per rentang, bukan uang masuk): Σ agreed_fee booking yang sudah terkunci. */
+  booking_contracted_value_snapshot: number;
   queues: { disputes_open: number; disputes_escalated: number };
 }
 
 // ---------------- Demografi (B2) ----------------
 export interface DemoCell {
   key: string;
-  count: number;
+  /** null = < k (disembunyikan; tampilkan "< k"). */
+  count: number | null;
+  below_k?: true;
+}
+/** `other`: 0 atau ≥ k, dibulatkan kelipatan 5; null = seluruh data < k. */
+export interface DemoGroup {
+  cells: DemoCell[];
+  other: number | null;
 }
 export interface IamDemographics {
   k: number;
   users_total: number;
   provinces: { code: string; name: string; count: number }[];
-  provinces_other: number;
+  provinces_other: number | null;
+  /** Kota kosong/tak dikenali; 0 atau ≥ k, kelipatan 5. */
   unknown: number;
-  cities: DemoCell[];
-  cities_other: number;
-  age: { fill_rate: number; cells: DemoCell[]; other: number };
-  gender: { fill_rate: number; cells: DemoCell[]; other: number };
-  locale: { cells: DemoCell[]; other: number };
-  signup_method: { cells: DemoCell[]; other: number };
+  /** Kunci = nama kanonik kamus (geo-id.ts), bukan teks pengguna. */
+  cities: { key: string; label: string; count: number }[];
+  cities_other: number | null;
+  /** fill_rate null bila terisi/komplemen < k. */
+  age: DemoGroup & { fill_rate: number | null };
+  gender: DemoGroup & { fill_rate: number | null };
+  locale: DemoGroup;
+  signup_method: DemoGroup;
+  /** count null = < k. */
   org_types: DemoCell[];
   /** Titik heatmap: pusat KOTA (kamus statis, 2 desimal), weight = jumlah pengguna; hanya titik ≥ k. Bukan geolokasi pengguna. */
   heat: HeatPoint[];
@@ -159,5 +212,6 @@ export interface FinanceAnalytics {
 }
 export interface TicketingAnalytics {
   orders: { created: number; paid: number; rate: number | null };
-  tickets_by_city: { key: string; tickets: number }[];
+  /** tickets null = < k. */
+  tickets_by_city: { key: string; tickets: number | null; below_k?: true }[];
 }

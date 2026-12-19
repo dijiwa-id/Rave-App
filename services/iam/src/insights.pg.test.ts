@@ -65,51 +65,107 @@ describe.skipIf(!PG_URL)('insights — iam (Postgres asli)', () => {
 
   const demo = async () => (await app.inject({ method: 'GET', url: '/internal/insights/demographics', headers: await asService() })).json();
 
-  it('demografi: sel < k digabung ke "Lainnya"; tanpa data pribadi', async () => {
-    await addUsers(INSIGHTS_K_MIN + 2, { city: 'Kota Bandung', gender: 'female', birth: '1998-05-05', locale: 'id' });
-    await addUsers(INSIGHTS_K_MIN, { city: 'bandung', gender: 'male', birth: '1990-01-01', locale: 'id' }); // varian penulisan → digabung ke Bandung
-    await addUsers(3, { city: 'Medan', gender: 'other', birth: '1970-01-01', locale: 'en', provider: 'google' }); // < k
+  /** Semua residu/sel demografi harus 0, ≥ k, atau null — tidak boleh ada angka kecil yang dapat dikurangkan dari total. */
+  const assertNoSmall = (body: any) => {
+    const ok = (x: unknown) => x === null || x === 0 || (typeof x === 'number' && x >= INSIGHTS_K_MIN);
+    expect(ok(body.provinces_other)).toBe(true);
+    expect(ok(body.cities_other)).toBe(true);
+    expect(ok(body.unknown)).toBe(true);
+    for (const c of [...body.provinces, ...body.cities, body.age.cells, body.gender.cells, body.locale.cells, body.signup_method.cells, body.org_types].flat()) expect(ok(c.count), JSON.stringify(c)).toBe(true);
+    for (const g of [body.age, body.gender, body.locale, body.signup_method]) expect(ok(g.other)).toBe(true);
+    for (const h of body.heat) expect(h.weight).toBeGreaterThanOrEqual(INSIGHTS_K_MIN);
+  };
+
+  it('demografi: sel kecil + komplemen disuppresi; kunci kota kanonik; tanpa data pribadi', async () => {
+    await addUsers(12, { city: 'Kota Bandung', gender: 'female', birth: '1998-05-05', locale: 'id' });
+    await addUsers(10, { city: 'Bandung Jawa Barat', gender: 'male', birth: '1990-01-01', locale: 'id' }); // varian → kunci kanonik "bandung"
+    await addUsers(14, { city: 'surabaya', locale: 'en', provider: 'google' });
+    await addUsers(3, { city: 'Medan', gender: 'other', birth: '1970-01-01', locale: 'en' }); // < k
     await addUsers(2, { city: 'Palembang', gender: 'male' }); // < k
-    await addUsers(4, { city: 'Lainnya' }); // tidak dikenali → unknown
+    await addUsers(4, { city: 'Lainnya' }); // tak dikenali → unknown
     await addUsers(5, { city: null });
-    const total = INSIGHTS_K_MIN * 2 + 2 + 3 + 2 + 4 + 5;
     const body = await demo();
     expect(body.k).toBe(INSIGHTS_K_MIN);
-    expect(body.users_total).toBe(total);
-    expect(body.provinces).toEqual([{ code: '32', name: 'Jawa Barat', count: INSIGHTS_K_MIN * 2 + 2 }]);
-    expect(body.provinces_other).toBe(5); // Medan 3 + Palembang 2
-    expect(body.unknown).toBe(9); // Lainnya 4 + tanpa kota 5
-    expect(body.cities).toEqual([{ key: 'bandung', count: INSIGHTS_K_MIN * 2 + 2 }]);
-    expect(body.cities_other).toBe(5);
-    // Umur: 2 sel terisi ≥ k (1998 → 18-24/25-34 tergantung tahun; cukup periksa total + sel kecil tergabung)
-    expect(body.age.cells.every((c: any) => c.count >= INSIGHTS_K_MIN)).toBe(true);
-    expect(body.age.cells.reduce((a: number, c: any) => a + c.count, 0) + body.age.other).toBe(INSIGHTS_K_MIN * 2 + 2 + 3);
-    expect(body.age.fill_rate).toBeCloseTo((INSIGHTS_K_MIN * 2 + 2 + 3) / total, 3);
-    expect(body.gender.cells.every((c: any) => c.count >= INSIGHTS_K_MIN)).toBe(true);
-    expect(body.gender.other).toBe(3); // other:3 digabung; male 10+2=12 (≥k), female 12
-    expect(body.signup_method.cells).toEqual([{ key: 'email', count: total - 3 }]);
-    expect(body.signup_method.other).toBe(3); // google:3
-    expect(body.locale.cells.find((c: any) => c.key === 'id')?.count).toBe(INSIGHTS_K_MIN * 2 + 2);
-    // Heatmap: hanya titik ≥ k (Bandung); Medan(3)/Palembang(2) tidak muncul; koordinat = pusat kota statis 2 desimal
-    expect(body.heat).toEqual([{ lat: -6.91, lng: 107.61, weight: INSIGHTS_K_MIN * 2 + 2, label: 'Bandung' }]);
+    expect(body.users_total).toBe(50);
+    // provinsi: Jabar 22 & Jatim 14 terlihat; Sumut 3 + Sumsel 2 = 5 (< k) dan unknown 9 (< k) dilebur → 14 → dibulatkan 15; unknown 0
+    expect(body.provinces).toEqual([{ code: '32', name: 'Jawa Barat', count: 22 }, { code: '35', name: 'Jawa Timur', count: 14 }]);
+    expect(body.provinces_other).toBe(15);
+    expect(body.unknown).toBe(0);
+    // kota: residu 5 < k → sel terlihat terkecil (surabaya 14) ikut dilebur → 19 → 20
+    expect(body.cities).toEqual([{ key: 'bandung', label: 'Bandung', count: 22 }]);
+    expect(body.cities_other).toBe(20);
+    expect(body.heat).toEqual([{ lat: -6.91, lng: 107.61, weight: 22, label: 'Bandung' }]);
+    expect(body.age.fill_rate).toBe(0.5);
+    expect(body.age.other).toBe(15); // 1970 (3) + sel terkecil
+    expect(body.gender.fill_rate).toBe(0.54);
+    expect(body.gender.cells).toHaveLength(1);
+    expect(body.gender.other).toBe(15);
+    expect(body.signup_method.cells.map((c: any) => [c.key, c.count]).sort()).toEqual([['email', 36], ['google', 14]]);
+    expect(body.locale.cells.map((c: any) => [c.key, c.count]).sort()).toEqual([['en', 17], ['id', 22], ['unset', 11]]);
+    assertNoSmall(body);
     const raw = JSON.stringify(body);
-    expect(raw).not.toMatch(/rahasia|Nama Rahasia|@contoh\.test|subj-|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/);
+    expect(raw).not.toMatch(/rahasia|@contoh\.test|subj-|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}|kota bandung|lainnya/i);
   });
 
-  it('heatmap: varian penulisan sekoordinat digabung sebelum ambang; label kota terbesar', async () => {
+  it('fill_rate null bila komplemen < k (tak dapat diturunkan dari total)', async () => {
+    await addUsers(45, { city: 'Jakarta', gender: 'female', birth: '1995-01-01' });
+    await addUsers(5, { city: 'Jakarta' }); // 5 tanpa gender/umur
+    const body = await demo();
+    expect(body.gender.fill_rate).toBeNull();
+    expect(body.age.fill_rate).toBeNull();
+    assertNoSmall(body);
+  });
+
+  it('teks bebas kota tidak pernah keluar & kota hanya nama provinsi tidak jadi sel kota', async () => {
+    await addUsers(15, { city: 'Jl. Merdeka 5, rumah Pak Budi' });
+    await addUsers(12, { city: 'Jawa Barat' });
+    await addUsers(11, { city: 'jogja' });
+    const body = await demo();
+    expect(JSON.stringify(body)).not.toMatch(/merdeka|budi/i);
+    expect(body.provinces.map((p: any) => p.code).sort()).toEqual(['32', '34']);
+    expect(body.cities).toEqual([{ key: 'yogyakarta', label: 'Yogyakarta', count: 11 }]);
+    expect(body.unknown).toBe(15);
+  });
+
+  it('heatmap: varian penulisan sekoordinat digabung sebelum ambang', async () => {
     await addUsers(6, { city: 'Jogja' });
     await addUsers(5, { city: 'Kota Yogyakarta' }); // 6+5 ≥ k setelah digabung
-    await addUsers(INSIGHTS_K_MIN - 1, { city: 'Semarang' }); // di bawah k
+    await addUsers(10, { city: 'Semarang' });
     const body = await demo();
-    expect(body.heat).toEqual([{ lat: -7.8, lng: 110.36, weight: 11, label: 'Jogja' }]);
+    expect(body.heat).toEqual([{ lat: -7.8, lng: 110.36, weight: 11, label: 'Yogyakarta' }, { lat: -6.97, lng: 110.42, weight: 10, label: 'Semarang' }]);
+    assertNoSmall(body);
   });
 
-  it('ambang tepat: sel = k tampil, k-1 digabung', async () => {
+  it('ambang tepat: sel = k tampil; residu gabungan ≥ k', async () => {
     await addUsers(INSIGHTS_K_MIN, { city: 'Surabaya' });
-    await addUsers(INSIGHTS_K_MIN - 1, { city: 'Makassar' });
+    await addUsers(INSIGHTS_K_MIN, { city: 'Makassar' });
+    await addUsers(INSIGHTS_K_MIN - 1, { city: 'Medan' });
+    await addUsers(1, { city: 'Palembang' });
     const body = await demo();
-    expect(body.provinces.map((p: any) => p.code)).toEqual(['35']);
-    expect(body.provinces_other).toBe(INSIGHTS_K_MIN - 1);
+    expect(body.provinces.map((p: any) => p.code).sort()).toEqual(['35', '73']);
+    expect(body.provinces_other).toBe(10);
+    assertNoSmall(body);
+  });
+
+  it('seluruh pengguna < k → tidak ada angka kecil (other null)', async () => {
+    await addUsers(3, { city: 'Medan' });
+    const body = await demo();
+    expect(body.provinces).toEqual([]);
+    expect(body.provinces_other).toBeNull();
+    expect(body.heat).toEqual([]);
+  });
+
+  it('org_types: hitungan kecil → null + below_k', async () => {
+    for (let i = 0; i < 12; i++) await q(`INSERT INTO orgs (id, type, name, slug) VALUES (gen_random_uuid(), 'ARTIST', 'a' || $1::text, 'a-' || $1::text)`, [i]);
+    await q(`INSERT INTO orgs (id, type, name, slug) VALUES (gen_random_uuid(), 'VENUE', 'v', 'v-1')`);
+    const body = await demo();
+    expect(body.org_types).toEqual([{ key: 'artist', count: 12 }, { key: 'venue', count: null, below_k: true }]);
+  });
+
+  it('ambang tepat tanpa residu: tidak ada sel', async () => {
+    const body = await demo();
+    expect(body.users_total).toBe(0);
+    assertNoSmall(body);
   });
 
   it('ringkasan: DAU/WAU/MAU dari refresh token, pengguna baru, peran, antrean; tanpa PII', async () => {
@@ -133,9 +189,10 @@ describe.skipIf(!PG_URL)('insights — iam (Postgres asli)', () => {
     expect([b.active.dau, b.active.wau, b.active.mau]).toEqual([1, 2, 3]);
     expect(b.users.total).toBe(6);
     expect(b.users.new_in_range).toBe(5);
-    expect(b.users.by_role.promotor).toBe(1);
-    expect(b.users.by_role.listener_only).toBe(5);
-    expect(b.premium).toEqual({ active: 1, by_type: { INDIVIDUAL: 1 } });
+    expect(b.users.by_role.promotor).toBeNull(); // 1 < k
+    expect(b.users.by_role.listener_only).toBeNull(); // 5 < k
+    expect(b.users.by_role.admin).toBe(0);
+    expect(b.premium).toEqual({ active: 1, by_type: { INDIVIDUAL: null } });
     expect(b.users.signups).toHaveLength(7);
     expect(b.users.signups.reduce((a: number, p: any) => a + p.value, 0)).toBe(5);
     expect(JSON.stringify(b)).not.toMatch(/rahasia|@contoh\.test/);

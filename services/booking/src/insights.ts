@@ -23,7 +23,7 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
         [days],
       );
       const [d] = await q(`SELECT count(*) FILTER (WHERE status='OPEN')::int AS open, count(*) FILTER (WHERE status='OPEN' AND escalated_at IS NOT NULL)::int AS escalated FROM disputes`);
-      return { bookings: { created_in_range: r.created, active: r.active, settled: r.settled }, contracted_value: Number(r.contracted), queues: { disputes_open: d.open, disputes_escalated: d.escalated } };
+      return { bookings: { created_in_range: r.created, active: r.active, settled: r.settled }, booking_contracted_value_snapshot: Number(r.contracted), queues: { disputes_open: d.open, disputes_escalated: d.escalated } };
     });
   });
 }

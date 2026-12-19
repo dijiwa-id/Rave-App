@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   INSIGHT_RANGES,
   INSIGHTS_CACHE_TTL_MS,
+  INSIGHTS_NEGATIVE_TTL_MS,
   INSIGHTS_FETCH_TIMEOUT_MS,
   INSIGHTS_K_MIN,
   type CatalogEntities,
@@ -38,6 +39,26 @@ export const realFetcher: InsightFetcher = async (service, path) => {
   return r.json();
 };
 
+/**
+ * Definisi KPI uang & pengguna aktif — dikirim di respons agar UI/ekspor tidak salah tafsir.
+ * Semua uang: IDR utuh, basis KAS (saat dibayar/diselesaikan; bukan MRR/pendapatan diakui), jendela GESER N hari (bukan bulan
+ * kalender), belum dikurangi biaya Midtrans/diskon. `label`: ACTUAL = dari catatan transaksi; ESTIMATED = perkiraan.
+ */
+export const DEFINITIONS = {
+  currency: 'IDR',
+  common: 'Basis kas pada saat dibayar; jendela geser N hari (7/30/90) dari sekarang, bukan bulan kalender; tidak dikurangi biaya Midtrans atau diskon; bukan MRR/pendapatan diakui.',
+  kpis: {
+    subscription_revenue_net: { label: 'ACTUAL', formula: 'Σ premium_orders.dpp + Σ (pro_orders.total − ppn), status PAID, paid_at dalam rentang', note: 'Neto PPN; sama dengan laporan Premium & Pro. Pesanan komplimen Pro (total 0) bernilai 0.' },
+    ticket_gmv_gross: { label: 'ACTUAL', formula: 'Σ orders.total berstatus PAID atau REFUNDED dengan paid_at dalam rentang', note: 'Kotor sejati (belum dikurangi refund). Jangan dijumlahkan dengan finance.invoices_paid.TICKET_ORDER — itu angka yang sama dari sisi invoice.' },
+    ticket_refunds: { label: 'ACTUAL', formula: 'Σ finance.refunds.amount purpose TICKET_ORDER, status COMPLETED, completed_at dalam rentang', note: 'Berdasarkan tanggal refund selesai; dapat merujuk order yang dibayar sebelum rentang.' },
+    ticket_gmv_net: { label: 'ACTUAL', formula: 'ticket_gmv_gross − ticket_refunds', note: 'Angka utama GMV tiket; null bila ticketing atau finance tidak tersedia.' },
+    ticket_service_fee: { label: 'ACTUAL', formula: 'Σ invoices.fee_amount TICKET_ORDER PAID dalam rentang − Σ refunds.fee_amount COMPLETED dalam rentang', note: 'Pendapatan RAVE dari biaya layanan tiket (kas, neto refund fee).' },
+    booking_contracted_value_snapshot: { label: 'ESTIMATED', formula: 'Σ bookings.agreed_fee pada status terkunci (BOOKED … SETTLED)', note: 'Snapshot saat ini — BUKAN per rentang dan BUKAN uang masuk; uang masuk booking ada di finance.invoices_paid.' },
+    dau_wau_mau: { label: 'ACTUAL', formula: 'pengguna unik dengan refresh token baru dalam 1/7/30 hari', note: 'Retensi token 37 hari; deret harian dari daily_active.' },
+    listeners_mau: { label: 'ACTUAL', formula: 'pengguna unik dengan qualified stream (bukan mencurigakan) 30 hari' },
+  },
+} as const;
+
 interface Entry {
   value: unknown;
   at: number;
@@ -50,8 +71,10 @@ type Log = { warn: (o: object, m: string) => void };
  * - Permintaan bersamaan untuk kunci yang sama berbagi satu panggilan (single-flight) → dasbor yang dibuka banyak tab tak melipatgandakan kueri.
  * - Jumlah kunci terbatas (bagian × 3 rentang) sehingga memori tak tumbuh.
  */
-export function createInsights(deps: { fetcher: InsightFetcher; ttlMs?: number; timeoutMs?: number; now?: () => number; log?: Log }) {
+export function createInsights(deps: { fetcher: InsightFetcher; ttlMs?: number; negativeTtlMs?: number; timeoutMs?: number; now?: () => number; log?: Log }) {
   const ttl = deps.ttlMs ?? INSIGHTS_CACHE_TTL_MS;
+  const negTtl = deps.negativeTtlMs ?? INSIGHTS_NEGATIVE_TTL_MS;
+  const failures = new Map<string, { at: number; service: string }>();
   const timeoutMs = deps.timeoutMs ?? INSIGHTS_FETCH_TIMEOUT_MS;
   const now = deps.now ?? Date.now;
   const cache = new Map<string, Entry>();
@@ -70,12 +93,16 @@ export function createInsights(deps: { fetcher: InsightFetcher; ttlMs?: number; 
   async function section<T>(key: string, service: string, load: () => Promise<T>): Promise<{ value: T | null; at: number | null; failed: string | null }> {
     const hit = cache.get(key);
     if (hit && now() - hit.at < ttl) return { value: hit.value as T, at: hit.at, failed: null };
+    // Cache negatif singkat: service yang sedang gagal tidak dihantam ulang tiap muat dasbor (tiap percobaan menunggu timeout 3 dtk).
+    const bad = failures.get(key);
+    if (bad && now() - bad.at < negTtl) return { value: null, at: null, failed: bad.service };
     let p = inflight.get(key);
     if (!p) {
       p = withTimeout(service, load())
         .then((value) => {
           const e = { value, at: now() };
           cache.set(key, e);
+          failures.delete(key);
           return e;
         })
         .finally(() => inflight.delete(key));
@@ -86,6 +113,7 @@ export function createInsights(deps: { fetcher: InsightFetcher; ttlMs?: number; 
       return { value: e.value as T, at: e.at, failed: null };
     } catch (e: any) {
       const svc = e instanceof InsightError ? e.service : service;
+      failures.set(key, { at: now(), service: svc });
       deps.log?.warn({ service: svc, key, err: String(e?.message ?? e) }, 'insights: bagian gagal — dikembalikan sebagian');
       return { value: null, at: null, failed: svc };
     }
@@ -110,12 +138,7 @@ export function createInsights(deps: { fetcher: InsightFetcher; ttlMs?: number; 
     return {
       range,
       ...meta([iam, playback, finance, ticketing, catalog, booking]),
-      definitions: {
-        currency: 'IDR',
-        revenue: 'subscription_revenue_net = Σ premium_orders.dpp + Σ (pro_orders.total − ppn), pesanan PAID dalam rentang (neto PPN; sama dengan laporan Premium & Pro). subscription_billed_gross termasuk PPN.',
-        gmv: 'ticketing.gmv_gross = Σ orders.total PAID (kotor, belum dikurangi refund). finance.invoices_paid = invoice PAID per tujuan (gross = amount, fee = service fee platform).',
-        active_users: 'DAU/WAU/MAU = pengguna unik dengan refresh token baru dalam 1/7/30 hari (retensi tabel 37 hari → deret aktif maks 30 hari). listeners_mau = pengguna unik dengan qualified stream (bukan mencurigakan) 30 hari.',
-      },
+      definitions: DEFINITIONS,
       kpis: {
         users_total: I?.users?.total ?? null,
         users_new: I?.users?.new_in_range ?? null,
@@ -128,6 +151,9 @@ export function createInsights(deps: { fetcher: InsightFetcher; ttlMs?: number; 
         pro_active: F?.active?.pro ?? I?.pro_orgs_active ?? null,
         subscription_revenue_net: F?.subscription_revenue_net ?? null,
         ticket_gmv_gross: T?.gmv_gross?.in_range ?? null,
+        ticket_refunds: F?.ticket?.refunds ?? null,
+        ticket_gmv_net: T?.gmv_gross && F?.ticket ? T.gmv_gross.in_range - F.ticket.refunds : null,
+        ticket_service_fee: F?.ticket?.service_fee ?? null,
         tickets_sold: T?.tickets_sold?.in_range ?? null,
         events_upcoming: T?.events?.upcoming ?? null,
         releases_new: C?.releases_new_in_range ?? null,
@@ -183,7 +209,7 @@ export function createInsights(deps: { fetcher: InsightFetcher; ttlMs?: number; 
     return { range, ...meta([content, checkout, ticketing]), content: content.value, checkout: checkout.value?.checkout ?? null, ticketing: ticketing.value };
   }
 
-  return { summary, demographics, analytics, clear: () => cache.clear(), size: () => cache.size };
+  return { summary, demographics, analytics, clear: () => (cache.clear(), failures.clear()), size: () => cache.size };
 }
 
 const RangeQ = z.object({ range: z.enum(INSIGHT_RANGES).default('30d') });
@@ -193,6 +219,10 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
   const ins = createInsights({ fetcher: realFetcher, log: app.log });
   app.register(async (a) => {
     a.addHook('preHandler', requireSuperAdmin);
+    // Data bisnis/pengguna: tidak boleh disimpan cache browser/proxy (cache server-side sudah ada di createInsights).
+    a.addHook('onSend', async (_req, reply) => {
+      reply.header('cache-control', 'no-store');
+    });
     a.get('/v1/admin/platform/insights/summary', async (req) => ins.summary(RangeQ.parse(req.query ?? {}).range));
     a.get('/v1/admin/platform/insights/analytics', async (req) => ins.analytics(RangeQ.parse(req.query ?? {}).range));
     a.get('/v1/admin/platform/insights/demographics', async (req) => {

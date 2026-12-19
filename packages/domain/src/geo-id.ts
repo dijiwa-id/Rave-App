@@ -114,16 +114,30 @@ const INDEX: Map<string, string> = (() => {
   return m;
 })();
 
+const PROVINCE_KEYS = PROVINCES.map((p) => normalizePlace(p.name)).sort((a, b) => b.length - a.length);
+
+/**
+ * Kandidat kunci pencarian dari teks bebas, berurutan: tiap bagian (dipisah koma/garis miring/titik koma/kurung), lalu
+ * bagian itu tanpa akhiran nama provinsi ("bandung jawa barat" → "bandung"). Maks. 120 karakter dibaca.
+ */
+function candidates(raw: string): string[] {
+  const out: string[] = [];
+  for (const p of raw.slice(0, 120).split(/[,/;()]/).map(normalizePlace).filter(Boolean)) {
+    out.push(p);
+    for (const pk of PROVINCE_KEYS) if (p.length > pk.length + 1 && p.endsWith(' ' + pk)) out.push(p.slice(0, -pk.length - 1));
+  }
+  return out;
+}
+
 /**
  * Kode provinsi BPS untuk teks kota bebas ("Bandung", "Kota Bandung, Jawa Barat", "kab. sleman", "Jogja"), atau null
- * bila tidak dikenali ("Lainnya", kosong, nama luar negeri). Bagian setelah koma/garis miring dicoba bila bagian pertama gagal,
- * sehingga "Lembang, Jawa Barat" tetap terpetakan.
+ * bila tidak dikenali ("Lainnya", kosong, nama luar negeri). Bagian setelah koma/garis miring dan akhiran provinsi dicoba
+ * sehingga "Lembang, Jawa Barat" / "Bandung Jawa Barat" tetap terpetakan.
  */
 export function provinceCodeForCity(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  const parts = raw.slice(0, 120).split(/[,/;()]/).map(normalizePlace).filter(Boolean);
-  for (const p of parts) {
-    const hit = INDEX.get(p);
+  for (const c of candidates(raw)) {
+    const hit = INDEX.get(c);
     if (hit) return hit;
   }
   return null;
@@ -183,12 +197,33 @@ const COORDS: Record<string, LatLng> = {
 /** Koordinat pusat kota untuk teks kota profil, atau null bila kota tidak ada di kamus (tidak dipetakan). */
 export function cityCoords(raw: string | null | undefined): LatLng | null {
   if (!raw) return null;
-  for (const part of raw.slice(0, 120).split(/[,/;()]/).map(normalizePlace).filter(Boolean)) {
-    const c = COORDS[part];
-    if (c) return c;
+  for (const c of candidates(raw)) {
+    const hit = COORDS[c];
+    if (hit) return hit;
   }
   return null;
 }
+
+// Nama kanonik: alias yang berkoordinat sama ("jogja"/"yogya"/"yogyakarta") memakai nama pertama kamus.
+const CANON_BY_COORD = new Map<string, string>();
+for (const [name, [lat, lng]] of Object.entries(COORDS)) if (!CANON_BY_COORD.has(`${lat},${lng}`)) CANON_BY_COORD.set(`${lat},${lng}`, name);
+
+/**
+ * Kunci KANONIK kota dari kamus (bukan teks pengguna): "Kota Bandung", "bandung, jabar", "Bandung Jawa Barat" → "bandung";
+ * "Jogja" → "yogyakarta". null bila bukan kota berkoordinat dalam kamus (termasuk hanya nama provinsi atau kota kecil tanpa titik) → dihitung "unknown".
+ * Hasil selalu salah satu string kamus, sehingga teks bebas tidak pernah sampai ke respons.
+ */
+export function canonicalCity(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  for (const c of candidates(raw)) {
+    const k = COORDS[c];
+    if (k) return CANON_BY_COORD.get(`${k[0]},${k[1]}`) ?? c;
+  }
+  return null;
+}
+
+/** Label tampilan (huruf kapital awal kata) untuk kunci kanonik. */
+export const cityLabel = (canon: string): string => canon.replace(/\b\p{L}/gu, (m) => m.toUpperCase());
 
 /** Hanya untuk uji sanitasi kamus. */
 export const CITY_COORDS_FOR_TEST: Readonly<Record<string, LatLng>> = COORDS;

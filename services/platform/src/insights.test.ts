@@ -1,16 +1,16 @@
 // Dasbor Super Admin (#120): agregator platform (cache, partial/timeout, single-flight, entitas publik) + otorisasi rute.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { INSIGHTS_CACHE_TTL_MS, INSIGHTS_K_MIN } from '@rave/domain/insights';
+import { INSIGHTS_CACHE_TTL_MS, INSIGHTS_K_MIN, INSIGHTS_NEGATIVE_TTL_MS } from '@rave/domain/insights';
 import { asService, fakeDb, authAs, testApp } from '@rave/service-kit/testing';
 import { createInsights, insightRoutes, type InsightFetcher } from './insights.js';
 
 const SUMMARY: Record<string, unknown> = {
   iam: { users: { total: 100, new_in_range: 7, by_role: {}, signups: [] }, active: { dau: 5, wau: 20, mau: 50, series: [], series_days: 30 }, premium: { active: 3, by_type: {} }, pro_orgs_active: 1, queues: { kyc_pending: 2 } },
   playback: { listeners_mau: 40, streams: { in_range: 900, series: [] } },
-  finance: { currency: 'IDR', subscription_revenue_net: 1_000_000, premium_net: 400_000, pro_net: 600_000, subscription_billed_gross: 1_110_000, revenue_series: [], active: { premium: 4, pro: 2 }, invoices_paid: {}, platform_fees: 0 },
+  finance: { currency: 'IDR', subscription_revenue_net: 1_000_000, premium_net: 400_000, pro_net: 600_000, subscription_billed_gross: 1_110_000, revenue_series: [], active: { premium: 4, pro: 2 }, invoices_paid: {}, platform_fees: 0, ticket: { refunds: 700_000, refunds_count: 3, service_fee_gross: 250_000, service_fee_refunded: 10_000, service_fee: 240_000 } },
   ticketing: { tickets_sold: { in_range: 12, series: [] }, gmv_gross: { in_range: 5_000_000 }, events: { upcoming: 3, published: 4 } },
   catalog: { artists: 9, tracks_live: 30, releases_new_in_range: 2, queues: { releases_in_review: 1 } },
-  booking: { bookings: { created_in_range: 1, active: 2, settled: 3 }, contracted_value: 0, queues: { disputes_open: 1, disputes_escalated: 0 } },
+  booking: { bookings: { created_in_range: 1, active: 2, settled: 3 }, booking_contracted_value_snapshot: 0, queues: { disputes_open: 1, disputes_escalated: 0 } },
 };
 const okFetcher = (calls: string[] = []): InsightFetcher => async (svc, path) => {
   calls.push(`${svc}${path}`);
@@ -23,29 +23,41 @@ describe('agregator insights', () => {
     const r = await createInsights({ fetcher: okFetcher() }).summary('30d');
     expect(r.partial).toEqual([]);
     expect(r.kpis).toMatchObject({ users_total: 100, dau: 5, mau: 50, listeners_mau: 40, subscription_revenue_net: 1_000_000, ticket_gmv_gross: 5_000_000, kyc_pending: 2, disputes_open: 1 });
-    expect(r.definitions.revenue).toMatch(/neto PPN/);
+    expect(r.kpis).toMatchObject({ ticket_refunds: 700_000, ticket_gmv_net: 4_300_000, ticket_service_fee: 240_000 });
+    expect(r.definitions.kpis.subscription_revenue_net.note).toMatch(/Neto PPN/);
+    expect(r.definitions.common).toMatch(/basis kas/i);
+    expect(r.definitions.common).toMatch(/jendela geser/i);
+    expect(r.definitions.kpis.ticket_gmv_gross.note).toMatch(/Jangan dijumlahkan/);
+    expect(r.definitions.kpis.booking_contracted_value_snapshot.label).toBe('ESTIMATED');
+    expect(JSON.stringify(r.booking)).toContain('booking_contracted_value_snapshot');
   });
 
-  it('satu service gagal → bagian null + partial; bagian lain tetap; kegagalan tidak di-cache', async () => {
+  it('satu service gagal → bagian null + partial; bagian lain tetap; cache negatif 20 dtk lalu dicoba lagi', async () => {
     let down = true;
+    let t = 5_000_000;
     const calls: string[] = [];
     const f: InsightFetcher = async (svc, path) => {
       calls.push(svc);
       if (svc === 'finance' && down) throw new Error('HTTP 500');
       return okFetcher()(svc, path);
     };
-    const ins = createInsights({ fetcher: f });
+    const ins = createInsights({ fetcher: f, now: () => t });
     const a = await ins.summary('7d');
     expect(a.partial).toEqual(['finance']);
     expect(a.finance).toBeNull();
     expect(a.kpis.subscription_revenue_net).toBeNull();
+    expect(a.kpis.ticket_gmv_net).toBeNull(); // net butuh finance
     expect(a.kpis.premium_active).toBe(3); // jatuh kembali ke iam
     expect(a.iam).not.toBeNull();
     down = false;
     const b = await ins.summary('7d');
-    expect(b.partial).toEqual([]); // finance dicoba lagi (tidak ada cache galat)
-    expect(b.finance).not.toBeNull();
-    expect(calls.filter((c) => c === 'iam')).toHaveLength(1); // iam dari cache
+    expect(b.partial).toEqual(['finance']); // cache negatif: finance tidak dihantam ulang
+    expect(calls.filter((c) => c === 'finance')).toHaveLength(1);
+    t += INSIGHTS_NEGATIVE_TTL_MS + 1;
+    const c = await ins.summary('7d');
+    expect(c.partial).toEqual([]);
+    expect(c.finance).not.toBeNull();
+    expect(calls.filter((c) => c === 'iam')).toHaveLength(1); // iam dari cache positif
   });
 
   it('timeout: service menggantung tidak menahan respons melebihi batas', async () => {
@@ -154,7 +166,11 @@ describe('rute /v1/admin/platform/insights/*', () => {
     const h = await authAs({ sub: 'sa', roles: ['admin', 'superadmin'], admin_role: 'SUPER_ADMIN' });
     for (const url of URLS) expect((await app.inject({ method: 'GET', url, headers: h })).statusCode, url).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/v1/admin/platform/insights/summary?range=1y', headers: h })).statusCode).toBeGreaterThanOrEqual(400);
+    const ok = await app.inject({ method: 'GET', url: URLS[0], headers: h });
+    expect(ok.headers['cache-control']).toBe('no-store');
+    const denied = await app.inject({ method: 'GET', url: URLS[0] });
+    expect(denied.headers['cache-control']).toBe('no-store');
     const audits = db.queries.filter((s) => /INSERT INTO audit_logs/.test(s));
-    expect(audits).toHaveLength(1); // hanya demografi
+    expect(audits).toHaveLength(1); // hanya demografi (audit tidak berulang untuk summary/analytics)
   });
 });

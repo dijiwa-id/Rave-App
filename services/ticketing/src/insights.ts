@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { cityCoords } from '@rave/domain/geo-id';
-import { INSIGHT_RANGES, fillDays, insightQueries, rangeDays, type TicketingAnalytics, type TicketingDemographics, type TicketingSummary } from '@rave/domain/insights';
+import { INSIGHT_RANGES, INSIGHTS_K_MIN, nullIfSmall, fillDays, insightQueries, rangeDays, type TicketingAnalytics, type TicketingDemographics, type TicketingSummary } from '@rave/domain/insights';
 import { requireServiceOnly, z, type ServiceContext } from '@rave/service-kit';
 
 const Q = z.object({ range: z.enum(INSIGHT_RANGES).default('30d') });
@@ -20,7 +20,7 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
         [days],
       );
       const points = fillDays(series, days);
-      const [g] = await q(`SELECT coalesce(sum(total),0)::bigint AS gmv FROM orders WHERE status='PAID' AND paid_at >= now() - make_interval(days => $1)`, [days]);
+      const [g] = await q(`SELECT coalesce(sum(total),0)::bigint AS gmv FROM orders WHERE status IN ('PAID','REFUNDED') AND paid_at >= now() - make_interval(days => $1)`, [days]);
       const [e] = await q(
         `SELECT count(*) FILTER (WHERE status='PUBLISHED' AND starts_at > now())::int AS upcoming, count(*) FILTER (WHERE status='PUBLISHED')::int AS published FROM events`,
       );
@@ -59,7 +59,8 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
           WHERE t.status <> 'REFUNDED' AND t.created_at >= now() - make_interval(days => $1) GROUP BY lower(btrim(e.city)) ORDER BY 2 DESC LIMIT 10`,
         [days],
       );
-      return { orders: { created: o.created, paid: o.paid, rate: o.created > 0 ? Math.round((o.paid * 1000) / o.created) / 10 : null }, tickets_by_city: cities };
+      const tickets_by_city = cities.map((c) => ({ key: c.key, tickets: nullIfSmall(c.tickets), ...(c.tickets > 0 && c.tickets < INSIGHTS_K_MIN ? { below_k: true as const } : {}) }));
+      return { orders: { created: o.created, paid: o.paid, rate: o.created > 0 ? Math.round((o.paid * 1000) / o.created) / 10 : null }, tickets_by_city };
     });
   });
 }

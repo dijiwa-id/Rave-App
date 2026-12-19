@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { INSIGHT_RANGES, INSIGHTS_K_MIN, fillDays, foldSmallCells, insightQueries, rangeDays, type DemoCell, type IamDemographics, type IamSummary } from '@rave/domain/insights';
-import { cityCoords, normalizePlace, provinceCodeForCity, provinceName } from '@rave/domain/geo-id';
+import { INSIGHT_RANGES, INSIGHTS_K_MIN, fillDays, fillRate, insightQueries, nullIfSmall, rangeDays, suppressGroup, type DemoCell, type IamDemographics, type IamSummary } from '@rave/domain/insights';
+import { canonicalCity, cityCoords, cityLabel, provinceCodeForCity, provinceName } from '@rave/domain/geo-id';
 import { requireServiceOnly, z, type Db, type Job, type ServiceContext } from '@rave/service-kit';
 
 const Q = z.object({ range: z.enum(INSIGHT_RANGES).default('30d') });
@@ -12,9 +12,10 @@ export const ageBucket = (age: number): (typeof AGE_BUCKETS)[number] =>
   age < 18 ? '<18' : age < 25 ? '18-24' : age < 35 ? '25-34' : age < 45 ? '35-44' : age < 55 ? '45-54' : '55+';
 
 const cellsOf = (rows: { key: string | null; n: number }[]): DemoCell[] => rows.map((r) => ({ key: r.key ?? 'unknown', count: Number(r.n) }));
-function folded(cells: DemoCell[]) {
-  const { kept, other } = foldSmallCells(cells, INSIGHTS_K_MIN);
-  return { cells: kept, other };
+/** Dimensi atribut-orang: sel < k + komplemen disuppresi (lihat suppressGroup). */
+function group(cells: DemoCell[]) {
+  const g = suppressGroup(cells.map((c) => ({ key: c.key, count: c.count as number })));
+  return { cells: g.kept, other: g.other };
 }
 
 /**
@@ -68,13 +69,14 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
       const dauSeries = filled.slice(Math.max(0, first));
       const [o] = await q(`SELECT count(*)::int AS n FROM orgs WHERE pro_plan IS NOT NULL AND (pro_until IS NULL OR pro_until > now())`);
       const [kyc] = await q(`SELECT count(*)::int AS n FROM kyc_submissions WHERE status = 'PENDING'`);
-      const by_role: Record<string, number> = Object.fromEntries(roles.map((r) => [r.key, r.n]));
-      by_role.admin = r2.admin;
-      by_role.listener_only = r2.listener;
+      // Hitungan per peran/jenis yang kecil (0 < x < k) → null ("< k"); total tetap tampil.
+      const by_role: Record<string, number | null> = Object.fromEntries(roles.map((r) => [r.key, nullIfSmall(r.n)]));
+      by_role.admin = nullIfSmall(r2.admin);
+      by_role.listener_only = nullIfSmall(r2.listener);
       return {
         users: { total: u.total, new_in_range: u.new_in_range, by_role, signups: fillDays(signups, days) },
         active: { dau: act.dau, wau: act.wau, mau: act.mau, series: dauSeries, series_days: dauSeries.length },
-        premium: { active: u.premium, by_type: Object.fromEntries(byType.map((r) => [r.key, r.n])) },
+        premium: { active: u.premium, by_type: Object.fromEntries(byType.map((r) => [r.key, nullIfSmall(r.n)])) },
         pro_orgs_active: o.n,
         queues: { kyc_pending: kyc.n },
       };
@@ -88,6 +90,7 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
       const cityRows = await q(
         `SELECT lower(btrim(city)) AS key, count(*)::int AS n FROM users WHERE deleted_at IS NULL AND city IS NOT NULL AND btrim(city) <> '' GROUP BY 1 ORDER BY n DESC LIMIT 5000`,
       );
+      // Kunci kota = nama KANONIK kamus (geo-id.ts); teks bebas pengguna tidak pernah dipakai sebagai kunci/diteruskan.
       let unknown = t.total - cityRows.reduce((a, r) => a + r.n, 0);
       const prov = new Map<string, number>();
       const cityMap = new Map<string, number>();
@@ -98,26 +101,17 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
           continue;
         }
         prov.set(code, (prov.get(code) ?? 0) + r.n);
-        const ck = normalizePlace(r.key);
-        cityMap.set(ck, (cityMap.get(ck) ?? 0) + r.n);
+        const ck = canonicalCity(r.key);
+        if (ck) cityMap.set(ck, (cityMap.get(ck) ?? 0) + r.n);
       }
-      // Heatmap: gabungkan kota yang berkoordinat sama (mis. "jogja"/"yogyakarta"), tampilkan hanya titik ≥ k.
-      const pts = new Map<string, { lat: number; lng: number; weight: number; label: string; top: number }>();
-      for (const [key, count] of cityMap) {
-        const c = cityCoords(key);
-        if (!c) continue;
-        const id = `${c[0]},${c[1]}`;
-        const p = pts.get(id) ?? { lat: c[0], lng: c[1], weight: 0, label: key, top: 0 };
-        p.weight += count;
-        if (count > p.top) ((p.top = count), (p.label = key));
-        pts.set(id, p);
-      }
-      const heat = [...pts.values()]
-        .filter((p) => p.weight >= INSIGHTS_K_MIN)
-        .sort((a, b) => b.weight - a.weight)
-        .map(({ lat, lng, weight, label }) => ({ lat, lng, weight, label: label.replace(/\b\p{L}/gu, (m) => m.toUpperCase()) }));
-      const provF = foldSmallCells([...prov].map(([code, count]) => ({ code, name: provinceName(code) ?? code, count })), INSIGHTS_K_MIN);
-      const cityF = foldSmallCells([...cityMap].map(([key, count]) => ({ key, count })), INSIGHTS_K_MIN);
+      // Kota dikenal tetapi tanpa titik/kanonik (hanya nama provinsi) → hanya masuk hitungan provinsi.
+      const provG = suppressGroup([...prov].map(([code, count]) => ({ code, name: provinceName(code) ?? code, count })), unknown);
+      const cityG = suppressGroup([...cityMap].map(([key, count]) => ({ key, label: cityLabel(key), count })), 0);
+      // Heatmap: titik pusat kota dari sel kota yang terlihat (≥ k) — koordinat statis kamus, bukan lokasi pengguna.
+      const heat = cityG.kept.flatMap((c) => {
+        const xy = cityCoords(c.key);
+        return xy ? [{ lat: xy[0], lng: xy[1], weight: c.count, label: c.label }] : [];
+      });
 
       const ageRows = await q(
         `SELECT date_part('year', age(birth_date))::int AS age, count(*)::int AS n FROM users WHERE deleted_at IS NULL AND birth_date IS NOT NULL AND birth_date <= current_date GROUP BY 1`,
@@ -133,21 +127,20 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
             ORDER BY i.user_id, i.created_at, (i.provider = 'email'), i.provider) first GROUP BY 1`,
       );
       const orgRows = await q(`SELECT lower(type) AS key, count(*)::int AS n FROM orgs GROUP BY 1 ORDER BY n DESC`);
-      const rate = (n: number) => (t.total > 0 ? Math.round((n * 1000) / t.total) / 1000 : 0);
       return {
         k: INSIGHTS_K_MIN,
         users_total: t.total,
-        provinces: provF.kept,
-        provinces_other: provF.other,
-        unknown,
-        cities: cityF.kept,
-        cities_other: cityF.other,
-        age: { fill_rate: rate(t.with_age), ...folded(ageCells) },
-        gender: { fill_rate: rate(t.with_gender), ...folded(cellsOf(genderRows)) },
-        locale: folded(cellsOf(localeRows)),
-        signup_method: folded(cellsOf(signupRows)),
-        // Jenis organisasi = entitas usaha/komunitas, bukan atribut orang → tanpa ambang k.
-        org_types: cellsOf(orgRows),
+        provinces: provG.kept,
+        provinces_other: provG.other,
+        unknown: provG.unknown,
+        cities: cityG.kept,
+        cities_other: cityG.other,
+        age: { fill_rate: fillRate(t.with_age, t.total), ...group(ageCells) },
+        gender: { fill_rate: fillRate(t.with_gender, t.total), ...group(cellsOf(genderRows)) },
+        locale: group(cellsOf(localeRows)),
+        signup_method: group(cellsOf(signupRows)),
+        // Jenis org: hitungan kecil → null ("< k"); kunci dari CHECK DB (bukan teks bebas).
+        org_types: orgRows.map((r) => ({ key: r.key, count: nullIfSmall(Number(r.n)), ...(r.n > 0 && r.n < INSIGHTS_K_MIN ? { below_k: true as const } : {}) })),
         heat,
       };
     });

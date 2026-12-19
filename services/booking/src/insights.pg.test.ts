@@ -31,7 +31,7 @@ describe.skipIf(!process.env.RAVE_PG_TEST_URL)('insights — booking (Postgres a
     void settled;
     const s = await t.get('/internal/insights/summary?range=30d');
     expect(s.bookings).toEqual({ created_in_range: 4, active: 3, settled: 1 });
-    expect(s.contracted_value).toBe(8_000_000);
+    expect(s.booking_contracted_value_snapshot).toBe(8_000_000);
     expect(s.queues).toEqual({ disputes_open: 1, disputes_escalated: 1 });
     expect(JSON.stringify(s)).not.toMatch(/Rahasia/);
   });

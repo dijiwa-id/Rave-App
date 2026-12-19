@@ -9,7 +9,8 @@ const WIB = `AT TIME ZONE 'Asia/Jakarta'`;
  * Agregat dasbor Super Admin (#120) — hanya token service. Semua nilai rupiah utuh (ADR 0003).
  * Definisi pendapatan langganan IDENTIK dengan laporan Premium/Pro:
  *   Premium = Σ premium_orders.dpp (PAID, paid_at dalam rentang) · Pro = Σ (pro_orders.total − ppn) (PAID) → neto PPN.
- * `subscription_billed_gross` = Σ total (termasuk PPN) untuk informasi. Tanpa id pembayar/organisasi.
+ * `subscription_billed_gross` = Σ total (termasuk PPN) untuk informasi. Semua basis KAS pada saat dibayar/diselesaikan (bukan MRR/pendapatan diakui),
+ * jendela geser N hari, belum dikurangi biaya Midtrans/diskon. Tanpa id pembayar/organisasi.
  */
 export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext) {
   const only = { preHandler: requireServiceOnly(db, 'finance:/internal/insights') };
@@ -36,6 +37,12 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
           WHERE status='PAID' AND purpose <> 'SUBSCRIPTION' AND paid_at >= now() - make_interval(days => $1) GROUP BY 1`,
         [days],
       );
+      // Tiket (basis kas, ACTUAL): refund COMPLETED menurut tanggal selesai (completed_at); fee layanan = fee invoice PAID dikurangi fee yang dikembalikan.
+      const [rf] = await q(
+        `SELECT count(*)::int AS n, coalesce(sum(amount),0)::bigint AS amount, coalesce(sum(fee_amount),0)::bigint AS fee FROM refunds
+          WHERE purpose = 'TICKET_ORDER' AND status = 'COMPLETED' AND coalesce(completed_at, created_at) >= now() - make_interval(days => $1)`,
+        [days],
+      );
       const invoices_paid: FinanceSummary['invoices_paid'] = Object.fromEntries(inv.map((x) => [x.purpose, { count: x.count, gross: Number(x.gross), fee: Number(x.fee) }]));
       return {
         currency: 'IDR',
@@ -46,6 +53,13 @@ export async function insightRoutes(app: FastifyInstance, { db }: ServiceContext
         revenue_series: fillDays(series, days),
         active: { premium: a.premium, pro: a.pro },
         invoices_paid,
+        ticket: {
+          refunds: Number(rf.amount),
+          refunds_count: rf.n,
+          service_fee_gross: invoices_paid.TICKET_ORDER?.fee ?? 0,
+          service_fee_refunded: Number(rf.fee),
+          service_fee: (invoices_paid.TICKET_ORDER?.fee ?? 0) - Number(rf.fee),
+        },
         platform_fees: Object.values(invoices_paid).reduce((s: number, x) => s + x.fee, 0),
       };
     });

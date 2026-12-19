@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_COORDS_FOR_TEST, ID_BBOX, PROVINCES, cityCoords, normalizePlace, provinceCodeForCity, provinceName } from './geo-id.js';
+import { CITY_COORDS_FOR_TEST, ID_BBOX, PROVINCES, cityCoords, canonicalCity, cityLabel, normalizePlace, provinceCodeForCity, provinceName } from './geo-id.js';
 
 describe('geo-id: kota → provinsi BPS', () => {
   it('38 provinsi dengan kode unik 2 digit', () => {
@@ -65,5 +65,29 @@ describe('koordinat kota (heatmap)', () => {
     expect(cityCoords('Kota Bandung')).toEqual([-6.91, 107.61]);
     expect(cityCoords('Jogja')).toEqual(cityCoords('yogyakarta'));
     for (const v of [null, '', 'Lainnya', 'Tokyo']) expect(cityCoords(v as any)).toBeNull();
+  });
+});
+
+describe('kunci kota kanonik', () => {
+  it('varian penulisan → satu kunci kamus; alias berkoordinat sama digabung', () => {
+    for (const v of ['Bandung', 'kota bandung', '  KOTA  BANDUNG ', 'Bandung, Jawa Barat', 'bandung jawa barat', 'Kota Bandung, Jabar']) expect(canonicalCity(v), v).toBe('bandung');
+    for (const v of ['Jogja', 'yogya', 'Yogyakarta', 'kota yogyakarta', 'Yogyakarta, DI Yogyakarta']) expect(canonicalCity(v), v).toBe('yogyakarta');
+    expect(canonicalCity('Solo')).toBe('surakarta');
+    expect(cityLabel('bandar lampung')).toBe('Bandar Lampung');
+  });
+  it('akhiran provinsi tetap menghasilkan provinsi & koordinat', () => {
+    expect(provinceCodeForCity('bandung jawa barat')).toBe('32');
+    expect(cityCoords('bandung jawa barat')).toEqual([-6.91, 107.61]);
+    expect(cityCoords('Kota, Jawa Barat')).toBeNull();
+  });
+  it('hanya nama provinsi / tak dikenal / teks bebas → null (tidak pernah mengembalikan input)', () => {
+    for (const v of ['Jawa Barat', 'Lainnya', 'Tokyo', 'Jl. Merdeka 5 rumah saya', '', null]) expect(canonicalCity(v as any), String(v)).toBeNull();
+  });
+  it('setiap hasil kanonik adalah nama kamus yang punya provinsi', () => {
+    for (const name of Object.keys(CITY_COORDS_FOR_TEST)) {
+      const c = canonicalCity(name)!;
+      expect(c, name).toBeTruthy();
+      expect(provinceCodeForCity(c), c).not.toBeNull();
+    }
   });
 });

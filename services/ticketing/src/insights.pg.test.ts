@@ -34,12 +34,13 @@ describe.skipIf(!process.env.RAVE_PG_TEST_URL)('insights — ticketing (Postgres
   }
 
   it('ringkasan: tiket (tanpa refund), GMV kotor, acara mendatang; rentang membatasi', async () => {
-    await event('Bandung', 'PUBLISHED', 5, [{ n: 3, ago: '2 days' }, { n: 2, ago: '60 days' }, { n: 4, ago: '1 day', status: 'REFUNDED' }]);
+    const refundedEvent = await event('Bandung', 'PUBLISHED', 5, [{ n: 3, ago: '2 days' }, { n: 2, ago: '60 days' }, { n: 4, ago: '1 day', status: 'REFUNDED' }]);
+    await t.q(`UPDATE orders SET status = 'REFUNDED' WHERE event_id = $1 AND total = 400000`, [refundedEvent]); // order yang direfund tetap masuk GMV kotor
     await event('Jakarta', 'PUBLISHED', -2, [{ n: 1, ago: '1 day' }]); // sudah lewat
     await event('Medan', 'DRAFT', 9, []);
     const s = await t.get('/internal/insights/summary?range=30d');
     expect(s.tickets_sold.in_range).toBe(3 + 1);
-    expect(s.gmv_gross.in_range).toBe(300_000 + 400_000 + 100_000); // total order PAID (refund tidak dikurangi → kotor)
+    expect(s.gmv_gross.in_range).toBe(300_000 + 400_000 + 100_000); // order PAID + REFUNDED (kotor sejati; refund dikurangkan platform dari finance)
     expect(s.events).toEqual({ upcoming: 1, published: 2 });
     expect(s.tickets_sold.series).toHaveLength(30);
     expect((await t.get('/internal/insights/summary?range=90d')).tickets_sold.in_range).toBe(3 + 2 + 1);
@@ -62,6 +63,9 @@ describe.skipIf(!process.env.RAVE_PG_TEST_URL)('insights — ticketing (Postgres
     await t.q(`INSERT INTO orders (id, event_id, user_id, holder_name, status, total, reserved_until) VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'x', 'EXPIRED', 1, now())`, [id]);
     const a = await t.get('/internal/insights/analytics?range=7d');
     expect(a.orders).toEqual({ created: 2, paid: 1, rate: 50 });
-    expect(a.tickets_by_city).toEqual([{ key: 'Surabaya', tickets: 2 }]);
+    expect(a.tickets_by_city).toEqual([{ key: 'Surabaya', tickets: null, below_k: true }]); // 2 < k → disembunyikan
+    for (let i = 0; i < 10; i++) await event('Medan', 'PUBLISHED', 4, [{ n: 1, ago: '1 day' }]);
+    const a2 = await t.get('/internal/insights/analytics?range=7d');
+    expect(a2.tickets_by_city.find((c: any) => c.key === 'Medan')).toEqual({ key: 'Medan', tickets: 10 });
   });
 });
