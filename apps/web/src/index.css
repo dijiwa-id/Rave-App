@@ -1325,6 +1325,11 @@ h2 {
 @keyframes rave-marq {
   to { transform: translateX(-50%); }
 }
+@keyframes rave-eq {
+  0%, 100% { transform: scaleY(0.35); }
+  35% { transform: scaleY(1); }
+  65% { transform: scaleY(0.55); }
+}
 @keyframes rave-spin {
   to { transform: rotate(360deg); }
 }
