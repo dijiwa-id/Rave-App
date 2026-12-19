@@ -15,7 +15,7 @@ import { OfflineDevices } from '@/components/fan/OfflineDevices';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import { switchLanguage } from '@/components/LanguageSwitch';
 import { Button, confirmDialog, cx, Skeleton, Tabs, toast, useTabParam, type TabDef } from '@/components/ui';
-import { DEFAULT_SETTINGS_TAB, sectionFromHash, SETTINGS_TABS, type SettingsSectionId, type SettingsTab } from '@/lib/settingsTabs';
+import { DEFAULT_SETTINGS_TAB, sectionFromHash, withSettingsTab, SETTINGS_TABS, type SettingsSectionId, type SettingsTab } from '@/lib/settingsTabs';
 import { GS_HIDDEN_KEY, safeGet, safeRemove, safeSet } from '@/lib/storage';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { LOCALES, useDict, useLocale, type Locale } from '@/lib/i18n';
@@ -182,6 +182,13 @@ function TotpRow() {
   const [setup, setSetup] = useState<{ secret: string; otpauth_uri: string } | null>(null);
   const [action, setAction] = useState<'disable' | 'regenerate' | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
+  // Kode pemulihan hanya ada di memori: tutup tab/muat ulang = hilang. Beri peringatan browser selama masih tampil.
+  useEffect(() => {
+    if (!codes) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [codes]);
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState('');
   const [byRecovery, setByRecovery] = useState(false);
@@ -491,13 +498,15 @@ export default function Settings() {
   const [tab, setTab] = useTabParam<SettingsTab>('tab', SETTINGS_TABS, DEFAULT_SETTINGS_TAB);
   // Tautan langsung ke bagian (notifikasi verifikasi → #set-verify, menu akun → #downloads, kembali dari bayar → #subscription).
   // Hash lama dipetakan ke tab pemiliknya, tab dibuka, lalu bagian di-scroll. Berjalan juga saat hash berganti di halaman yang sama.
-  const { hash } = useLocation();
+  const { hash, search } = useLocation();
   const goto = useNavigate();
   const [scrollTo, setScrollTo] = useState('');
   useEffect(() => {
     const target = sectionFromHash(hash);
     if (!target) return;
-    if (!q && target.tab !== tab) goto({ search: target.tab === DEFAULT_SETTINGS_TAB ? '' : `?tab=${target.tab}`, hash }, { replace: true });
+    if (!q && target.tab !== tab) {
+      goto({ search: withSettingsTab(search, target.tab), hash }, { replace: true });
+    }
     setScrollTo(target.elementId);
   }, [hash]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

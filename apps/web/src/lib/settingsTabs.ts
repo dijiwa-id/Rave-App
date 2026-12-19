@@ -29,3 +29,12 @@ export function sectionFromHash(hash: string): { id: SettingsSectionId; tab: Set
   const id = all.find((s) => s === name);
   return id ? { id, tab: tabOfSection(id), elementId: `set-${id}` } : null;
 }
+
+/** Query baru dengan `tab` diganti; param lain (mis. `?duo=`, `?student=1` dari return URL pembayaran) dipertahankan. */
+export function withSettingsTab(search: string, tab: SettingsTab): string {
+  const sp = new URLSearchParams(search);
+  if (tab === DEFAULT_SETTINGS_TAB) sp.delete('tab');
+  else sp.set('tab', tab);
+  const qs = sp.toString();
+  return qs ? `?${qs}` : '';
+}
