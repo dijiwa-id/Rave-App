@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { CalendarClock, Crown, Receipt, TriangleAlert } from 'lucide-react';
+import { CalendarClock, Crown, FileDown, Receipt, TriangleAlert } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
+import { downloadAuthed } from '@/lib/download';
 import { useDict } from '@/lib/i18n';
 import { usePricing } from '@/lib/pricing';
 import { Button, Dialog, DialogButton, Skeleton, cx, toast } from '@/components/ui';
@@ -264,6 +265,34 @@ function StatusBlock({ me, onPay }: { me: PremiumMe; onPay: () => void }) {
   );
 }
 
+/** Unduh invoice PDF satu tagihan (dirender server; bahasa mengikuti Accept-Language). */
+function InvoicePdfButton({ order }: { order: PremiumOrder }) {
+  const h = useDict('premium').manage.history;
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className={cx(LINK, 'ml-auto')}
+      aria-label={h.invoicePdfLabel(fmt.date(order.created_at))}
+      aria-busy={busy}
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await downloadAuthed(`/v1/premium/orders/${order.id}/invoice.pdf`);
+        } catch (e) {
+          toast.error(e);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <FileDown className="size-4" aria-hidden />
+      {busy ? h.invoicePdfBusy : h.invoicePdf}
+    </button>
+  );
+}
+
 function History({ onPay }: { onPay: (o: PremiumOrder) => void }) {
   const d = useDict('premium');
   const h = d.manage.history;
@@ -314,6 +343,7 @@ function History({ onPay }: { onPay: (o: PremiumOrder) => void }) {
                       {h.pay}
                     </button>
                   )}
+                  <InvoicePdfButton order={o} />
                 </div>
               </li>
             ))}

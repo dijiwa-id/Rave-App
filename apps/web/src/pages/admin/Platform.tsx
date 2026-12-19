@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Ban, CircleAlert, Database, HardDrive, Info, KeyRound, RefreshCw, Server, ShieldCheck, Trash2, UserPlus, Workflow } from 'lucide-react';
 import { ADMIN_ROLES, ADMIN_ROLE_LABEL, type AdminRole } from '@rave/domain/settings';
-import { api, ApiError, fmt } from '@/lib/api';
+import { api, fmt } from '@/lib/api';
+import { downloadAuthed as downloadFile } from '@/lib/download';
 import { dict, localeTag, useDict } from '@/lib/i18n';
 import type { AdminUser, BusOverview, DeadLetter, Me, PlatformOverview } from '@/lib/types';
 import { isSuperAdmin, useAuth } from '@/stores/auth';
@@ -87,28 +88,9 @@ export function ReadOnlyNote({ children }: { children?: ReactNode }) {
   );
 }
 
-/** Unduh file berotorisasi (Bearer) lewat fetch → blob → object URL. */
-export async function downloadAuthed(path: string, filename?: string) {
-  const res = await api<Response>(path, { raw: true });
-  if (!res.ok) {
-    const text = await res.text();
-    let problem: Record<string, unknown>;
-    try {
-      problem = JSON.parse(text);
-    } catch {
-      problem = { detail: text || res.statusText };
-    }
-    throw new ApiError(res.status, problem);
-  }
-  const cd = res.headers.get('content-disposition') ?? '';
-  const fromHeader = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd)?.[1];
-  const name = filename ?? (fromHeader ? decodeURIComponent(fromHeader) : path.split('/').filter(Boolean).slice(-2, -1)[0] ?? dict('admin').platform.downloadName);
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+/** Unduh file berotorisasi (Bearer); fallback nama = segmen path sebelum `/download`. */
+export function downloadAuthed(path: string, filename?: string) {
+  return downloadFile(path, filename, path.split('/').filter(Boolean).slice(-2, -1)[0] ?? dict('admin').platform.downloadName);
 }
 
 const ALERT_TONE = {

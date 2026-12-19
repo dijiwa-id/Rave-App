@@ -32,6 +32,13 @@ async function call(token: string | null, method: string, path: string, body?: u
   return { status: res.status, data, headers: res.headers };
 }
 
+/** Unduh PDF berotorisasi: status, content-type, Content-Disposition, cache-control & tanda tangan berkas `%PDF-`. */
+async function pdfGet(token: string | null, path: string, lang?: 'id' | 'en') {
+  const res = await fetch(BASE + path, { headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(lang ? { 'accept-language': lang } : {}) } });
+  const buf = Buffer.from(await res.arrayBuffer());
+  return { status: res.status, type: res.headers.get('content-type') ?? '', disp: res.headers.get('content-disposition') ?? '', cache: res.headers.get('cache-control') ?? '', isPdf: buf.subarray(0, 5).toString('latin1') === '%PDF-', size: buf.length };
+}
+
 function check(name: string, cond: boolean, info?: unknown) {
   if (cond) {
     passed++;
@@ -2119,6 +2126,14 @@ console.log('\n▶ Akses per peran (fan, artis, manajer, promotor, admin, Super 
     await call(P, 'POST', `/v1/finance/invoices/${coAgain.data?.invoice?.id}/simulate-pay`, { method: 'VA' }, true);
     const act = await until(() => call(P, 'GET', `/v1/pro/orgs/${promOrg}`), (r) => r.data?.subscription?.entitled === true, 20000, 1000);
     check('pembayaran → RAVE Pro aktif (paket Pro, bulanan, perpanjangan otomatis)', act.data?.subscription?.status === 'ACTIVE' && act.data.subscription.plan === 'PRO' && act.data.subscription.auto_renew === true && act.data?.orders?.[0]?.status === 'PAID', act.data?.subscription);
+    {
+      const oid = act.data?.orders?.[0]?.id;
+      const own = await pdfGet(P, `/v1/pro/orgs/${promOrg}/orders/${oid}/invoice.pdf`);
+      check('invoice PDF RAVE Pro: OWNER org → 200 application/pdf', own.status === 200 && own.type.startsWith('application/pdf') && own.isPdf && /^attachment; filename="INV-PRO-\d{6}-[0-9A-F]{8}\.pdf"$/.test(own.disp), own);
+      const other = await pdfGet(M, `/v1/pro/orgs/${promOrg}/orders/${oid}/invoice.pdf`);
+      const viaOwnOrg = await pdfGet(M, `/v1/pro/orgs/${mgmtOrg}/orders/${oid}/invoice.pdf`);
+      check('invoice PDF RAVE Pro: org lain (langsung / lewat org sendiri) → 404', other.status === 404 && viaOwnOrg.status === 404, [other.status, viaOwnOrg.status]);
+    }
     const meP = await until(() => call(P, 'GET', '/v1/me'), (r) => r.data?.orgs?.find((o: any) => o.id === promOrg)?.pro?.plan === 'PRO', 20000, 1000);
     check('profil /v1/me: org promotor membawa status Pro', meP.data?.orgs?.find((o: any) => o.id === promOrg)?.pro?.plan === 'PRO', meP.data?.orgs);
     const reconPro = await call(S, 'GET', '/v1/admin/finance/reconciliation');
@@ -2561,6 +2576,18 @@ console.log('\n▶ Langganan Premium (B2C)');
   );
   const hist = await call(TA, 'GET', '/v1/premium/orders');
   check('riwayat tagihan pengguna', hist.status === 200 && hist.data?.data?.length === 1 && hist.data.data[0].invoice?.status === 'PAID', hist.data);
+  {
+    const oid = hist.data?.data?.[0]?.id;
+    const own = await pdfGet(TA, `/v1/premium/orders/${oid}/invoice.pdf`, 'en');
+    check('invoice PDF Premium: pemilik → 200 application/pdf (attachment, no-store)', own.status === 200 && own.type.startsWith('application/pdf') && own.isPdf && /^attachment; filename="INV-PRM-\d{6}-[0-9A-F]{8}\.pdf"$/.test(own.disp) && own.cache.includes('no-store'), own);
+    const other = await login(`e2e-prem-inv-${ts}@rave.test`);
+    const nope = await pdfGet(other.access_token, `/v1/premium/orders/${oid}/invoice.pdf`);
+    const anon = await pdfGet(null, `/v1/premium/orders/${oid}/invoice.pdf`);
+    const unk = await pdfGet(TA, `/v1/premium/orders/${crypto.randomUUID()}/invoice.pdf`);
+    check('invoice PDF Premium: pengguna lain / ID tak dikenal → 404, anonim → 401', nope.status === 404 && unk.status === 404 && anon.status === 401, [nope.status, unk.status, anon.status]);
+    const adm = await pdfGet(SA, `/v1/admin/premium/orders/${oid}/invoice.pdf`);
+    check('invoice PDF Premium: back office (finance) → 200', adm.status === 200 && adm.isPdf, adm);
+  }
   const reconP = await call(SA, 'GET', '/v1/admin/finance/reconciliation');
   check('ledger seimbang setelah pembayaran Premium (DPP + PPN keluaran)', reconP.data?.balanced === true, reconP.data && { d: reconP.data.total_debit, c: reconP.data.total_credit });
   const trialPaid = await call(TA, 'POST', '/v1/premium/trial', {});

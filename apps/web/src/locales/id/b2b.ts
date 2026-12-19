@@ -1682,6 +1682,9 @@ const b2b = {
       status: 'Status',
       kind: { NEW: 'Langganan baru', RENEWAL: 'Perpanjangan', UPGRADE: 'Upgrade', COMPLIMENTARY: 'Komplimen' },
       orderStatus: { PENDING: 'Menunggu', PAID: 'Lunas', EXPIRED: 'Kedaluwarsa', VOID: 'Dibatalkan' },
+      invoice: 'Invoice',
+      invoicePdf: 'PDF',
+      invoicePdfLabel: (date: string) => `Unduh invoice PDF tagihan ${date}`,
     },
     faq: {
       title: 'Pertanyaan umum',

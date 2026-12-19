@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, CalendarClock, Check, ChevronDown, Minus, Receipt, Sparkles, TrendingDown } from 'lucide-react';
+import { BadgeCheck, CalendarClock, Check, ChevronDown, FileDown, Minus, Receipt, Sparkles, TrendingDown } from 'lucide-react';
 import { api, fmt, forceRefresh } from '@/lib/api';
+import { downloadAuthed } from '@/lib/download';
 import type { BillingCycle, Me, OrgClaim, ProCatalog, ProOrgState, ProPlan, ProQuote, ProSubscription } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
 import { Badge, Button, Card, cx, Dialog, DialogButton, Field, Input, PageHeader, Textarea, toast } from '@/components/ui';
@@ -148,7 +149,7 @@ function RavePro({ org, picker }: { org: OrgClaim; picker?: ReactNode }) {
             </div>
 
             <CompareTable cat={cat} d={d} />
-            <History st={st} d={d} />
+            <History st={st} d={d} orgId={org.id} canDownload={org.role === 'OWNER' || org.role === 'ADMIN' || org.role === 'FINANCE'} />
           </div>
         )}
       </QueryState>
@@ -580,7 +581,34 @@ function CompareTable({ cat, d }: { cat: ProCatalog; d: Dict }) {
   );
 }
 
-function History({ st, d }: { st: ProOrgState; d: Dict }) {
+/** Unduh invoice PDF RAVE Pro (OWNER/ADMIN/FINANCE org; server tetap memeriksa peran). */
+function InvoicePdfButton({ orgId, orderId, date, d }: { orgId: string; orderId: string; date: string; d: Dict }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-b2b-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60"
+      aria-label={d.history.invoicePdfLabel(date)}
+      aria-busy={busy}
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await downloadAuthed(`/v1/pro/orgs/${orgId}/orders/${orderId}/invoice.pdf`);
+        } catch (e) {
+          toast.error(e);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <FileDown className="size-4" aria-hidden />
+      {d.history.invoicePdf}
+    </button>
+  );
+}
+
+function History({ st, d, orgId, canDownload }: { st: ProOrgState; d: Dict; orgId: string; canDownload: boolean }) {
   const h = d.history;
   const tone = { PENDING: 'amber', PAID: 'green', EXPIRED: 'neutral', VOID: 'neutral' } as const;
   return (
@@ -588,7 +616,7 @@ function History({ st, d }: { st: ProOrgState; d: Dict }) {
       {!st.orders.length ? (
         <p className="text-sm text-b2b-muted">{h.empty}</p>
       ) : (
-        <Table head={[h.date, h.item, h.period, h.total, h.status]}>
+        <Table head={canDownload ? [h.date, h.item, h.period, h.total, h.status, h.invoice] : [h.date, h.item, h.period, h.total, h.status]}>
           {st.orders.map((o) => (
             <tr key={o.id}>
               <td className="whitespace-nowrap tabular-nums">{fmt.date(o.created_at)}</td>
@@ -604,6 +632,11 @@ function History({ st, d }: { st: ProOrgState; d: Dict }) {
               <td>
                 <Badge tone={tone[o.status]}>{h.orderStatus[o.status]}</Badge>
               </td>
+              {canDownload && (
+                <td>
+                  <InvoicePdfButton orgId={orgId} orderId={o.id} date={fmt.date(o.created_at)} d={d} />
+                </td>
+              )}
             </tr>
           ))}
         </Table>
