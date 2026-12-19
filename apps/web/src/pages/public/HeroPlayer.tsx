@@ -161,9 +161,9 @@ function HeroAd() {
           onClick={() => useAds.getState().toggle()}
           aria-label={paused ? h.play(ad.title) : h.pause(ad.title)}
           aria-pressed={!paused}
-          className={`grid size-12 shrink-0 place-items-center rounded-none border-2 border-rave-ink bg-rave-primary text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] ${FOCUS}`}
+          className={`grid size-11 shrink-0 place-items-center rounded-none border-2 border-rave-ink bg-rave-primary text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] ${FOCUS}`}
         >
-          {paused ? <Play className="size-6 fill-current" /> : <Pause className="size-6 fill-current" />}
+          {paused ? <Play className="size-5 fill-current" /> : <Pause className="size-5 fill-current" />}
         </button>
         {ad.click_url && (
           <button type="button" onClick={() => cta(ad.click_url)} className={`min-h-10 border-2 border-white/40 px-3 font-label text-xs font-bold text-white uppercase hover:border-white ${FOCUS}`}>
@@ -278,7 +278,9 @@ function HeroPlayerCard({ fallback }: { fallback: ReactNode }) {
           </div>
         )}
       </div>
-      <div className="mt-2 flex items-center gap-2">
+      <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <span aria-hidden />
+        <div className="flex items-center justify-center gap-2">
         {multi && (
           <button type="button" onClick={() => step(-1)} aria-label={d.prevTrack} className={`grid size-10 place-items-center text-white/80 hover:text-white ${FOCUS}`}>
             <SkipBack className="size-5" />
@@ -289,14 +291,14 @@ function HeroPlayerCard({ fallback }: { fallback: ReactNode }) {
           onClick={onPlayPause}
           aria-label={on ? d.pause(title) : d.play(title)}
           aria-pressed={on}
-          className={`grid size-12 shrink-0 place-items-center rounded-none border-2 border-rave-ink bg-rave-primary text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] transition-transform active:translate-x-[2px] active:translate-y-[2px] active:shadow-none ${FOCUS}`}
+          className={`grid size-11 shrink-0 place-items-center rounded-none border-2 border-rave-ink bg-rave-primary text-rave-on-primary shadow-[3px_3px_0_#0b0a0c] transition-transform active:translate-x-[2px] active:translate-y-[2px] active:shadow-none ${FOCUS}`}
         >
           {buffering ? (
-            <Loader2 className="size-6 animate-spin motion-reduce:animate-none" aria-label={d.loadingTrack} />
+            <Loader2 className="size-5 animate-spin motion-reduce:animate-none" aria-label={d.loadingTrack} />
           ) : playing ? (
-            <Pause className="size-6 fill-current" />
+            <Pause className="size-5 fill-current" />
           ) : (
-            <Play className="size-6 fill-current" />
+            <Play className="size-5 fill-current" />
           )}
         </button>
         {multi && (
@@ -304,7 +306,8 @@ function HeroPlayerCard({ fallback }: { fallback: ReactNode }) {
             <SkipForward className="size-5" />
           </button>
         )}
-        <p className="ml-auto min-w-0 text-right font-label text-[10px] leading-tight font-bold tracking-[0.08em] text-white/60 uppercase">
+        </div>
+        <p className="min-w-0 justify-self-end text-right font-label text-[10px] leading-tight font-bold tracking-[0.08em] text-white/60 uppercase">
           {anon ? d.preview : active ? '' : d.mostPlayed}
         </p>
       </div>
