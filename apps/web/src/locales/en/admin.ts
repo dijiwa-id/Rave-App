@@ -1539,5 +1539,12 @@ const admin: Shape<typeof id> = {
     settings: 'Royalty parameters',
     noPerm: 'Your role is view-only. Computing, approving & publishing needs the royalty.manage permission.',
   },
+  // Shared dashboard tabs (#117) + History tab.
+  dashTabs: {
+    report: 'Report',
+    settings: 'Settings',
+    history: 'History',
+    aria: (name: string) => `${name} sections`,
+  },
 };
 export default admin;

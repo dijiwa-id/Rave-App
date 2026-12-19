@@ -710,7 +710,7 @@ Registri pengaturan = `packages/domain/src/settings.ts` (`SETTINGS`, `coerceSett
 | `GET /v1/admin/platform/settings` | R | | `{ version, values: Record<key, value>, meta: Record<key, { updated_by, updated_at }> }` (registri diambil klien dari `@rave/domain/settings`) |
 | `PUT /v1/admin/platform/settings` | W | `{ changes: Record<key, value>, reason: string (min 5) }` | sama seperti GET; `400` bila validasi registri gagal (`errors[{path:key,message}]`) |
 | `POST /v1/admin/platform/settings/reset` | W | `{ keys: string[], reason }` | kembali ke default |
-| `GET /v1/admin/platform/settings/history` | R | `key?` | `{ data: { id, key, old_value, new_value, reason, by_user_id, by_name, created_at }[] }` |
+| `GET /v1/admin/platform/settings/history` | R | `key?`, `keys?` (daftar dipisah koma, divalidasi terhadap katalog setting, maks 100; 400 bila tak dikenal), `limit?` (maks 500) | `{ data: { id, key, old_value, new_value, reason, by_user_id, by_name, created_at }[] }` |
 | `POST /v1/admin/platform/branding?slot=logo\|logo_dark\|icon` | W | body biner `image/svg+xml` (≤ 512 KB) atau `image/png` (≤ 2 MB) | `201 { slot, url, content_type, size, width, height, sha256 }` — file belum dipakai sampai `branding.*_url` disimpan lewat `PUT /settings`. `422` bila SVG berisi skrip/`on*`/`foreignObject`/DOCTYPE/tautan eksternal, PNG rusak/terlalu kecil, atau ikon tidak persegi |
 | `GET /v1/platform/branding/:file` | publik | | file logo/ikon; `cache-control: immutable` (nama = hash isi), `x-content-type-options: nosniff`, CSP `default-src 'none'; sandbox` |
 | `GET /v1/admin/platform/overview` | R | | `PlatformOverview` |
