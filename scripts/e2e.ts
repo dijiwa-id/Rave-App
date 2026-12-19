@@ -944,7 +944,7 @@ await waitGatewayWritable();
 const setHist = await call(S, 'GET', '/v1/admin/platform/settings/history?key=maintenance.enabled');
 check('riwayat perubahan tercatat', setHist.data?.data?.length >= 2, setHist.data?.data?.length);
 
-console.log('\n▶ S&K berversi: registrasi wajib setuju, setuju ulang saat versi naik');
+console.log('\n▶ S&K berversi: registrasi wajib setuju, setuju ulang saat versi naik (fan tidak digerbang)');
 {
   const setTerms = (v: string) => call(S, 'PUT', '/v1/admin/platform/settings', { changes: { 'legal.terms_version': v }, reason: 'uji e2e S&K berversi' });
   const ts = await setTerms('1.0');
@@ -969,20 +969,38 @@ console.log('\n▶ S&K berversi: registrasi wajib setuju, setuju ulang saat vers
   const hist = await call(U, 'GET', '/v1/me/consents/history');
   const termsEv = (hist.data?.data ?? []).filter((e: any) => e.purpose === 'terms').map((e: any) => e.policy_version).sort();
   check('riwayat consent mencatat kedua versi S&K (append-only)', termsEv.length === 2 && termsEv[0] === '1.0' && termsEv[1] === '1.1', hist.data?.data);
-  // Gerbang aksi berbayar: versi diisi & belum setuju → ditolak; setelah setuju → lolos (terms kosong sudah terbukti lolos di order tiket di atas).
+  // Keputusan pemilik 2026-12-20 (#115 D): gerbang S&K umum untuk aksi berbayar FAN dihapus — versi diisi & belum setuju → TETAP boleh.
   const gTicket = (ev?.ticket_types ?? []).find((t: any) => t.remaining >= 1 && !(t.sale_starts_at && new Date(t.sale_starts_at) > new Date()) && !/presale/i.test(t.name ?? ''));
   if (gTicket) {
     await setTerms('1.2');
     await new Promise((r) => setTimeout(r, 2000));
-    const blocked = await call(U, 'POST', '/v1/ticketing/orders', { event_id: ev.id, items: [{ ticket_type_id: gTicket.id, quantity: 1 }] }, true);
-    check('aksi berbayar tanpa persetujuan S&K terbaru → 403 TERMS_NOT_ACCEPTED', blocked.status === 403 && blocked.data?.code === 'TERMS_NOT_ACCEPTED' && blocked.data?.terms_version === '1.2', [blocked.status, blocked.data]);
-    const blockedPay = await call(U, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'MONTHLY' }, true);
-    check('checkout Premium: bukan lolos S&K (403 TERMS_NOT_ACCEPTED atau ditutup lebih dulu)', blockedPay.status !== 201 && (blockedPay.data?.code === 'TERMS_NOT_ACCEPTED' || blockedPay.data?.code === 'PREMIUM_CLOSED'), [blockedPay.status, blockedPay.data]);
-    await call(U, 'POST', '/v1/me/terms/accept', { version: '1.2' });
-    const allowed = await call(U, 'POST', '/v1/ticketing/orders', { event_id: ev.id, items: [{ ticket_type_id: gTicket.id, quantity: 1 }] }, true);
-    check('setelah setuju S&K → order tidak lagi ditolak karena S&K', allowed.data?.code !== 'TERMS_NOT_ACCEPTED' && allowed.data?.detail !== blocked.data?.detail, [allowed.status, allowed.data]);
+    const open = await call(U, 'POST', '/v1/ticketing/orders', { event_id: ev.id, items: [{ ticket_type_id: gTicket.id, quantity: 1 }] }, true);
+    check('fan belum setuju S&K terbaru → order tiket TIDAK lagi diblok 403 TERMS_NOT_ACCEPTED', open.data?.code !== 'TERMS_NOT_ACCEPTED', [open.status, open.data]);
+    const openPay = await call(U, 'POST', '/v1/premium/checkout', { plan: 'INDIVIDUAL', cycle: 'MONTHLY' }, true);
+    check('checkout Premium tidak diblok S&K umum', openPay.data?.code !== 'TERMS_NOT_ACCEPTED', [openPay.status, openPay.data]);
   }
   await call(S, 'POST', '/v1/admin/platform/settings/reset', { keys: ['legal.terms_version'], reason: 'selesai uji e2e S&K' });
+  await new Promise((r) => setTimeout(r, 1500));
+}
+console.log('\n▶ S&K Escrow & Layanan Kontrak (#115 D): wajib di transaksi artis–promotor; versi kosong = perilaku lama');
+{
+  const setEsc = (v: string) => call(S, 'PUT', '/v1/admin/platform/settings', { changes: { 'legal.escrow_terms_version': v }, reason: 'uji e2e S&K Escrow' });
+  const dEsc = new Date(Date.now() + (400 + Math.floor(Math.random() * 200)) * 86400_000).toISOString().slice(0, 10);
+  const body = { ...inqBody, event_name: 'E2E S&K Escrow', event_date: dEsc };
+  const es = await setEsc('E1.0');
+  check('versi S&K Escrow aktif diset', es.status === 200, [es.status, es.data?.detail]);
+  await new Promise((r) => setTimeout(r, 2000)); // propagasi pengaturan ke booking & finance
+  const noV = await call(P, 'POST', '/v1/booking/inquiries', body, true);
+  check('inquiry tanpa persetujuan S&K Escrow → 422 ESCROW_TERMS_REQUIRED + versi aktif', noV.status === 422 && noV.data?.code === 'ESCROW_TERMS_REQUIRED' && noV.data?.escrow_terms_version === 'E1.0', [noV.status, noV.data]);
+  const okV = await call(P, 'POST', '/v1/booking/inquiries', { ...body, accept_escrow_terms_version: 'E1.0' }, true);
+  check('inquiry dengan versi benar → 201', okV.status === 201, [okV.status, okV.data]);
+  if (okV.data?.id) {
+    const offNo = await call(P, 'POST', `/v1/booking/bookings/${okV.data.id}/offers`, { fee: 9_000_000, dp_pct: 50, settlement_days_before: 7 }, true);
+    check('penawaran promotor tanpa versi → 422', offNo.status === 422 && offNo.data?.code === 'ESCROW_TERMS_REQUIRED', [offNo.status, offNo.data]);
+    const wd2 = await call(P, 'POST', `/v1/booking/bookings/${okV.data.id}/cancel`, { reason: 'Uji e2e S&K Escrow selesai' });
+    check('batal sebelum kontrak sah (tanpa dana) tidak digerbang', wd2.status === 200, [wd2.status, wd2.data]);
+  }
+  await call(S, 'POST', '/v1/admin/platform/settings/reset', { keys: ['legal.escrow_terms_version'], reason: 'selesai uji e2e S&K Escrow' });
   await new Promise((r) => setTimeout(r, 1500));
 }
 const stor = await call(S, 'GET', '/v1/admin/platform/storage');

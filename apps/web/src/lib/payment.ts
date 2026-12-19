@@ -13,11 +13,16 @@ export type CheckoutInfo =
   | { provider: 'midtrans'; redirect_url: string; token: string; mode: 'sandbox' | 'production'; invoice: Invoice };
 
 /** Info checkout untuk invoice PENDING (membuat sesi Snap sekali; dipakai ulang selama berlaku). */
-export function useCheckoutInfo(invoice: Pick<Invoice, 'id' | 'status'>, finishUrl: () => string) {
+export function useCheckoutInfo(
+  invoice: Pick<Invoice, 'id' | 'status'>,
+  finishUrl: () => string,
+  /** Invoice booking (DP/pelunasan): sesi bayar baru dibuat setelah S&K Escrow dicentang (`enabled`), versi dikirim di body. */
+  escrow?: { enabled: boolean; body: { accept_escrow_terms_version?: string } },
+) {
   return useQuery({
-    queryKey: ['checkout', invoice.id],
-    queryFn: () => api<CheckoutInfo>(`/v1/finance/invoices/${invoice.id}/checkout`, { body: { finish_url: finishUrl() } }),
-    enabled: invoice.status === 'PENDING',
+    queryKey: ['checkout', invoice.id, escrow?.body.accept_escrow_terms_version ?? ''],
+    queryFn: () => api<CheckoutInfo>(`/v1/finance/invoices/${invoice.id}/checkout`, { body: { finish_url: finishUrl(), ...escrow?.body } }),
+    enabled: invoice.status === 'PENDING' && (escrow?.enabled ?? true),
     staleTime: 5 * 60_000,
     retry: false,
   });

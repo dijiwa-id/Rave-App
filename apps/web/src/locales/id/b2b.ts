@@ -66,6 +66,12 @@ const b2b = {
     line: (type: string, pct: number, party: string) => `${type} ${pct}% atas nama ${party}`,
     approve: 'Setujui',
   },
+  escrowTerms: {
+    before: 'Saya telah membaca dan menyetujui ',
+    link: 'S&K Escrow & Layanan Kontrak Artis–Promotor',
+    after: ' untuk transaksi ini.',
+    required: 'Centang persetujuan S&K Escrow untuk melanjutkan.',
+  },
   invoice: {
     purpose: { BOOKING_DP: 'DP Booking', BOOKING_SETTLEMENT: 'Pelunasan Booking', TICKET_ORDER: 'Order Tiket' },
     methods: { VA: 'Virtual Account', QRIS: 'QRIS', EWALLET: 'E-wallet', CARD: 'Kartu' },

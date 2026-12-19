@@ -29,6 +29,7 @@ import {
   type ServiceContext,
   unprocessable,
   assertNotSuspended,
+  requireEscrowTerms,
   freshAuthUser,
   unauthorized,
 } from '@rave/service-kit';
@@ -218,6 +219,8 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
       if (slots.some((s) => !s.status.startsWith('HOLD') && s.status !== 'TRAVEL'))
         throw conflict('Tanggal tidak tersedia (Booked/Blocked). Pilih tanggal lain.', { type: 'https://rave.id/problems/schedule-conflict' });
       const id = uuidv7();
+      // S&K Escrow (#115 D, titik 1): promotor mengirim booking — dicatat di transaksi yang sama dengan pembuatan booking.
+      await requireEscrowTerms(c, req, { action: 'booking.create', entity: 'booking', entityId: id, role: 'promotor' });
       const holdRank = slots.some((s) => s.status === 'HOLD_1') ? (slots.some((s) => s.status === 'HOLD_2') ? null : 'HOLD_2') : 'HOLD_1';
       if (p.hold && !holdRank) throw conflict('Sudah ada 1st & 2nd hold pada tanggal ini');
       const holdHours = settings.num('booking.hold_hours');
@@ -280,6 +283,8 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
       let b = await loadBooking(c, id, true);
       const party = requireParty(req.user, b, false) as Exclude<Party, 'admin'>;
       if (!['INQUIRY', 'NEGOTIATING'].includes(b.status)) throw conflict(`Tidak bisa mengirim offer pada status ${b.status}`);
+      // S&K Escrow (#115 D, titik 1): penawaran dari promotor wajib menyertakan persetujuan (counter-offer artis tidak).
+      if (party === 'promotor') await requireEscrowTerms(c, req, { action: 'offer.send', entity: 'booking', entityId: id, role: party });
       const offerId = uuidv7();
       await c.query(
         `INSERT INTO offers (id, booking_id, by_party, author_id, fee, dp_pct, settlement_days_before, rider_notes, message) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -318,6 +323,8 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
       if (b.status !== 'NEGOTIATING' || !b.latest_offer_id) throw conflict('Belum ada offer untuk disetujui');
       const offer = (await c.query(`SELECT * FROM offers WHERE id=$1`, [b.latest_offer_id])).rows[0];
       if (offer.by_party === party) throw conflict('Offer terakhir dikirim oleh pihak Anda; tunggu respons pihak lawan');
+      // S&K Escrow (#115 D, titik 1): promotor yang menyetujui counter-offer artis = mengikat penawaran → wajib persetujuan.
+      if (party === 'promotor') await requireEscrowTerms(c, req, { action: 'offer.accept', entity: 'booking', entityId: id, role: party });
       b = await transition(c, b, 'AGREED', party, { actorId: req.user!.sub, note: `Fee disepakati ${offer.fee}`, set: { agreed_fee: offer.fee, hold_expires_at: null } });
       await audit(c, { actorId: req.user!.sub, action: 'booking.offer.accept', entity: 'booking', entityId: id, data: { offer_id: offer.id, fee: offer.fee }, ip: req.ip });
       await ensureContract(c, b, { actorId: req.user!.sub, req });
@@ -356,6 +363,8 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
       // #76: satu akun satu pihak — juga dijaga indeks unik signatures(contract_id, signer_user_id).
       const dup = (await c.query(`SELECT party FROM signatures WHERE contract_id=$1 AND signer_user_id=$2`, [k.id, req.user!.sub])).rows[0];
       if (dup && dup.party !== party) throw conflict('Anda sudah menandatangani kontrak ini (satu akun tidak boleh mewakili dua pihak)');
+      // S&K Escrow (#115 D, titik 2): tanda tangan kontrak oleh kedua pihak; dicatat bersama tanda tangan (satu transaksi).
+      await requireEscrowTerms(c, req, { action: 'contract.sign', entity: 'contract', entityId: k.id, role: party, context: { booking_id: id } });
       const ins = await c.query(
         `INSERT INTO signatures (contract_id, party, signer_name, signer_user_id, provider_ref) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
         [k.id, party, signer_name, req.user!.sub, `psre-sandbox-${randomUUID()}`],
@@ -386,6 +395,8 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
         b = await transition(c, b, 'SHOW_DAY', 'system', { set: { show_day_at: new Date().toISOString() }, note: FAST_CLOCK ? 'Hari-H (fast clock dev)' : 'Hari-H' });
       }
       if (b.status !== 'SHOW_DAY') throw conflict(`Show Done tidak berlaku pada status ${b.status}`);
+      // S&K Escrow (#115 D, titik 4): konfirmasi Show Done memicu pencairan & split escrow → wajib persetujuan.
+      await requireEscrowTerms(c, req, { action: 'release.confirm', entity: 'booking', entityId: id, role: party });
       const col = party === 'promotor' ? 'show_done_promotor' : 'show_done_management';
       b = (await c.query(`UPDATE bookings SET ${col}=true, updated_at=now() WHERE id=$1 RETURNING *`, [id])).rows[0];
       if (b.show_done_promotor && b.show_done_management) await completeBooking(c, b, 'both', req.user!.sub);
@@ -414,6 +425,9 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
         await transition(c, b, party === 'promotor' ? 'WITHDRAWN' : 'DECLINED', party, { actorId: req.user!.sub, note: p.reason });
         return view(id, req.user, c);
       }
+      // S&K Escrow (#115 D, titik 4): pembatalan setelah kontrak sah (denda/refund/klaim force majeure) wajib persetujuan.
+      // Pembatalan sebelum kontrak sah (di atas) tidak melibatkan dana → tidak digerbang.
+      await requireEscrowTerms(c, req, { action: 'booking.cancel', entity: 'booking', entityId: id, role: party, context: { force_majeure: !!p.force_majeure } });
       const days = daysUntil(b.event_date);
       // Force majeure TIDAK dapat dinyatakan sepihak (audit go-live B6): klaim + bukti membuka sengketa, escrow
       // dibekukan, dan mediator RAVE memutuskan (biaya riil ke artis, sisa refund) — mencegah lolos dari denda H-3.

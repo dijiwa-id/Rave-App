@@ -67,6 +67,12 @@ const b2b: Shape<typeof id> = {
     line: (type, pct, party) => `${type} ${pct}% on behalf of ${party}`,
     approve: 'Approve',
   },
+  escrowTerms: {
+    before: 'I have read and agree to the ',
+    link: 'Escrow & Artist–Promoter Contract Service Terms',
+    after: ' for this transaction.',
+    required: 'Tick the Escrow Terms agreement to continue.',
+  },
   invoice: {
     purpose: { BOOKING_DP: 'Booking Deposit', BOOKING_SETTLEMENT: 'Booking Settlement', TICKET_ORDER: 'Ticket Order' },
     methods: { VA: 'Virtual Account', QRIS: 'QRIS', EWALLET: 'E-wallet', CARD: 'Card' },

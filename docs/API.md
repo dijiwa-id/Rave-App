@@ -77,7 +77,20 @@ Endpoint internal antar-service memakai prefix `/internal/...` (TIDAK diekspos g
 | `GET /v1/admin/iam/audit-logs/all?service=&entity=&cursor=&limit=` | admin (`audit.view`) | | `{ data: (AuditLog & { service, actor_email, ip })[], next_cursor, unavailable: string[] }` — audit gabungan semua service (uang, kontrak, tiket, live, pengaturan, …), terbaru dulu; `cursor` = `created_at` entri terakhir; service yang tak terjangkau dilaporkan di `unavailable` |
 | `GET /internal/audit-logs?limit=&before=&entity=` | service token | | `{ service, data: AuditLog[] }` — dipakai viewer lintas service (setiap service) |
 
-**Gerbang S&K untuk aksi berbayar.** Bila `legal.terms_version` terisi dan pengguna belum menyetujui versi itu, aksi berbayar ditolak **403** (problem+json, `code: "TERMS_NOT_ACCEPTED"`, `terms_version`) — pesan ID/EN. Titik: `POST /v1/ticketing/orders`, `POST /v1/premium/checkout`, `POST /v1/pro/orgs/:orgId/checkout`, `POST /v1/finance/invoices/:id/checkout` (titik bayar semua invoice: tiket, Premium/Pro, DP & pelunasan booking). Klien: panggil `POST /v1/me/terms/accept { version }` lalu ulangi aksi. `terms_version` kosong → tidak ada efek. Aktor `service` dikecualikan. Penegakan di service pemilik aksi (`requireTermsAccepted`, service-kit) lewat `GET /internal/users/:id/terms` (iam, token service) → `{ terms_version, accepted_version, accepted }`; hasil "sudah setuju" di-cache 60 dtk; iam tak terjangkau → gagal tertutup (502/504). Riwayat `consent_events` bersifat append-only (trigger menolak UPDATE/DELETE/TRUNCATE; migrasi iam 022).
+**Aksi berbayar fan tidak digerbang S&K umum (#115 D, keputusan 2026-12-20).** Order tiket, checkout Premium/Pro, dan pembayaran invoice non-booking tidak lagi menolak `403 TERMS_NOT_ACCEPTED`; pengguna lama cukup diberi pemberitahuan versi baru (`terms_reaccept_required` di `/v1/me`). Endpoint internal iam `GET /internal/users/:id/terms` tetap ada (klien lama); helper `requireTermsAccepted` dihapus dari service-kit. Riwayat `consent_events` tetap append-only (migrasi iam 022).
+
+**S&K Escrow & Layanan Kontrak Artis–Promotor (#115 D).** Setting publik `legal.escrow_terms_version` (kosong = gerbang tidak aktif, perilaku lama, tanpa catatan apa pun). Bila terisi, body setiap aksi artis–promotor di bawah wajib membawa `accept_escrow_terms_version` yang **persis sama** dengan versi aktif; selain itu **422** problem+json `{ code: "ESCROW_TERMS_REQUIRED", escrow_terms_version, detail }` — tanpa efek samping (uang, status, tanda tangan, event). Persetujuan dicatat per transaksi di `audit_logs` (append-only; `action:"escrow_terms.accept"`, `entity`/`entity_id`, `actor_id`, `ip`, `data:{version, action, role, user_agent, …}`) pada transaksi DB yang sama dengan aksinya (checkout: sebelum panggilan HTTP ke penyedia, tanpa lock). Naskah draf: `docs/legal/KETENTUAN-ESCROW-KONTRAK.md`.
+
+| Titik | Endpoint | `data.action` | Catatan |
+|---|---|---|---|
+| 1. Kirim penawaran/booking | `POST /v1/booking/inquiries` | `booking.create` | |
+| | `POST /v1/booking/bookings/:id/offers` | `offer.send` | hanya penawaran **promotor**; counter-offer artis tidak |
+| | `POST /v1/booking/bookings/:id/accept` | `offer.accept` | hanya bila promotor yang menyetujui |
+| 2. Tanda tangan kontrak | `POST /v1/booking/contracts/:id/sign/verify-otp` | `contract.sign` | semua pihak; ditolak SEBELUM OTP dikonsumsi (`request-otp` tidak digerbang) |
+| | `POST /v1/booking/bookings/:id/sign` (jalur lama) | `contract.sign` | |
+| 3. Bayar escrow | `POST /v1/finance/invoices/:id/checkout` | `escrow.pay` | hanya invoice `BOOKING_DP`/`BOOKING_SETTLEMENT`; tiket/Premium/Pro tidak. Sandbox `simulate-pay` (dev) tidak digerbang |
+| 4. Pembatalan/denda & pencairan | `POST /v1/booking/bookings/:id/cancel` | `booking.cancel` | hanya setelah kontrak sah (ada dana/denda), termasuk klaim force majeure |
+| | `POST /v1/booking/bookings/:id/show-done` | `release.confirm` | konfirmasi yang memicu pencairan & split escrow |
 
 ```ts
 TokenResponse = { access_token, refresh_token, token_type: "Bearer", expires_in: 900, user: Me }

@@ -30,7 +30,7 @@ import {
   freshAuthUser,
   orgMembership,
   ORG_PAY_ROLES,
-  requireTermsAccepted,
+  requireEscrowTerms,
 } from '@rave/service-kit';
 import { createInvoice, invoiceView, processPgEvent, processRefundEvent, settleRefund, signPayload, verifySignature, type PgEvent } from './escrow.js';
 import { C, D, SOURCES, payableAccount, post, serial, walletBalances } from './ledger.js';
@@ -229,12 +229,14 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       if (!canPayInvoice(req.user!, inv)) payDenied(req.user!, inv);
       if (inv.status !== 'PENDING') throw conflict(`Invoice berstatus ${inv.status}`);
       if (new Date(inv.due_at).getTime() <= Date.now()) throw conflict('Tagihan sudah melewati batas waktu');
-      // Titik bayar bersama semua invoice (tiket, Premium/Pro, DP & pelunasan booking): S&K berversi (bila diwajibkan).
-      await requireTermsAccepted('finance', req.user);
       if (inv.depends_on) {
         const dep = await db.one(`SELECT status FROM invoices WHERE id=$1`, [inv.depends_on]);
         if (dep?.status !== 'PAID') throw unprocessable('Bayar DP terlebih dahulu');
       }
+      // S&K Escrow (#115 D, titik 3): hanya invoice booking (DP/pelunasan). Tiket/Premium/Pro (fan) tidak digerbang.
+      // Dicatat per percobaan checkout (append-only) SEBELUM panggilan HTTP ke penyedia — tidak ada HTTP di dalam transaksi berkunci.
+      if (inv.purpose === 'BOOKING_DP' || inv.purpose === 'BOOKING_SETTLEMENT')
+        await requireEscrowTerms(db, req, { action: 'escrow.pay', entity: 'invoice', entityId: inv.id, role: 'promotor', context: { purpose: inv.purpose, reference_id: inv.reference_id, amount: Number(inv.amount) } });
       const ps = await paymentSettings();
       if (ps.provider === 'sandbox') return { provider: 'sandbox', simulate: config.isDev, invoice: invoiceView(inv) };
       // Sesi lama yang masih berlaku dipakai ulang (Midtrans menolak order_id yang sama dibuat dua kali).

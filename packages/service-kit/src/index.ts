@@ -6,8 +6,8 @@ export { publicJwks, resetJwtKeysForTests, signAlg, rsaThumbprint, type SignAlg,
 export * from './access.js';
 export * from './bus.js';
 export * from './suspension.js';
-export * from './terms-guard.js';
 export * from './helpers.js';
+export * from './escrow-terms.js';
 export * from './ids.js';
 export * from './service.js';
 export * from './http-limits.js';

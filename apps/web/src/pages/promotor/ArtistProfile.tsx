@@ -10,6 +10,7 @@ import { categoryLabel, categoryLabels, CITIES, formatLabel, formatLabels, Query
 import { useDict } from '@/lib/i18n';
 import { label } from '@/lib/label';
 import { EpkView } from '@/components/b2b/EpkView';
+import { EscrowTermsCheck, handleEscrowTermsError, useEscrowTerms } from '@/components/b2b/EscrowTerms';
 import { CAL_STATUS, CalendarLegend, iso, MonthGrid } from '../studio/Calendar';
 import { KycBanner } from './Dashboard';
 
@@ -51,6 +52,7 @@ function InquiryForm({ artistId, artistName, date, setDate }: { artistId: string
   const nav = useNavigate();
   const [f, setF] = useState({ event_name: '', start_time: '19:00', duration_min: 60, city: 'Bandung', venue: '', capacity: 500, category: 'KAMPUS', format: 'FULL_BAND', budget: 15_000_000, notes: '', hold: true });
   const [busy, setBusy] = useState(false);
+  const terms = useEscrowTerms();
   const t = useDict('b2b').promotor.artist;
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -58,12 +60,13 @@ function InquiryForm({ artistId, artistName, date, setDate }: { artistId: string
     setBusy(true);
     try {
       const b = await api<Booking>('/v1/booking/inquiries', {
-        body: { artist_id: artistId, promotor_org_id: org.id, event_date: date, ...f, capacity: Number(f.capacity), budget: Number(f.budget), notes: f.notes || undefined },
+        body: { artist_id: artistId, promotor_org_id: org.id, event_date: date, ...f, capacity: Number(f.capacity), budget: Number(f.budget), notes: f.notes || undefined, ...terms.body },
         idempotencyKey: true,
       });
       toast.success(t.inquirySent(artistName));
       nav(`/promotor/bookings/${b.id}`);
     } catch (err) {
+      handleEscrowTermsError(err, terms);
       toast.error(err);
     } finally {
       setBusy(false);
@@ -125,7 +128,8 @@ function InquiryForm({ artistId, artistName, date, setDate }: { artistId: string
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={f.hold} onChange={(e) => setF({ ...f, hold: e.target.checked })} /> {t.hold}
       </label>
-      <Button variant="ink" type="submit" className="w-full" loading={busy} disabled={kyc !== 'VERIFIED'}>
+      <EscrowTermsCheck terms={terms} />
+      <Button variant="ink" type="submit" className="w-full" loading={busy} disabled={kyc !== 'VERIFIED' || !terms.ok}>
         {t.sendInquiry}
       </Button>
       {kyc !== 'VERIFIED' && <p className="text-xs text-red-600">{t.kycRequired}</p>}
