@@ -163,6 +163,10 @@ const premium = {
     changePlan: 'Ganti paket',
     seePlans: 'Lihat paket Premium',
     tryFree: (trial: string) => `Coba gratis ${trial}`,
+    subLabel: 'Bagian langganan',
+    subPlan: 'Paket',
+    subHistory: 'Riwayat',
+    historyEmptyBody: 'Tagihan dan invoice PDF akan muncul di sini setelah kamu berlangganan.',
     history: {
       title: 'Riwayat tagihan',
       empty: 'Belum ada tagihan Premium.',

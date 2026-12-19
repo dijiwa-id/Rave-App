@@ -161,6 +161,10 @@ const premium: Shape<typeof idPremium> = {
     changePlan: 'Change plan',
     seePlans: 'See Premium plans',
     tryFree: (trial: string) => `Try free for ${trial}`,
+    subLabel: 'Subscription sections',
+    subPlan: 'Plan',
+    subHistory: 'History',
+    historyEmptyBody: 'Your invoices and PDF receipts will show up here once you subscribe.',
     history: {
       title: 'Billing history',
       empty: 'No Premium invoices yet.',

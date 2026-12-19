@@ -7,7 +7,8 @@ import TearTicket from '@/components/reactbits/TearTicket';
 import { api, fmt } from '@/lib/api';
 import type { Order, OrderRefund, Paged, RefundQuote, Ticket, TicketRefundReason } from '@/lib/types';
 import { DarkError, FanPage } from '@/components/fan';
-import { Button, EmptyState, Modal, PageLoader, Spinner, toast } from '@/components/ui';
+import { Button, EmptyState, Modal, PageLoader, Spinner, Tabs, toast, useTabParam, type TabDef } from '@/components/ui';
+import { DEFAULT_TICKET_TAB, effectiveTicketTab, TICKET_TABS, type TicketTab } from '@/lib/fanTabs';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { dict, useDict } from '@/lib/i18n';
 import { useInvoiceSync } from '@/lib/payment';
@@ -148,6 +149,10 @@ export default function Tickets() {
   // Kembali dari halaman bayar payment gateway (?invoice=<id>): konfirmasi status lalu muat ulang tiket.
   const [params] = useSearchParams();
   const payInvoice = params.get('invoice');
+  // `?invoice=` memaksa tab Aktif (banner sinkron + tiket baru terlihat) sampai pengguna memilih tab sendiri.
+  const [tabParam, setTab] = useTabParam<TicketTab>('tab', TICKET_TABS, DEFAULT_TICKET_TAB);
+  const [picked, setPicked] = useState(false);
+  const tab = picked ? tabParam : effectiveTicketTab(params.get('tab'), payInvoice);
   const sync = useInvoiceSync(payInvoice, () => {
     // Tiket terbit asinkron setelah pembayaran → muat ulang beberapa kali.
     for (const ms of [800, 2500, 6000]) setTimeout(() => q.refetch(), ms);
@@ -175,7 +180,18 @@ export default function Tickets() {
       {!q.isError && !tickets.length && (
         <EmptyState icon={<TicketIcon className="size-12" />} title={d.tickets.empty} body={d.tickets.emptyBody} action={<Link to="/app/events" className="rounded-none bg-white px-6 py-2.5 text-sm font-bold text-black">{d.tickets.seeEvents}</Link>} />
       )}
-      {!q.isError && tickets.length > 0 && !upcoming.length && (
+      {!q.isError && tickets.length > 0 && (
+        <Tabs
+          tone="fan"
+          label={d.tickets.tabsLabel}
+          value={tab}
+          onChange={(id, opts) => {
+            setPicked(true);
+            setTab(id as TicketTab, undefined, opts);
+          }}
+          tabs={[
+            { id: 'aktif', label: d.tickets.tabActive, badge: upcoming.length, render: () => (<>
+      {tickets.length > 0 && !upcoming.length && (
         <p className="rounded-none border border-white/10 px-5 py-4 text-sm text-rave-muted">
           {d.tickets.noActive}{' '}
           <Link to="/app/events" className="font-bold text-white hover:underline">
@@ -226,9 +242,11 @@ export default function Tickets() {
           </div>
         ))}
       </div>
-      {past.length > 0 && (
-        <section className="mt-12">
-          <h2 className="mb-4 text-xl font-bold">{d.tickets.history}</h2>
+</>) },
+            { id: 'riwayat', label: d.tickets.history, render: () => (<>
+      {past.length > 0 ? (
+        <section>
+          <h2 className="sr-only">{d.tickets.history}</h2>
           <ul className="divide-y divide-white/10">
             {past.map((t) => (
               <li key={t.id} className="flex items-center justify-between py-3 text-sm">
@@ -242,6 +260,12 @@ export default function Tickets() {
             ))}
           </ul>
         </section>
+      ) : (
+        <p className="border border-dashed border-white/15 px-5 py-6 text-center text-sm text-rave-muted">{d.tickets.historyEmpty}</p>
+      )}
+</>) },
+          ] satisfies TabDef[]}
+        />
       )}
       {refunding && <RefundDialog ticket={refunding} onClose={() => setRefunding(null)} />}
     </FanPage>

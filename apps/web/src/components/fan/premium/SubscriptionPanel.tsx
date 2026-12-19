@@ -6,7 +6,8 @@ import { api, fmt } from '@/lib/api';
 import { downloadAuthed } from '@/lib/download';
 import { useDict } from '@/lib/i18n';
 import { usePricing } from '@/lib/pricing';
-import { Button, Dialog, DialogButton, Skeleton, cx, toast } from '@/components/ui';
+import { Button, Dialog, DialogButton, Skeleton, Tabs, cx, toast, useTabParam, type TabDef } from '@/components/ui';
+import { DEFAULT_SUBSCRIPTION_SUB, SUBSCRIPTION_SUBS, type SubscriptionSub } from '@/lib/fanTabs';
 import { PREMIUM_KEYS, premiumState, type PremiumMe, type PremiumOrder } from '@/lib/premium';
 import { PayDialog, PaymentReturn, usePremiumError, usePremiumMe, usePremiumRefresh } from './shared';
 import { StudentVerification } from './StudentVerification';
@@ -32,6 +33,8 @@ export function SubscriptionPanel() {
   const [params] = useSearchParams();
   const highlight = params.get('duo');
   const [paying, setPaying] = useState<PremiumOrder | null>(null);
+  // Sub-tab di dalam tab Langganan Settings; param `sub` agar tak bentrok dengan `tab` milik Settings.
+  const [sub, setSub] = useTabParam<SubscriptionSub>('sub', SUBSCRIPTION_SUBS, DEFAULT_SUBSCRIPTION_SUB);
 
   if (me.isLoading)
     return (
@@ -57,6 +60,15 @@ export function SubscriptionPanel() {
   const showDuo = !!data.duo && (data.duo.role !== null || data.duo.invitations.length > 0 || isDuoPlan || !!highlight);
   return (
     <div className="space-y-6">
+      <Tabs
+        tone="fan"
+        label={m.subLabel}
+        value={sub}
+        onChange={(id, opts) => setSub(id as SubscriptionSub, undefined, opts)}
+        tabs={
+          [
+            // keepMounted: draf alasan/kode verifikasi pelajar & undangan Duo tidak hilang saat pindah sub-tab.
+            { id: 'paket', label: m.subPlan, keepMounted: true, render: () => (<div className="space-y-6">
       <StatusBlock me={data} onPay={() => pending && setPaying(pending)} />
       {pending && (
         <div className={cx('flex flex-wrap items-center justify-between gap-3 border px-4 py-3', premiumState(data) === 'grace' ? 'border-amber-400/60 bg-amber-400/10' : 'border-white/15 bg-white/[0.03]')}>
@@ -81,9 +93,11 @@ export function SubscriptionPanel() {
       <div className="border-t border-white/[0.07] pt-5">
         <StudentVerification />
       </div>
-      <div className="border-t border-white/[0.07] pt-5">
-        <History onPay={setPaying} />
-      </div>
+</div>) },
+            { id: 'riwayat', label: m.subHistory, render: () => <History onPay={setPaying} /> },
+          ] satisfies TabDef[]
+        }
+      />
       {paying?.invoice && (
         <PayDialog
           invoice={paying.invoice}
@@ -306,7 +320,7 @@ function History({ onPay }: { onPay: (o: PremiumOrder) => void }) {
   const rows = q.data?.pages.flatMap((p) => p.data) ?? [];
   return (
     <div>
-      <h3 className="mb-2 font-bold text-white">{h.title}</h3>
+      <h3 className="sr-only">{h.title}</h3>
       {q.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : q.error && !q.data ? (
@@ -317,7 +331,13 @@ function History({ onPay }: { onPay: (o: PremiumOrder) => void }) {
           </button>
         </p>
       ) : !rows.length ? (
-        <p className="border border-dashed border-white/15 px-4 py-5 text-center text-sm text-rave-muted">{h.empty}</p>
+        <div className="border border-dashed border-white/15 px-4 py-6 text-center text-sm text-rave-muted">
+          <p className="font-bold text-white">{h.empty}</p>
+          <p className="mt-1">{d.manage.historyEmptyBody}</p>
+          <Link to="/premium#paket" className={cx(LINK, 'mt-2')}>
+            {d.manage.seePlans}
+          </Link>
+        </div>
       ) : (
         <>
           <ul className="divide-y divide-white/[0.07] border border-white/10">
