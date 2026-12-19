@@ -86,18 +86,35 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement> & Theme>(function Select({ theme, className, ...p }, ref) {
   return <select ref={ref} className={cx(fieldBase(theme), className)} {...p} />;
 });
-export function Field({ label, hint, error, children, theme = 'light' }: { label: string; hint?: string; error?: string; children: ReactNode } & Theme) {
+/** Kontrol formulir yang menerima `id`/`name` langsung (elemen bawaan + Input/Select/Textarea di atas). */
+function isFormControl(el: ReactElement): boolean {
+  return el.type === 'input' || el.type === 'select' || el.type === 'textarea' || el.type === Input || el.type === Select || el.type === Textarea;
+}
+
+export function Field({ label, hint, error, name, children, theme = 'light' }: { label: string; hint?: string; error?: string; name?: string; children: ReactNode } & Theme) {
   const errId = useId();
-  // Galat ditautkan ke kontrol (aria-invalid + aria-describedby) agar dibacakan pembaca layar, bukan hanya berwarna merah.
-  const control =
-    error && isValidElement(children)
-      ? cloneElement(children as ReactElement<Record<string, unknown>>, {
-          'aria-invalid': true,
-          'aria-describedby': [(children.props as Record<string, unknown>)['aria-describedby'], errId].filter(Boolean).join(' '),
-        })
-      : children;
+  const autoId = useId();
+  // Tautan eksplisit label↔kontrol (htmlFor/id) + name untuk autofill & teknologi bantu. Hanya untuk kontrol tunggal yang
+  // pasti meneruskan id ke DOM; selain itu label tetap membungkus kontrolnya (asosiasi implisit) tanpa htmlFor yatim.
+  const single = isValidElement(children) ? (children as ReactElement<Record<string, unknown>>) : null;
+  const isControl = !!single && isFormControl(single);
+  const controlId = isControl ? ((single.props.id as string | undefined) ?? autoId) : undefined;
+  let control: ReactNode = children;
+  if (single) {
+    const extra: Record<string, unknown> = {};
+    if (isControl) {
+      if (single.props.id === undefined) extra.id = controlId;
+      if (name && single.props.name === undefined) extra.name = name;
+    }
+    // Galat ditautkan ke kontrol (aria-invalid + aria-describedby) agar dibacakan pembaca layar, bukan hanya berwarna merah.
+    if (error) {
+      extra['aria-invalid'] = true;
+      extra['aria-describedby'] = [single.props['aria-describedby'], errId].filter(Boolean).join(' ');
+    }
+    if (Object.keys(extra).length) control = cloneElement(single, extra);
+  }
   return (
-    <label className="block">
+    <label className="block" htmlFor={controlId}>
       <Label hint={hint} theme={theme}>
         {label}
       </Label>
