@@ -33,7 +33,6 @@ import {
   assertActForArtist,
   patchOf,
   assertNotSuspended,
-  requireTermsAccepted,
 } from '@rave/service-kit';
 import { detailOut, issueTickets, orderOut, refundCancelledOrders, refundOut, refundPolicy, releasePendingOrder, releaseReservation, requestInvoice, requestRefund, summaryOut, SUMMARY_SQL, syncLineup, type Q } from './shared.js';
 
@@ -396,7 +395,6 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       if (!key) throw badRequest('Header Idempotency-Key wajib untuk operasi ini');
       const userId = req.user!.sub;
       await assertNotSuspended(db, userId); // akun ditangguhkan tidak boleh membeli tiket (#16)
-      await requireTermsAccepted('ticketing', req.user); // S&K berversi wajib disetujui sebelum transaksi (bila diwajibkan)
       // Scope sama dengan idempotent() sebelumnya → rekaman lama tetap diputar ulang.
       const scope = `ticketing.order:${userId}`;
       const replay = (r: { status_code: number; response: any }) => {

@@ -1,8 +1,7 @@
-// Gerbang S&K di order tiket: galat iam (502) dan penolakan S&K (403) tidak mengunci Idempotency-Key — permintaan ulang dengan
-// key yang sama setelah pulih/setuju diproses normal. Postgres ASLI (RAVE_PG_TEST_URL).
+// Order tiket fan tidak lagi digerbang S&K umum (#115 D). Postgres ASLI (RAVE_PG_TEST_URL).
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { migrate, resetTermsGuardCache, settings, type Db } from '@rave/service-kit';
+import { migrate, settings, type Db } from '@rave/service-kit';
 import { authAs, testApp } from '@rave/service-kit/testing';
 import { routes } from './routes.js';
 
@@ -11,7 +10,7 @@ const EV = '0190a000-0000-7000-8000-0000000f1001';
 const TT = '0190a000-0000-7000-8000-0000000f1002';
 const U = '0190a000-0000-7000-8000-0000000f1011';
 
-describe.skipIf(!PG_URL)('ticketing: gerbang S&K & Idempotency-Key (Postgres asli)', () => {
+describe.skipIf(!PG_URL)('ticketing: fan tidak digerbang S&K (Postgres asli)', () => {
   const schema = `tg_${process.pid}_${Date.now()}`;
   let pool: pg.Pool;
   let db: Db;
@@ -64,36 +63,25 @@ describe.skipIf(!PG_URL)('ticketing: gerbang S&K & Idempotency-Key (Postgres asl
   afterEach(() => {
     vi.unstubAllGlobals();
     settings.apply({ 'legal.terms_version': '' });
-    resetTermsGuardCache();
   });
-  const iamReply = (body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }));
 
-  it('terms kosong → lolos tanpa memanggil iam', async () => {
-    const f = vi.fn();
+  // Keputusan pemilik 2026-12-20 (#115 D): gerbang S&K umum untuk aksi berbayar fan DIHAPUS (pengguna lama cukup pemberitahuan).
+  it('legal.terms_version terisi & pengguna belum setuju → order tiket tetap 201, tanpa memanggil iam', async () => {
+    settings.apply({ 'legal.terms_version': '1.0' });
+    const f = vi.fn(async () => { throw new Error('tidak boleh memanggil iam'); });
     vi.stubGlobal('fetch', f);
-    expect((await order('g-0')).statusCode).toBe(201);
+    const r = await order('g-1');
+    expect(r.statusCode).toBe(201);
+    expect(r.json().code).not.toBe('TERMS_NOT_ACCEPTED');
     expect(f).not.toHaveBeenCalled();
   });
 
-  it('iam gagal (502) → order ditolak, key tidak terkunci; ulang key sama setelah pulih → 201', async () => {
-    settings.apply({ 'legal.terms_version': '1.0' });
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
-    const down = await order('g-1');
-    expect(down.statusCode).toBe(502);
-    expect((await pool.query(`SELECT 1 FROM idempotency_keys WHERE key = 'g-1'`)).rowCount).toBe(0);
-    vi.stubGlobal('fetch', iamReply({ terms_version: '1.0', accepted_version: '1.0', accepted: true }));
-    const ok = await order('g-1');
-    expect(ok.statusCode).toBe(201);
-    expect(ok.headers['idempotent-replayed']).toBeUndefined();
-  });
-
-  it('belum setuju → 403 TERMS_NOT_ACCEPTED; setelah setuju key yang sama diproses', async () => {
-    settings.apply({ 'legal.terms_version': '1.0' });
-    vi.stubGlobal('fetch', iamReply({ terms_version: '1.0', accepted_version: null, accepted: false }));
-    const no = await order('g-2');
-    expect(no.statusCode).toBe(403);
-    expect(no.json()).toMatchObject({ code: 'TERMS_NOT_ACCEPTED', terms_version: '1.0' });
-    vi.stubGlobal('fetch', iamReply({ terms_version: '1.0', accepted_version: '1.0', accepted: true }));
-    expect((await order('g-2')).statusCode).toBe(201);
+  it('legal.escrow_terms_version terisi tidak memengaruhi tiket fan', async () => {
+    settings.apply({ 'legal.escrow_terms_version': 'E1' });
+    try {
+      expect((await order('g-2')).statusCode).toBe(201);
+    } finally {
+      settings.apply({ 'legal.escrow_terms_version': '' });
+    }
   });
 });

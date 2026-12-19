@@ -1,5 +1,5 @@
-import { assertTransition, calendarStatusFor, computeCancellation, type BookingActor, type BookingStatus } from '@rave/domain';
-import { notFound, publish, settings, uuidv7, type Client } from '@rave/service-kit';
+import { assertTransition, calendarStatusFor, InvalidTransitionError, computeCancellation, type BookingActor, type BookingStatus } from '@rave/domain';
+import { conflict, notFound, publish, settings, uuidv7, type Client } from '@rave/service-kit';
 import type { BookingRow } from './common.js';
 
 const TERMINAL_FREE: BookingStatus[] = ['DECLINED', 'WITHDRAWN', 'EXPIRED', 'CANCELLED_BY_PROMOTOR', 'CANCELLED_BY_ARTIST', 'FORCE_MAJEURE'];
@@ -40,6 +40,16 @@ export async function syncCalendar(c: Client, b: BookingRow, to: BookingStatus) 
  * Satu-satunya jalan mengubah status booking: validasi state machine, update, timeline,
  * sinkron kalender, event outbox — semuanya dalam transaksi pemanggil.
  */
+/** Validasi transisi; yang tak sah → 409 (bukan 500). Dipakai juga sebelum gerbang S&K agar status final dijawab 409 lebih dulu. */
+export function assertCanTransition(b: Pick<BookingRow, 'status'>, to: BookingStatus, actor: BookingActor): void {
+  try {
+    assertTransition(b.status as BookingStatus, to, actor);
+  } catch (e) {
+    if (e instanceof InvalidTransitionError) throw conflict(`Booking sudah berstatus ${b.status}; aksi ini tidak berlaku lagi`, { code: 'INVALID_TRANSITION', from: b.status, to });
+    throw e;
+  }
+}
+
 export async function transition(
   c: Client,
   b: BookingRow,
@@ -47,7 +57,8 @@ export async function transition(
   actor: BookingActor,
   opts: { actorId?: string | null; note?: string | null; set?: Record<string, unknown> } = {},
 ): Promise<BookingRow> {
-  assertTransition(b.status as BookingStatus, to, actor);
+  // Aksi ganda/paralel (mis. dua pembatalan bersamaan): yang kalah balapan melihat status baru → 409, bukan 500.
+  assertCanTransition(b, to, actor);
   const set = { ...(opts.set ?? {}) };
   const cols = Object.keys(set);
   const r = await c.query(

@@ -9,6 +9,7 @@ import type { Booking, Contract, EscrowStatus } from '@/lib/types';
 import { Badge, Button, Card, cx, ErrorState, Field, Input, Modal, PageLoader, Textarea, toast } from '@/components/ui';
 import { BookingStatusBadge, bookingStatusLabel, categoryLabel, formatLabel, SimpleMarkdown } from './common';
 import { PayInvoice } from './PayInvoice';
+import { EscrowTermsCheck, handleEscrowTermsError, useEscrowTerms, type EscrowTermsState } from './EscrowTerms';
 import { ProBadge } from './ProBadge';
 import type { BookingStatus } from '@rave/domain/booking';
 import { expectedSigner, type ContractStatus } from '@rave/domain/contract';
@@ -157,7 +158,7 @@ function SigningTarget({ contract }: { contract: Contract }) {
 }
 
 /** Tanda tangan elektronik: minta OTP ke email akun → masukkan kode → tanda tangan (urutan ditegakkan backend). */
-function SignOtp({ contractId, onDone }: { contractId: string; onDone: () => void }) {
+function SignOtp({ contractId, onDone, terms }: { contractId: string; onDone: () => void; terms: EscrowTermsState }) {
   const [sent, setSent] = useState<{ destination_masked: string; expires_in: number; dev_code?: string } | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -177,10 +178,11 @@ function SignOtp({ contractId, onDone }: { contractId: string; onDone: () => voi
   async function verify() {
     setBusy(true);
     try {
-      await api(`/v1/booking/contracts/${contractId}/sign/verify-otp`, { body: { code } });
+      await api(`/v1/booking/contracts/${contractId}/sign/verify-otp`, { body: { code, ...terms.body } });
       toast.success(d.contractSigned);
       onDone();
     } catch (e) {
+      handleEscrowTermsError(e, terms);
       toast.error(e);
     } finally {
       setBusy(false);
@@ -197,7 +199,7 @@ function SignOtp({ contractId, onDone }: { contractId: string; onDone: () => voi
       <Field label={d.otpLabel(sent.destination_masked)}>
         <Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder={d.otpPlaceholder} />
       </Field>
-      <Button onClick={verify} disabled={busy || code.length !== 6}>
+      <Button onClick={verify} disabled={busy || code.length !== 6 || !terms.ok}>
         {d.verifySign}
       </Button>
       <Button variant="outline-ink" onClick={request} disabled={busy}>
@@ -208,7 +210,7 @@ function SignOtp({ contractId, onDone }: { contractId: string; onDone: () => voi
   );
 }
 
-function useAction(id: string) {
+function useAction(id: string, terms?: EscrowTermsState) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   async function run(name: string, path: string, body: unknown = {}, opts: { idem?: boolean; ok?: string } = {}) {
@@ -221,6 +223,7 @@ function useAction(id: string) {
       if (opts.ok) toast.success(opts.ok);
       return r;
     } catch (e) {
+      handleEscrowTermsError(e, terms); // 422 → kotak dicentang ulang (versi baru tidak boleh "ikut" tercentang)
       toast.error(e);
       throw e;
     } finally {
@@ -240,7 +243,8 @@ export function BookingDetail({ id }: { id: string }) {
     enabled: !!q.data && !['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT', 'DRAFT', 'DECLINED', 'EXPIRED', 'WITHDRAWN'].includes(q.data.status),
     retry: false,
   });
-  const { busy, run } = useAction(id);
+  const terms = useEscrowTerms();
+  const { busy, run } = useAction(id, terms); // S&K Escrow: satu kotak untuk aksi aktif (sign / terima / show-done); statusnya saling eksklusif
   const d = useDict('b2b').booking;
   const partyName = (p: string) => (d.party as Record<string, string>)[p] ?? p;
   const [contractOpen, setContractOpen] = useState(false);
@@ -307,6 +311,7 @@ export function BookingDetail({ id }: { id: string }) {
               <p className="text-sm text-b2b-muted">
                 {d.contractAutoNote(String(b.contract?.template_version ?? ''))}
               </p>
+              {me !== 'admin' && !iSigned && (b.contract?.status === 'SENT' || turn === me) && <EscrowTermsCheck terms={terms} className="mt-3" />}
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Button variant="outline-ink" onClick={() => setContractOpen(true)}>
                   {d.readContract}
@@ -322,8 +327,8 @@ export function BookingDetail({ id }: { id: string }) {
                       textColor="#ffffff"
                       fillTextColor="#000000"
                       doneLabel={d.signed}
-                      disabled={busy === 'sign'}
-                      onHold={() => void run('sign', '/sign', { signer_name: b.contact.name || d.signerFallback }, { idem: true, ok: d.contractSigned })}
+                      disabled={busy === 'sign' || !terms.ok}
+                      onHold={() => void run('sign', '/sign', { signer_name: b.contact.name || d.signerFallback, ...terms.body }, { idem: true, ok: d.contractSigned })}
                     >
                       {d.holdToSign}
                     </HoldButton>
@@ -332,7 +337,7 @@ export function BookingDetail({ id }: { id: string }) {
                   b.contract?.pdf_ready ? (
                     <div className="flex w-full flex-col gap-3">
                       <SigningTarget contract={b.contract} />
-                      <SignOtp contractId={b.contract.id} onDone={() => { void q.refetch(); }} />
+                      <SignOtp contractId={b.contract.id} terms={terms} onDone={() => { void q.refetch(); }} />
                     </div>
                   ) : (
                     <Badge tone="amber">{d.pdfRendering}</Badge>
@@ -364,12 +369,13 @@ export function BookingDetail({ id }: { id: string }) {
           {(b.status === 'SHOW_DAY' || b.status === 'BOOKED_AND_SECURED') && (
             <Card title={d.showDay}>
               <p className="text-sm text-b2b-muted">{d.showDayNote}</p>
+              {b.status === 'SHOW_DAY' && !b.show_done[myParty as 'promotor' | 'management'] && <EscrowTermsCheck terms={terms} className="mt-2" />}
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Button
                   variant="ink"
-                  disabled={b.show_done[myParty as 'promotor' | 'management'] || b.status !== 'SHOW_DAY'}
+                  disabled={b.show_done[myParty as 'promotor' | 'management'] || b.status !== 'SHOW_DAY' || !terms.ok}
                   loading={busy === 'done'}
-                  onClick={() => run('done', '/show-done', {}, { ok: d.confirmSaved })}
+                  onClick={() => run('done', '/show-done', { ...terms.body }, { ok: d.confirmSaved })}
                 >
                   <CheckCircle2 className="size-4" /> {d.showDone}
                 </Button>
@@ -386,10 +392,11 @@ export function BookingDetail({ id }: { id: string }) {
           {/* Thread negosiasi */}
           <Card title={<span className="flex items-center gap-2"><MessageSquare className="size-4" /> {d.negotiation}</span>}>
             <Thread booking={b} />
-            {negotiable && <OfferForm booking={b} run={run} busy={busy} />}
+            {negotiable && <OfferForm booking={b} run={run} busy={busy} terms={terms} />}
             {negotiable && (
               <div className="mt-4 flex flex-wrap gap-2 border-t border-b2b-line pt-4">
-                <Button variant="ink" disabled={!canAccept} loading={busy === 'accept'} onClick={() => run('accept', '/accept', {}, { ok: d.acceptedToast })}>
+                {canAccept && myParty === 'promotor' && <EscrowTermsCheck terms={terms} />}
+                <Button variant="ink" disabled={!canAccept || (myParty === 'promotor' && !terms.ok)} loading={busy === 'accept'} onClick={() => run('accept', '/accept', myParty === 'promotor' ? { ...terms.body } : {}, { ok: d.acceptedToast })}>
                   {d.acceptOffer(latest ? fmt.idrShort(latest.fee) : '')}
                 </Button>
                 <Button
@@ -543,8 +550,8 @@ export function BookingDetail({ id }: { id: string }) {
         ) : (
           <CancelForm
             busy={busy === 'cancel'}
-            onSubmit={async (reason, fm, evidence, costs) => {
-              const r: any = await run('cancel', '/cancel', fm ? { reason, force_majeure: true, evidence, incurred_costs: costs || undefined } : { reason });
+            onSubmit={async (reason, fm, evidence, costs, escrowBody) => {
+              const r: any = await run('cancel', '/cancel', { ...(fm ? { reason, force_majeure: true, evidence, incurred_costs: costs || undefined } : { reason }), ...escrowBody });
               // Klaim force majeure → diteruskan ke mediasi (bukan pembatalan langsung).
               if (r?.force_majeure_claim) {
                 toast.success(d.fmClaimSent);
@@ -644,7 +651,8 @@ function Thread({ booking: b }: { booking: Booking }) {
   );
 }
 
-function OfferForm({ booking: b, run, busy }: { booking: Booking; run: ReturnType<typeof useAction>['run']; busy: string | null }) {
+function OfferForm({ booking: b, run, busy, terms }: { booking: Booking; run: ReturnType<typeof useAction>['run']; busy: string | null; terms: EscrowTermsState }) {
+  const needsTerms = b.my_party === 'promotor'; // counter-offer artis tidak digerbang
   const last = b.offers[b.offers.length - 1];
   const [open, setOpen] = useState(false);
   const d = useDict('b2b').booking;
@@ -661,7 +669,7 @@ function OfferForm({ booking: b, run, busy }: { booking: Booking; run: ReturnTyp
       className="mt-4 grid gap-3 rounded-none border border-b2b-line p-4 sm:grid-cols-3"
       onSubmit={async (e) => {
         e.preventDefault();
-        await run('offer', '/offers', { ...f, fee: Number(f.fee) }, { idem: true, ok: d.offerSent });
+        await run('offer', '/offers', { ...f, fee: Number(f.fee), ...(needsTerms ? terms.body : {}) }, { idem: true, ok: d.offerSent });
         setOpen(false);
       }}
     >
@@ -684,8 +692,9 @@ function OfferForm({ booking: b, run, busy }: { booking: Booking; run: ReturnTyp
           <Textarea value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} />
         </Field>
       </div>
+      {needsTerms && <EscrowTermsCheck terms={terms} className="sm:col-span-3" />}
       <div className="flex gap-2 sm:col-span-3">
-        <Button variant="ink" type="submit" loading={busy === 'offer'}>
+        <Button variant="ink" type="submit" loading={busy === 'offer'} disabled={needsTerms && !terms.ok}>
           {d.sendOffer}
         </Button>
         <Button variant="outline-ink" type="button" onClick={() => setOpen(false)}>
@@ -747,7 +756,8 @@ function RatingCard({ booking: b, run, busy }: { booking: Booking; run: ReturnTy
   );
 }
 
-function CancelForm({ onSubmit, busy }: { onSubmit: (reason: string, fm: boolean, evidence: string, costs: number) => Promise<void>; busy: boolean }) {
+function CancelForm({ onSubmit, busy }: { onSubmit: (reason: string, fm: boolean, evidence: string, costs: number, escrowBody: { accept_escrow_terms_version?: string }) => Promise<void>; busy: boolean }) {
+  const terms = useEscrowTerms();
   const [reason, setReason] = useState('');
   const [fm, setFm] = useState(false);
   const [evidence, setEvidence] = useState('');
@@ -758,7 +768,7 @@ function CancelForm({ onSubmit, busy }: { onSubmit: (reason: string, fm: boolean
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        void onSubmit(reason, fm, evidence, costs).catch(() => {});
+        void onSubmit(reason, fm, evidence, costs, terms.body).catch((err) => handleEscrowTermsError(err, terms));
       }}
     >
       <p className="text-sm text-b2b-muted">
@@ -781,7 +791,8 @@ function CancelForm({ onSubmit, busy }: { onSubmit: (reason: string, fm: boolean
           </Field>
         </div>
       )}
-      <Button variant="danger" type="submit" loading={busy} disabled={fm && evidence.trim().length < 20}>
+      <EscrowTermsCheck terms={terms} />
+      <Button variant="danger" type="submit" loading={busy} disabled={(fm && evidence.trim().length < 20) || !terms.ok}>
         {fm ? d.fmSubmit : d.confirmCancel}
       </Button>
     </form>
