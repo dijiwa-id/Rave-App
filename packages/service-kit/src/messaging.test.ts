@@ -51,6 +51,27 @@ describe('messaging', () => {
     expect(String(init.body)).toContain('to=fan%40x.id');
   });
 
+  it('lampiran: resend base64, postmark Attachments, mailgun multipart, log tidak mengirim; batas ukuran', async () => {
+    const att = [{ filename: 'INV/PRM 1.pdf', contentType: 'application/pdf', content: Buffer.from('%PDF-x') }];
+    Object.assign(process.env, { EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'x@y.id', RESEND_API_KEY: 'k' });
+    await sendEmail({ to: 'a@b.id', subject: 'S', text: 'T', attachments: att });
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).attachments).toEqual([{ filename: 'INV_PRM_1.pdf', content: Buffer.from('%PDF-x').toString('base64') }]);
+    Object.assign(process.env, { EMAIL_PROVIDER: 'postmark', POSTMARK_SERVER_TOKEN: 't' });
+    await sendEmail({ to: 'a@b.id', subject: 'S', text: 'T', attachments: att });
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body).Attachments[0]).toMatchObject({ Name: 'INV_PRM_1.pdf', ContentType: 'application/pdf' });
+    Object.assign(process.env, { EMAIL_PROVIDER: 'mailgun', MAILGUN_API_KEY: 'k', MAILGUN_DOMAIN: 'mg.y.id' });
+    await sendEmail({ to: 'a@b.id', subject: 'S', text: 'T', attachments: att });
+    const form = fetchMock.mock.calls[2]![1].body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect((form.get('attachment') as File).name).toBe('INV_PRM_1.pdf');
+    process.env.EMAIL_PROVIDER = 'log';
+    const n = fetchMock.mock.calls.length;
+    expect(await sendEmail({ to: 'a@b.id', subject: 'S', text: 'T', attachments: att })).toEqual({ provider: 'log' });
+    expect(fetchMock.mock.calls.length).toBe(n);
+    const big = [{ filename: 'x.pdf', contentType: 'application/pdf', content: Buffer.alloc(9 * 1024 * 1024) }];
+    await expect(sendEmail({ to: 'a@b.id', subject: 'S', text: 'T', attachments: big })).rejects.toMatchObject({ retryable: false });
+  });
+
   it('konfigurasi tidak lengkap terdeteksi', () => {
     Object.assign(process.env, { EMAIL_PROVIDER: 'postmark', WHATSAPP_PROVIDER: 'meta' });
     const s = messagingStatus();

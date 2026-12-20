@@ -56,6 +56,32 @@ export function invoiceFileName(number: string): string {
   return `${number.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
 }
 
+/**
+ * Teks dari luar (nama pengguna/organisasi, pengaturan Legalitas) → aman dicetak: buang karakter kontrol, pemformat dua arah
+ * (U+202A–202E, U+2066–2069 dapat membalik tampilan nama/angka) & lebar-nol, ratakan spasi, potong ke `max`.
+ * `multiline` mempertahankan baris baru (alamat). Escape HTML tetap dilakukan `esc` saat dirender.
+ */
+export function cleanText(s: unknown, max: number, multiline = false): string {
+  let t = String(s ?? '').normalize('NFC');
+  t = t.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '');
+  t = multiline ? t.replace(/\r\n?/g, '\n').replace(/[\t ]+/g, ' ').replace(/\n{3,}/g, '\n\n') : t.replace(/\s+/g, ' ');
+  return Array.from(t.trim()).slice(0, max).join('');
+}
+
+/** Salinan dokumen dengan semua teks bebas dibersihkan & dibatasi panjangnya (angka/enum tidak disentuh). */
+export function sanitizeDoc(doc: InvoiceDoc): InvoiceDoc {
+  return {
+    ...doc,
+    method: doc.method === null ? null : cleanText(doc.method, 40),
+    provider: doc.provider === null ? null : cleanText(doc.provider, 40),
+    seller: { name: cleanText(doc.seller.name, 200), npwp: cleanText(doc.seller.npwp, 40), address: cleanText(doc.seller.address, 500, true), email: cleanText(doc.seller.email, 200) },
+    buyer: { ...doc.buyer, name: cleanText(doc.buyer.name, 200), email: doc.buyer.email === null ? null : cleanText(doc.buyer.email, 200) },
+  };
+}
+
+/** Batas keras ukuran HTML invoice (invoice normal ≈ 10 KB); melebihi ini = data tak wajar, bukan dokumen. */
+export const INVOICE_HTML_MAX = 120_000;
+
 export const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -187,7 +213,8 @@ export function itemLabel(doc: Pick<InvoiceDoc, 'product' | 'kind' | 'plan' | 'c
 }
 
 /** HTML invoice A4 (CSS cetak inline, tanpa JS/gambar eksternal). */
-export function invoiceHtml(doc: InvoiceDoc, l: InvoiceLocale): string {
+export function invoiceHtml(raw: InvoiceDoc, l: InvoiceLocale): string {
+  const doc = sanitizeDoc(raw);
   const t = T[l];
   const st = doc.status;
   const tone = st === 'PAID' ? '#0a7a3d' : st === 'PENDING' ? '#b45309' : '#9b1c1c';
@@ -214,7 +241,7 @@ export function invoiceHtml(doc: InvoiceDoc, l: InvoiceLocale): string {
     doc.buyer.email ? esc(doc.buyer.email) : '',
   ].filter(Boolean);
 
-  return `<!doctype html><html lang="${l}"><head><meta charset="utf-8">
+  const html = `<!doctype html><html lang="${l}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>${esc(doc.number)}</title>
 <style>
@@ -272,6 +299,8 @@ ${t.statusNote[st] ? `<p class="note">${esc(t.statusNote[st])}</p>` : ''}
   <p>${esc(t.electronic)}${doc.seller.email ? ' ' + esc(t.contact(doc.seller.email)) : ''}</p>
 </footer>
 </body></html>`;
+  if (html.length > INVOICE_HTML_MAX) throw new Error('invoice terlalu besar');
+  return html;
 }
 
 /** Footer Puppeteer: nomor invoice + halaman (template berjalan tanpa CSS dokumen → gaya inline). */

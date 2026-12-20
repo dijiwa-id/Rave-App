@@ -272,6 +272,7 @@ async function renderOnPage(page: Page, html: string, opts: DocumentPdfOptions):
       displayHeaderFooter: withHf,
       ...(withHf ? { headerTemplate: opts.headerTemplate ?? '<span></span>', footerTemplate: opts.footerTemplate ?? '<span></span>' } : {}),
       margin: opts.margin ?? CONTRACT_MARGIN,
+      timeout: 30_000, // tanpa ini page.pdf bisa menggantung (bawaan 30 dtk hanya untuk navigasi, bukan cetak)
     });
     const pdf = Buffer.from(raw);
     return { pdf: opts.fixedDate ? normalizePdfDates(pdf, opts.fixedDate) : pdf, blocked };

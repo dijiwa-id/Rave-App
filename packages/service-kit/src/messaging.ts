@@ -40,7 +40,15 @@ export interface EmailMessage {
   html?: string;
   /** Tag kategori untuk analitik provider (otp, notification, contract). */
   tag?: string;
+  /** Lampiran (mis. invoice PDF). Maks. 3 berkas & 8 MB total; adapter `log` tidak mengirim apa pun. */
+  attachments?: EmailAttachment[];
 }
+export interface EmailAttachment {
+  filename: string;
+  contentType: string;
+  content: Buffer;
+}
+export const EMAIL_ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
 export interface WhatsAppMessage {
   /** E.164, mis. +6281234567890. */
   to: string;
@@ -145,24 +153,34 @@ export async function sendEmailWith(s: { provider: string; get: (k: string) => s
   const p = s.provider;
   const env = s.get;
   const from = env('EMAIL_FROM') ?? 'RAVE <no-reply@rave.local>';
+  const atts = m.attachments ?? [];
+  if (atts.length > 3 || atts.reduce((n, a) => n + a.content.length, 0) > EMAIL_ATTACHMENT_MAX_BYTES) throw new DeliveryError('lampiran email terlalu besar', false);
+  const safeName = (n: string) => n.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 100) || 'lampiran';
   switch (p) {
     case 'log':
       // Subjek & isi TIDAK dicatat: subjek OTP memuat kodenya ("123456 adalah kode masuk RAVE") — log produksi tidak boleh berisi kode.
-      logger.info({ channel: 'email', to: mask(m.to), tag: m.tag }, 'email (adapter log — tidak dikirim)');
+      logger.info({ channel: 'email', to: mask(m.to), tag: m.tag, ...(atts.length ? { attachments: atts.length } : {}) }, 'email (adapter log — tidak dikirim)');
       return { provider: 'log' };
     case 'resend': {
       const r = await http('https://api.resend.com/emails', {
         method: 'POST',
         headers: { authorization: `Bearer ${env('RESEND_API_KEY')}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ from, to: [m.to], subject: m.subject, text: m.text, html: m.html, tags: m.tag ? [{ name: 'category', value: m.tag }] : undefined }),
+        body: JSON.stringify({ from, to: [m.to], subject: m.subject, text: m.text, html: m.html, tags: m.tag ? [{ name: 'category', value: m.tag }] : undefined,
+          attachments: atts.length ? atts.map((a) => ({ filename: safeName(a.filename), content: a.content.toString('base64') })) : undefined }),
       });
       return { provider: p, id: r.id };
     }
     case 'mailgun': {
       const base = env('MAILGUN_BASE_URL') ?? 'https://api.mailgun.net';
-      const form = new URLSearchParams({ from, to: m.to, subject: m.subject, text: m.text });
+      // Tanpa lampiran tetap form-encoded (perilaku lama); lampiran butuh multipart.
+      const form: URLSearchParams | FormData = atts.length ? new FormData() : new URLSearchParams();
+      form.set('from', from);
+      form.set('to', m.to);
+      form.set('subject', m.subject);
+      form.set('text', m.text);
       if (m.html) form.set('html', m.html);
       if (m.tag) form.set('o:tag', m.tag);
+      if (form instanceof FormData) for (const a of atts) form.append('attachment', new Blob([new Uint8Array(a.content)], { type: a.contentType }), safeName(a.filename));
       const r = await http(`${base}/v3/${env('MAILGUN_DOMAIN')}/messages`, {
         method: 'POST',
         headers: { authorization: 'Basic ' + Buffer.from(`api:${env('MAILGUN_API_KEY')}`).toString('base64') },
@@ -174,12 +192,13 @@ export async function sendEmailWith(s: { provider: string; get: (k: string) => s
       const r = await http('https://api.postmarkapp.com/email', {
         method: 'POST',
         headers: { 'x-postmark-server-token': env('POSTMARK_SERVER_TOKEN')!, 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ From: from, To: m.to, Subject: m.subject, TextBody: m.text, HtmlBody: m.html, Tag: m.tag, MessageStream: 'outbound' }),
+        body: JSON.stringify({ From: from, To: m.to, Subject: m.subject, TextBody: m.text, HtmlBody: m.html, Tag: m.tag, MessageStream: 'outbound',
+          Attachments: atts.length ? atts.map((a) => ({ Name: safeName(a.filename), Content: a.content.toString('base64'), ContentType: a.contentType })) : undefined }),
       });
       return { provider: p, id: r.MessageID };
     }
     case 'webhook': {
-      const r = await signedWebhook(env('EMAIL_WEBHOOK_URL')!, { type: 'email', from, ...m }, env('MESSAGING_WEBHOOK_SECRET'));
+      const r = await signedWebhook(env('EMAIL_WEBHOOK_URL')!, { type: 'email', from, ...m, attachments: atts.length ? atts.map((a) => ({ filename: safeName(a.filename), content_type: a.contentType, content_base64: a.content.toString('base64') })) : undefined }, env('MESSAGING_WEBHOOK_SECRET'));
       return { provider: p, id: r.id };
     }
     default:
