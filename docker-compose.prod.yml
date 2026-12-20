@@ -135,6 +135,8 @@ services:
     <<: *svc
     image: ${RAVE_REGISTRY:-rave}/rave-finance:${RAVE_VERSION}
     build: { context: ., dockerfile: infra/docker/Dockerfile.service, target: runtime, args: { <<: *build-args, SERVICE: finance } }
+    # Invoice PDF permanen (INVOICE_DIR=/data/invoices): HANYA volume khusus ini — finance tidak boleh melihat upload/kontrak/backup di `storage`.
+    volumes: [invoices:/data/invoices]
   ticketing:
     <<: *svc
     image: ${RAVE_REGISTRY:-rave}/rave-ticketing:${RAVE_VERSION}
@@ -218,6 +220,7 @@ services:
     command: ['loop']
     volumes:
       - storage:/data:ro
+      - invoices:/data/invoices:ro # invoice PDF permanen ikut tercermin ke off-site (storage/current/invoices)
       - ./infra/docker/backup/offsite.sh:/offsite.sh:ro
       # Mode dir: disk kedua/NAS di host. Tanpa BACKUP_OFFSITE_DIR dipasang volume kosong (tidak dipakai).
       - ${BACKUP_OFFSITE_DIR:-offsite_unused}:/offsite
@@ -318,6 +321,7 @@ networks:
 volumes:
   pgdata:
   storage:
+  invoices:
   redpanda:
   caddy_data:
   caddy_config:

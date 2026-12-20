@@ -220,7 +220,7 @@ dc run --rm --no-deps -T -v /srv/restore:/restore backup-offsite restore-storage
 
 Hasilnya ditulis ke direktori yang diberikan (bukan menimpa volume). Setelah diperiksa, salin ke volume `storage`
 (mis. `docker run --rm -v rave_storage:/data -v /srv/restore/storage:/src alpine cp -a /src/. /data/`; ganti nama volume sesuai `docker volume ls`)
-lalu `chown` sesuai uid service. Berkas kasus tunggal (kontrak yang terhapus) cukup diambil dari `restore-trash`.
+lalu `chown` sesuai uid service. Invoice PDF ada di cermin yang sama (`invoices/`); pulihkan ke volume `invoices` (`... -v rave_invoices:/data -v /srv/restore/storage/invoices:/src alpine cp -a /src/. /data/`, uid node). Berkas kasus tunggal (kontrak yang terhapus) cukup diambil dari `restore-trash`.
 
 **Drill otomatis lokal** (`scripts/backup-drill.sh`) — membuktikan seluruh rantai tanpa menyentuh produksi: sinkron DB+storage ke
 target S3 sementara, hapus/timpa berkas lalu pulihkan dari `_trash`, penjaga sumber kosong, mode `none`, lalu restore penuh dari off-site
@@ -294,7 +294,7 @@ Urutan (jangan lompati):
 **Avatar = data pribadi (UU PDP Pasal 56) — tidak ikut secara bawaan.** Foto profil (`purpose='avatar'`) tersimpan di `UPLOAD_DIR` yang sama dan tak bisa dibedakan dari nama berkas,
 maka skrip membaca daftarnya dari `catalog.uploads` (baca-saja, `DATABASE_URL` wajib; tanpa itu → ditolak, exit 2) dan mengecualikannya (laporan `avatar dilewati`/`avatars_skipped`).
 `--include-avatars` hanya setelah keputusan lokasi data (Legal); ke endpoint non-loopback wajib disertai `--pdp-basis-recorded` (dasar transfer sudah dicatat). Berkas KYC tidak ditulis ke
-`UPLOAD_DIR` (iam/finance tidak menulis berkas; kontrak booking di `CONTRACT_DIR`, branding di `BRANDING_DIR` — tidak tersentuh skrip).
+`UPLOAD_DIR` (iam tidak menulis berkas; finance menulis invoice PDF permanen ke `INVOICE_DIR` = `/data/invoices` pada volume bernama **`invoices`** (finance TIDAK memasang volume `storage`; sidecar backup off-site memasangnya `:ro` sehingga ikut tercermin ke `storage/current/invoices`) atau prefiks `invoices/` bucket bila `STORAGE_DRIVER=s3` — untuk S3, batasi kredensial finance ke prefiks `invoices/` atau pakai bucket terpisah; `invoices/` TIDAK boleh dibersihkan (retensi permanen); kontrak booking di `CONTRACT_DIR`, branding di `BRANDING_DIR` — tidak tersentuh skrip).
 **https dipaksa** pada `S3_ENDPOINT`/`S3_PUBLIC_ENDPOINT` (tanpa bergantung `NODE_ENV`); `http://` hanya untuk loopback atau `--allow-insecure`; URL berisi `user:pass@` ditolak.
 **`--overwrite`**: pada migrasi nyata wajib `--yes`, mencetak jumlah objek yang akan ditimpa lebih dulu, dan melaporkan `ditimpa`. **Aktifkan versioning bucket sebelum `--overwrite`** (timpaan tak bisa dibatalkan tanpa versi lama); pratinjau dengan `--dry-run --overwrite`.
 Pakai kunci khusus migrasi, terpisah dari kunci aplikasi: hanya Put/Get/Head/Delete di prefiks `uploads/` dan `_preflight/` bucket itu, bucket privat; cabut setelah migrasi selesai. Pesan galat jaringan menyamarkan host/IP; nama berkas yang dicetak dibersihkan dari karakter kontrol.

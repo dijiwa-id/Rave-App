@@ -43,6 +43,7 @@ import {
   type ServiceContext,
 } from '@rave/service-kit';
 import { createInvoice, invoiceView } from './escrow.js';
+import { enqueueInvoiceEmail } from './invoice-email.js';
 import { serial } from './ledger.js';
 
 export const PRO_PRODUCT = 'rave_pro';
@@ -222,6 +223,7 @@ export async function applyPaidProOrder(c: Client, inv: any) {
     )
   ).rows[0];
   await c.query(`UPDATE pro_orders SET status='PAID', paid_at=now(), period_start=$2, period_end=$3 WHERE id=$1`, [order.id, start, end]);
+  await enqueueInvoiceEmail(c, { invoiceId: inv.id, product: 'PRO', orderId: order.id }); // email invoice lunas (idempoten per invoice)
   const reason: Reason = order.kind === 'RENEWAL' ? 'RENEWED' : order.kind === 'UPGRADE' ? 'UPGRADED' : 'ACTIVATED';
   await publishChange(c, row, reason);
 }

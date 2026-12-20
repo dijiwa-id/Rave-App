@@ -223,6 +223,8 @@ export interface DocumentPdfOptions {
   margin?: { top: string; bottom: string; left: string; right: string };
   /** Tanggal tetap untuk metadata PDF (hash deterministik). */
   fixedDate?: Date | string;
+  /** Dibatalkan pemanggil (mis. timeout total): halaman Chromium ditutup segera agar slot & memori dilepas. */
+  signal?: AbortSignal;
 }
 
 const CONTRACT_MARGIN = { top: '27mm', bottom: '27mm', left: '25mm', right: '25mm' };
@@ -242,6 +244,7 @@ export async function renderPdf(html: string, footer: PdfFooter): Promise<{ pdf:
 export async function renderDocumentPdf(html: string, opts: DocumentPdfOptions = {}): Promise<{ pdf: Buffer; blocked: string[] }> {
   await acquireRenderSlot();
   try {
+    if (opts.signal?.aborted) throw new Error('render dibatalkan'); // menunggu antrean slot melewati batas waktu → jangan mulai
     const slot = leaseBrowser(); // bisa melempar (Chromium tidak ditemukan) → slot semaphore tetap dilepas
     try {
       return await renderOnPage(await (await slot.browser).newPage(), html, opts);
@@ -255,6 +258,9 @@ export async function renderDocumentPdf(html: string, opts: DocumentPdfOptions =
 
 async function renderOnPage(page: Page, html: string, opts: DocumentPdfOptions): Promise<{ pdf: Buffer; blocked: string[] }> {
   const blocked: string[] = [];
+  const abort = () => void page.close().catch(() => undefined); // menutup page membuat operasi setContent/pdf yang menggantung gagal
+  if (opts.signal?.aborted) abort();
+  opts.signal?.addEventListener('abort', abort, { once: true });
   try {
     await page.setJavaScriptEnabled(false);
     await page.setRequestInterception(true);
@@ -272,10 +278,12 @@ async function renderOnPage(page: Page, html: string, opts: DocumentPdfOptions):
       displayHeaderFooter: withHf,
       ...(withHf ? { headerTemplate: opts.headerTemplate ?? '<span></span>', footerTemplate: opts.footerTemplate ?? '<span></span>' } : {}),
       margin: opts.margin ?? CONTRACT_MARGIN,
+      timeout: 30_000, // tanpa ini page.pdf bisa menggantung (bawaan 30 dtk hanya untuk navigasi, bukan cetak)
     });
     const pdf = Buffer.from(raw);
     return { pdf: opts.fixedDate ? normalizePdfDates(pdf, opts.fixedDate) : pdf, blocked };
   } finally {
+    opts.signal?.removeEventListener('abort', abort);
     await page.close().catch(() => undefined);
   }
 }

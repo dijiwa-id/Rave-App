@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { esc, invoiceFileName, invoiceHtml, invoiceNumber, methodLabel, rupiah, type InvoiceDoc } from './invoice-doc.js';
+import { cleanText, INVOICE_HTML_MAX, sanitizeDoc, esc, invoiceFileName, invoiceHtml, invoiceNumber, methodLabel, rupiah, type InvoiceDoc } from './invoice-doc.js';
 import { premiumDoc, proDoc } from './invoice-pdf.js';
 
 const ORDER_ID = '0193a1b2-c3d4-7e5f-8a9b-0123456789ab';
@@ -100,7 +100,7 @@ describe('pemetaan pesanan → dokumen', () => {
   it('Premium: harga termasuk PPN, potongan = harga daftar − total', () => {
     const doc = premiumDoc(
       { id: ORDER_ID, status: 'PAID', kind: 'RENEWAL', plan: 'DUO', cycle: 'YEARLY', created_at: '2026-12-01T00:00:00Z', list_price: 600_000, total: 540_000, dpp: 486_486, ppn: 53_514, ppn_pct: 11, paid_at: '2026-12-01T01:00:00Z', method: 'gopay', inv_provider: 'midtrans' },
-      { name: 'Ani', email: 'ani@example.com' },
+      { name: 'Ani' },
     );
     expect(doc.lines).toEqual([
       { key: 'list_price', amount: 600_000 },
@@ -108,7 +108,9 @@ describe('pemetaan pesanan → dokumen', () => {
     ]);
     expect(doc.dpp + doc.ppn).toBe(doc.total);
     expect(doc.ppnIncluded).toBe(true);
+    expect(doc.buyer).toEqual({ name: 'Ani', email: null, label: 'user' }); // email pembeli tidak dicetak
     const html = invoiceHtml(doc, 'id');
+    expect(html).not.toMatch(/ani@|@example/);
     expect(html).toContain('Perpanjangan RAVE Premium Duo (tahunan)');
     expect(html).toContain('−Rp 60.000');
   });
@@ -133,5 +135,31 @@ describe('pemetaan pesanan → dokumen', () => {
     const html = invoiceHtml(doc, 'id');
     expect(html).toContain('Komplimen RAVE Pro</b>');
     expect(html).not.toContain('alasan internal');
+  });
+});
+
+describe('ketahanan templat (#116 tahap 2)', () => {
+  it('cleanText: buang kontrol, bidi override, lebar-nol; ratakan spasi; potong per titik kode', () => {
+    expect(cleanText('Bu\u202Edi\u0000 \u200BS\n\t  antoso', 50)).toBe('Budi S antoso');
+    expect(cleanText('a\u2066b\u2069c\uFEFF', 10)).toBe('abc');
+    expect(cleanText('in\u00ADvoice', 20)).toBe('invoice'); // soft hyphen
+    expect(cleanText('x'.repeat(500), 200)).toHaveLength(200);
+    expect(cleanText('😀'.repeat(300), 200)).toBe('😀'.repeat(200)); // tidak memotong pasangan surrogate
+    expect(cleanText('Jl. A\r\n\r\n\r\n\r\nJakarta', 100, true)).toBe('Jl. A\n\nJakarta');
+    expect(cleanText(null, 10)).toBe('');
+  });
+  it('sanitizeDoc membersihkan pembeli, penjual, metode; angka & nomor tidak berubah', () => {
+    const d = sanitizeDoc(base({ buyer: { name: 'A\u202EB', email: 'x@y.id\n', label: 'user' }, seller: { name: 'PT\u0007X', npwp: '1', address: 'a\n\n\n\nb', email: 'e@x.id' }, method: 'qr\u0000is' }));
+    expect([d.buyer.name, d.buyer.email, d.seller.name, d.seller.address, d.method]).toEqual(['AB', 'x@y.id', 'PTX', 'a\n\nb', 'qris']);
+    expect([d.number, d.total, d.dpp, d.ppn]).toEqual(['INV/PRM/202612/456789AB', 54_990, 49_541, 5_449]);
+  });
+  it('HTML tidak memuat bidi override dari nama pengguna; nama sangat panjang dipotong', () => {
+    const html = invoiceHtml(base({ buyer: { name: 'Budi\u202E' + 'z'.repeat(5_000), email: null, label: 'user' } }), 'id');
+    expect(html).not.toMatch(/\u202E/);
+    expect(html.length).toBeLessThan(INVOICE_HTML_MAX);
+  });
+  it('alamat penjual ekstrem tetap di bawah batas ukuran HTML', () => {
+    const html = invoiceHtml(base({ seller: { name: 'n'.repeat(10_000), npwp: 'z'.repeat(10_000), address: 'a\n'.repeat(50_000), email: 'e'.repeat(10_000) } }), 'en');
+    expect(html.length).toBeLessThan(INVOICE_HTML_MAX);
   });
 });

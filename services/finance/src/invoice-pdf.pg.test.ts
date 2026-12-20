@@ -70,7 +70,7 @@ describe.skipIf(!PG_URL)('invoice PDF — otorisasi (Postgres asli)', () => {
     await tx((c) => processPgEvent(c, 'sandbox', { event_id: `evt_${uuidv7()}`, intent_id: inv.id, status: 'PAID', amount: Number(inv.amount), paid_at: new Date().toISOString(), method: 'qris' } as any));
     const paid = await loadPremiumOrder(db, order.id, owner);
     expect([paid.status, paid.method]).toEqual(['PAID', 'qris']);
-    const doc = premiumDoc(paid, { name: 'X', email: null });
+    const doc = premiumDoc(paid, { name: 'X' });
     expect([doc.status, doc.dpp + doc.ppn, doc.total]).toEqual(['PAID', Number(inv.amount), Number(inv.amount)]);
   });
 

@@ -45,6 +45,7 @@ import {
   type ServiceContext,
 } from '@rave/service-kit';
 import { createInvoice, invoiceView } from './escrow.js';
+import { enqueueInvoiceEmail } from './invoice-email.js';
 import { serial } from './ledger.js';
 
 export { PREMIUM_PRODUCT };
@@ -256,6 +257,7 @@ export async function applyPaidPremiumOrder(c: Client, inv: any) {
     [order.user_id, order.plan, order.cycle],
   );
   await c.query(`UPDATE premium_orders SET status='PAID', paid_at=now() WHERE id=$1`, [order.id]);
+  await enqueueInvoiceEmail(c, { invoiceId: inv.id, product: 'PREMIUM', orderId: order.id }); // email invoice lunas (idempoten per invoice)
   await publish(c, 'finance.premium.paid', order.user_id, {
     orderId: order.id,
     invoiceId: inv.id,
