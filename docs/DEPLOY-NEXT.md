@@ -5,7 +5,7 @@ Status per 2026-11-23. Riwayat versi lengkap ada di [CHANGELOG.md](../CHANGELOG.
 
 | Server | Versi berjalan | Catatan |
 |---|---|---|
-| **`rave.danantrex.my.id`** (VPS; dipakai aplikasi desktop & mobile) | **v0.5.0** + perbaikan nginx `81f552b` (sejak 2026-11-21) | dideploy dengan `sudo rave-deploy deploy <ref>`; semua fitur v0.4.x–v0.5.0 aktif |
+| **`rave.dijiwa.web.id`** (VPS; dipakai aplikasi desktop & mobile) | **v0.5.0** + perbaikan nginx `81f552b` (sejak 2026-11-21) | dideploy dengan `sudo rave-deploy deploy <ref>`; semua fitur v0.4.x–v0.5.0 aktif |
 | prod-local (`127.0.0.1:8088`) | v0.5.0 + perbaikan share (dideploy 2026-11-22) | rollback: image `0.4.2-pre-share-20261122`, dump `storage/predeploy/rave-prod-pre-share-20261122.sql.gz` |
 
 Perubahan di `main` setelah v0.5.0 (berkas `downloads/` baru, admin, notifikasi, offline/playback) belum dirilis sebagai
@@ -33,14 +33,14 @@ versi baru; deploy berikutnya mengikuti proses rilis di [VERSIONING.md](VERSIONI
 | Varian sampul `/v1/catalog/media/<cover>?w=320` | `200 image/webp` (tanpa sampul upload di beranda → **WARN**) |
 | `/downloads/manifest.json` | 200 + JSON valid (gagal → cek bind mount `./downloads:/srv/downloads:ro`) |
 
-Dari mesin dev ke domain publik (lewat Cloudflare): `SMOKE_URL=https://rave.danantrex.my.id scripts/prod.sh smoke`.
+Dari mesin dev ke domain publik (lewat Cloudflare): `SMOKE_URL=https://rave.dijiwa.web.id scripts/prod.sh smoke`.
 Apakah `rave-deploy` (di luar repo) memanggil `scripts/prod.sh smoke` setelah deploy ditentukan admin VPS; bila
 belum, jalankan smoke di atas secara manual setelah `rave-deploy deploy`.
 
 Cek manual tambahan yang belum diotomasi (`jq` opsional):
 
 ```bash
-H=https://rave.danantrex.my.id
+H=https://rave.dijiwa.web.id
 T=<id lagu tayang>
 curl -s  $H/v1/catalog/tracks/$T/share | jq .platforms        # 3 platform + url intent X/Facebook
 curl -s  $H/downloads/manifest.json | jq '.desktop.version, .android.version'   # versi installer sesuai rilis

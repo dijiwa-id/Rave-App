@@ -1,14 +1,14 @@
-# Rencana Naik Server — VPS `rave.danantrex.my.id`
+# Rencana Naik Server — VPS `rave.dijiwa.web.id`
 
 Status: **rencana** (13 Nov 2026). Melengkapi `docs/DEPLOYMENT.md` (cara deploy Docker) dan `docs/GO-LIVE.md`
 (syarat bisnis/vendor). Dokumen ini menjawab: apa yang harus disiapkan agar RAVE berjalan di satu VPS dengan domain
-`rave.danantrex.my.id`, dan urutan kerjanya.
+`rave.dijiwa.web.id`, dan urutan kerjanya.
 
 ## 0. Kondisi saat ini (diperiksa 13 Nov 2026)
 
 | Hal | Temuan |
 |---|---|
-| DNS | `danantrex.my.id` memakai **Cloudflare** (AAAA 2606:4700:…). Subdomain `rave.danantrex.my.id` **belum punya record**. |
+| DNS | `dijiwa.web.id` direncanakan di **Cloudflare**. Record `rave.dijiwa.web.id` & `ingest.rave.dijiwa.web.id` **belum diverifikasi** — cek ulang saat VPS final siap. |
 | Stack | Siap Docker: `docker-compose.prod.yml` (12 service + web nginx + Postgres + backup-offsite), profil `tls` (Caddy, Let's Encrypt otomatis). |
 | Data | Prod-local (WSL) di `:8088` berisi data uji; dev (`./rave`) berisi data demo/seed — **bukan** untuk produksi. |
 | Login | OTP-only. Produksi butuh adapter email/WA (Q-01) — tanpa itu tidak ada yang bisa masuk. |
@@ -23,10 +23,10 @@ Status: **rencana** (13 Nov 2026). Melengkapi `docs/DEPLOYMENT.md` (cara deploy 
 | OTP | **Resend (gratis 100 email/hari)**. Karena login butuh OTP, server pertama memakai env (`EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`) — setelah bisa masuk, boleh dipindah ke Super Admin → Integrasi. WhatsApp menyusul. |
 
 ### Resend — langkah pemilik (±15 menit)
-1. Daftar di resend.com → **Domains → Add domain** `danantrex.my.id` (atau `mail.danantrex.my.id`).
+1. Daftar di resend.com → **Domains → Add domain** `dijiwa.web.id` (atau `mail.dijiwa.web.id`).
 2. Tambahkan record DNS yang diberikan Resend di Cloudflare (DKIM `TXT`, SPF `MX` + `TXT` di subdomain `send`), **DNS-only**. Tunggu status *Verified*.
 3. **API Keys → Create** (izin *Sending access*). Kirim kuncinya lewat jalur aman, lalu isi di `storage/vps/.env.production`:
-   `EMAIL_PROVIDER=resend`, `RESEND_API_KEY=re_…`, `EMAIL_FROM=RAVE <no-reply@danantrex.my.id>`.
+   `EMAIL_PROVIDER=resend`, `RESEND_API_KEY=re_…`, `EMAIL_FROM=RAVE <no-reply@dijiwa.web.id>`.
 
 ## 2. DNS (Cloudflare)
 
@@ -46,16 +46,16 @@ Bila nanti memakai proxy oranye:
 ## 3. Konfigurasi `.env.production` di VPS
 
 ```env
-PUBLIC_WEB_URL=https://rave.danantrex.my.id
-RAVE_DOMAIN=rave.danantrex.my.id
+PUBLIC_WEB_URL=https://rave.dijiwa.web.id
+RAVE_DOMAIN=rave.dijiwa.web.id
 ACME_EMAIL=<email ops>
 WEB_BIND=127.0.0.1:8081            # port 80/443 dipegang Caddy
 CORS_ORIGINS=                       # + tauri://localhost,http://tauri.localhost bila desktop dirilis
-LIVE_RTMP_PUBLIC_URL=rtmp://ingest.rave.danantrex.my.id:1935/live
+LIVE_RTMP_PUBLIC_URL=rtmp://ingest.rave.dijiwa.web.id:1935/live
 # secret: openssl rand -hex 32 untuk setiap secret (preflight menolak bawaan dev / duplikat)
 ```
 
-Webhook Midtrans (dasbor Midtrans): `https://rave.danantrex.my.id/v1/webhooks/pg/midtrans`.
+Webhook Midtrans (dasbor Midtrans): `https://rave.dijiwa.web.id/v1/webhooks/pg/midtrans`.
 
 ## 4. Langkah naik server (VPS demo)
 
@@ -71,7 +71,7 @@ scripts/vps.sh status <user>@<IP-VPS>
 
 Sebelum `ship`: record DNS §2 sudah mengarah ke IP VPS (Caddy butuh itu untuk menerbitkan sertifikat), Resend §1
 sudah terisi. Setelah naik: login Super Admin, matikan `live.demo_channel` bila CPU perlu dihemat, build APK dengan
-`RAVE_API=https://rave.danantrex.my.id` + `cleartextTrafficPermitted="false"`.
+`RAVE_API=https://rave.dijiwa.web.id` + `cleartextTrafficPermitted="false"`.
 
 Pembaruan berikutnya: `npm run prod:build && scripts/vps.sh bundle && scripts/vps.sh ship …` (data tidak ditimpa
 bila DB VPS sudah berisi). Cadangan VPS: `ENV_FILE=.env.production bash scripts/prod.sh backup` di server; atur
