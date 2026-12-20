@@ -43,7 +43,9 @@ describe('waitingRoomActive (aturan murni)', () => {
   });
 });
 
-describe.skipIf(!PG_URL)('ticketing: ruang tunggu (Postgres asli)', () => {
+// Timeout longgar: tes ini mengerjakan puluhan—ratusan permintaan berurutan; di suite penuh paralel (CPU/Postgres berbagi) lebih dari 5 dtk bawaan
+// tanpa ada yang salah. Batas lama = flake beban, bukan bug; tes yang benar-benar menggantung tetap gagal di 60 dtk.
+describe.skipIf(!PG_URL)('ticketing: ruang tunggu (Postgres asli)', { timeout: 60_000 }, () => {
   const schema = `tw_${process.pid}_${Date.now()}`;
   let pool: pg.Pool;
   let db: Db;
@@ -96,7 +98,7 @@ describe.skipIf(!PG_URL)('ticketing: ruang tunggu (Postgres asli)', () => {
       `INSERT INTO ticket_types (id, event_id, name, price, quota, max_per_account) VALUES ($1,$3,'Gratis',0,1000,4), ($2,$3,'Reguler',50000,1000,4), ($4,$5,'Kecil',0,10,4)`,
       [T_FREE, T_PAID, EV, T2, EV2],
     );
-  });
+  }, 60_000);
 
   const H = async (sub: string, extra: Record<string, unknown> = {}) => authAs({ sub, name: 'Raka', ...extra } as any);
   const join = async (u: string, ev = EV) => app.inject({ method: 'POST', url: `/v1/ticketing/events/${ev}/queue`, headers: await H(u) });

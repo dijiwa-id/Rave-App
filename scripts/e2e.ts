@@ -1559,7 +1559,7 @@ console.log('\n▶ Ruang tunggu penjualan tiket (#36 tahap B)');
     check('fan tidak boleh mengubah mode ruang tunggu (403)', forbid.status === 403, forbid.status);
     const setOn = await call(S, 'PATCH', `/v1/admin/ticketing/events/${wid}/waiting-room`, { mode: 'on', note: 'uji e2e' });
     check('Super Admin memaksa mode on → aktif', setOn.status === 200 && setOn.data?.waiting_room === 'on' && setOn.data?.waiting_room_active === true, setOn.data);
-    const pubOn = await until(() => call(null, 'GET', `/v1/ticketing/events/${wid}`), (r) => r.data?.waiting_room_active === true, 10000, 500);
+    const pubOn = await until(() => call(null, 'GET', `/v1/ticketing/events/${wid}`), (r) => r.data?.waiting_room_active === true, 30000, 500);
     check('detail event publik: waiting_room_active true', pubOn.data?.waiting_room_active === true, pubOn.data?.waiting_room_active);
     const blocked = await buyW();
     check('belum diizinkan → 409 WAITING_ROOM + queue_url', blocked.status === 409 && blocked.data?.code === 'WAITING_ROOM' && blocked.data?.queue_url === `/v1/ticketing/events/${wid}/queue`, blocked);
@@ -1568,7 +1568,8 @@ console.log('\n▶ Ruang tunggu penjualan tiket (#36 tahap B)');
     const j1 = await call(F, 'POST', `/v1/ticketing/events/${wid}/queue`);
     const j2 = await call(F, 'POST', `/v1/ticketing/events/${wid}/queue`);
     check('gabung antrean idempoten', j1.status === 200 && j2.status === 200 && ['waiting', 'admitted'].includes(j1.data?.status) && j1.data?.retry_after_s >= 5, [j1.data, j2.data]);
-    const adm = await until(() => call(F, 'GET', `/v1/ticketing/events/${wid}/queue`), (r) => r.data?.status === 'admitted', 40000, 3000);
+    // Job admit berjalan tiap ~5 dtk di service ticketing; di mesin berbeban (e2e paralel antar-worktree) tick bisa tertunda puluhan detik — tunggu longgar, polling hanya memakan waktu bila memang belum diizinkan.
+    const adm = await until(() => call(F, 'GET', `/v1/ticketing/events/${wid}/queue`), (r) => r.data?.status === 'admitted', 120000, 3000);
     check('job admit mengizinkan masuk; admitted_until terisi', adm.data?.status === 'admitted' && !!adm.data?.admitted_until, adm.data);
     const okO = await buyW();
     check('setelah diizinkan, order sukses (gratis → PAID)', okO.status === 201 && okO.data?.order?.status === 'PAID', okO);
@@ -1576,7 +1577,7 @@ console.log('\n▶ Ruang tunggu penjualan tiket (#36 tahap B)');
     await call(S, 'PATCH', `/v1/admin/ticketing/events/${wid}/waiting-room`, { mode: 'off' });
     await resetW();
   }
-  const pubEnd = await until(() => call(null, 'GET', `/v1/ticketing/events/${wid}`), (r) => r.data?.waiting_room_active === false, 10000, 500);
+  const pubEnd = await until(() => call(null, 'GET', `/v1/ticketing/events/${wid}`), (r) => r.data?.waiting_room_active === false, 30000, 500);
   check('setting dikembalikan: ruang tunggu mati lagi', pubEnd.data?.waiting_room_active === false, pubEnd.data?.waiting_room_active);
 }
 

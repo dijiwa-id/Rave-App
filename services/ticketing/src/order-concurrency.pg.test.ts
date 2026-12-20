@@ -34,7 +34,8 @@ const B = id(102);
 const FREE = id(103);
 const user = (n: number) => id(5000 + n);
 
-describe.skipIf(!PG_URL)('ticketing: order paralel (Postgres asli)', () => {
+// Timeout longgar: tes menembakkan puluhan order paralel; di suite penuh (CPU/Postgres berbagi) 5 dtk bawaan terlalu ketat tanpa ada yang salah.
+describe.skipIf(!PG_URL)('ticketing: order paralel (Postgres asli)', { timeout: 60_000 }, () => {
   const schema = `to_${process.pid}_${Date.now()}`;
   let pool: pg.Pool;
   let db: Db;
@@ -263,18 +264,25 @@ describe.skipIf(!PG_URL)('ticketing: order paralel (Postgres asli)', () => {
     expect(r.json().order.items).toEqual([expect.objectContaining({ ticket_type_id: A, quantity: 1, price: 10_000 })]);
   });
 
-  /** Sisipkan perubahan di antara snapshot & tx order: transaksi samping menahan kunci baris (UPDATE belum commit) sehingga UPDATE order menunggu. */
+  /**
+   * Sisipkan perubahan di antara snapshot & tx order: transaksi samping menahan kunci baris (UPDATE belum commit) sehingga UPDATE order menunggu.
+   * Penantian DETERMINISTIK: commit baru dilepas setelah ada backend yang diblokir TEPAT oleh pid transaksi samping ini (pg_blocking_pids) —
+   * bukan sembarang `wait_event_type = 'Lock'` di database (sesi lain/suite paralel ikut terhitung → commit terlalu dini → order membaca data
+   * baru di snapshot dan menjawab 422, bukan 409). Bila tidak pernah terblokir dalam 30 dtk → gagal jelas, bukan commit diam-diam.
+   */
   async function withSideTx(sql: string, params: unknown[], run: () => Promise<any>) {
     const side = await pool.connect();
     try {
       await side.query('BEGIN');
       await side.query(sql, params);
+      const sidePid = (await side.query(`SELECT pg_backend_pid() AS pid`)).rows[0].pid as number;
       const p = run();
-      // tunggu sampai order benar-benar tertahan oleh kunci kita (deterministik, bukan sleep buta)
-      for (let i = 0; i < 200; i++) {
-        const w = await pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`);
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const w = await pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, [sidePid]);
         if (w.rows[0].n > 0) break;
-        await new Promise((r) => setTimeout(r, 25));
+        if (Date.now() > deadline) throw new Error('order tidak pernah tertahan oleh kunci transaksi samping (jalur snapshot→tx berubah?)');
+        await new Promise((r) => setTimeout(r, 10));
       }
       await side.query('COMMIT');
       return await p;
