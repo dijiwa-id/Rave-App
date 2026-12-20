@@ -340,6 +340,7 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
     const size = statSync(p).size;
     // Gambar publik: `?w=` → varian WebP diperkecil (cache disk); tanpa `?w` gambar besar dikirim sebagai WebP ≤ 1280 px
     // bila browser menerimanya (Vary: Accept). Gagal membuat varian → kirim asli. (Performa LCP; asli tetap utuh.)
+    let variantFallback = false;
     if (!signed && isRasterImage(file)) {
       const w = Number((req.query as { w?: string }).w);
       const acceptsWebp = /image\/webp/.test(String(req.headers.accept ?? ''));
@@ -353,12 +354,14 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
         }
       }
       reply.header('vary', 'Accept');
+      // Varian gagal/ditunda (antrean penuh) → asli dikirim sementara; jangan di-cache immutable di URL varian.
+      variantFallback = width > 0;
     }
     const ext = file.slice(file.lastIndexOf('.')).toLowerCase();
     reply.header('content-type', MIME[ext] ?? 'application/octet-stream');
     reply.header('accept-ranges', 'bytes');
     // Bertanda tangan → jangan disimpan cache bersama (URL berganti tiap sesi); lainnya immutable.
-    reply.header('cache-control', signed ? 'private, max-age=3600' : 'public, max-age=31536000, immutable');
+    reply.header('cache-control', signed ? 'private, max-age=3600' : variantFallback ? 'public, max-age=60' : 'public, max-age=31536000, immutable');
     const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
     if (range && (range[1] || range[2])) {
       let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));

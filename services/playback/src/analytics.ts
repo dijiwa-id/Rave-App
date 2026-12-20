@@ -18,11 +18,12 @@ async function uniquesAt(db: Db, artistId: string, date: string): Promise<number
   return (await uniquesAtMany(db, [artistId], date)).get(artistId) ?? 0;
 }
 
-/** Versi batch: satu query DISTINCT ON untuk banyak artis. */
+/** Versi batch: satu query (LATERAL … LIMIT 1 per artis) untuk banyak artis. */
 async function uniquesAtMany(db: Db, artistIds: string[], date: string): Promise<Map<string, number>> {
   const rows = await db.query(
-    `SELECT DISTINCT ON (artist_id) artist_id, base + real AS n FROM agg_uniques_28d
-     WHERE artist_id = ANY($1::uuid[]) AND date <= $2 ORDER BY artist_id, date DESC`,
+    // LATERAL per artis: satu lompatan indeks (artist_id, date DESC) per artis — tanpa memindai/mengurutkan seluruh riwayat.
+    `SELECT a.artist_id, u.n FROM unnest($1::uuid[]) AS a(artist_id)
+     CROSS JOIN LATERAL (SELECT base + real AS n FROM agg_uniques_28d WHERE artist_id = a.artist_id AND date <= $2 ORDER BY date DESC LIMIT 1) u`,
     [artistIds, date],
   );
   return new Map(rows.map((r) => [r.artist_id, r.n]));
@@ -326,11 +327,11 @@ export async function analyticsRoutes(app: FastifyInstance, ctx: ServiceContext)
         `WITH tot AS (
            SELECT artist_id, sum(listeners) AS all_l, sum(listeners) FILTER (WHERE lower(city) = lower($1)) AS city_l
            FROM agg_city_daily WHERE date BETWEEN $2 AND $3 GROUP BY artist_id
-         ), u AS (
-           SELECT DISTINCT ON (artist_id) artist_id, base + real AS uniques FROM agg_uniques_28d WHERE date <= $3 ORDER BY artist_id, date DESC
          )
          SELECT tot.artist_id, round(coalesce(tot.city_l, 0)::numeric / nullif(tot.all_l, 0) * coalesce(u.uniques, 0))::int AS listeners
-         FROM tot LEFT JOIN u USING (artist_id) ORDER BY listeners DESC NULLS LAST`,
+         FROM tot LEFT JOIN LATERAL (
+           SELECT base + real AS uniques FROM agg_uniques_28d WHERE artist_id = tot.artist_id AND date <= $3 ORDER BY date DESC LIMIT 1
+         ) u ON true ORDER BY listeners DESC NULLS LAST`,
         [city, from, to],
       );
       return { data: rows.map((r) => ({ artist_id: r.artist_id, listeners: r.listeners ?? 0 })) };
@@ -357,7 +358,7 @@ export const uniquesJob: Job = {
       INSERT INTO agg_uniques_28d (artist_id, date, base, real)
       SELECT a.artist_id, $1::date,
         coalesce((SELECT base FROM agg_uniques_28d u WHERE u.artist_id = a.artist_id AND u.date <= $1::date ORDER BY date DESC LIMIT 1), 0),
-        (SELECT count(DISTINCT user_id) FROM daily_listeners d WHERE d.artist_id = a.artist_id AND d.date > $1::date - 28)
+        (SELECT count(*)::int FROM artist_listener_last l WHERE l.artist_id = a.artist_id AND l.last_date > $1::date - 28)
       FROM (${artists}) a
       ON CONFLICT (artist_id, date) DO UPDATE SET real = EXCLUDED.real`;
     if (today !== uniquesFullDay || Date.now() - uniquesFullAt >= UNIQUES_FULL_EVERY_MS) {
@@ -365,12 +366,17 @@ export const uniquesJob: Job = {
       // Artis dengan daily_listeners > 28 hari lalu sudah punya baris agg_uniques_28d dari run sebelumnya.
       await db.query(
         `WITH clr AS (DELETE FROM agg_uniques_dirty) ${upsert(
-          `SELECT DISTINCT artist_id FROM agg_uniques_28d UNION SELECT DISTINCT artist_id FROM daily_listeners WHERE date > $1::date - 28`,
+          `SELECT DISTINCT artist_id FROM agg_uniques_28d UNION SELECT DISTINCT artist_id FROM artist_listener_last WHERE last_date > $1::date - 28`,
         )}`,
         [today],
       );
       uniquesFullDay = today;
       uniquesFullAt = Date.now();
+      // Pendengar yang terakhir dengar > 60 hari lalu tak pernah masuk jendela lagi → buang bertahap (memori tabel terbatas).
+      await db.query(
+        `DELETE FROM artist_listener_last WHERE ctid IN (SELECT ctid FROM artist_listener_last WHERE last_date < $1::date - 60 LIMIT 20000)`,
+        [today],
+      );
       return;
     }
     await db.query(`WITH dirty AS (DELETE FROM agg_uniques_dirty RETURNING artist_id) ${upsert('SELECT artist_id FROM dirty')}`, [today]);

@@ -105,6 +105,7 @@ function store() {
       listeners.add(k);
       return [{}];
     }
+    if (sql.startsWith('INSERT INTO artist_listener_last')) return [];
     if (sql.startsWith('INSERT INTO track_artists')) return [];
     if (sql.startsWith('INSERT INTO agg_deltas')) {
       p[0].forEach((_: unknown, i: number) => deltas.push({ artist_id: p[0][i], date: p[1][i], track_id: p[2][i], source: p[5][i], streams: p[6][i], listeners: p[7][i] }));

@@ -23,6 +23,25 @@ export const shouldOptimize = (size: number) => size > OPTIMIZE_OVER_BYTES;
 const inflight = new Map<string, Promise<string | null>>();
 let running = 0;
 const queue: (() => void)[] = [];
+/** Antrean encode (menunggu slot) melebihi ini → permintaan varian baru langsung dijawab null (kirim asli), bukan menumpuk. */
+export const MAX_QUEUE = 50;
+/** Sampul yang gagal di-encode (rusak/format aneh) tidak dicoba lagi selama jeda ini — cegah ffmpeg diulang tiap permintaan. */
+export const NEGATIVE_TTL_MS = 10 * 60_000;
+const NEGATIVE_MAX = 5_000;
+const failed = new Map<string, number>();
+const isFailed = (key: string, now = Date.now()) => {
+  const until = failed.get(key);
+  if (until === undefined) return false;
+  if (until > now) return true;
+  failed.delete(key);
+  return false;
+};
+const markFailed = (key: string, now = Date.now()) => {
+  if (failed.size >= NEGATIVE_MAX) failed.delete(failed.keys().next().value as string); // terlama (urutan sisip) — memori terbatas
+  failed.set(key, now + NEGATIVE_TTL_MS);
+};
+/** Hanya untuk tes. */
+export const _resetVariantState = () => failed.clear();
 /** Maks. 2 ffmpeg bersamaan agar lonjakan permintaan sampul tidak menghabiskan CPU service. */
 async function slot<T>(fn: () => Promise<T>): Promise<T> {
   if (running >= 2) await new Promise<void>((r) => queue.push(r));
@@ -66,9 +85,13 @@ export async function imageVariant(file: string, width: number): Promise<string 
   const key = out;
   let job = inflight.get(key);
   if (!job) {
+    if (isFailed(key)) return null;
+    if (queue.length >= MAX_QUEUE) return null; // kelebihan beban: transien, tidak di-negative-cache
     job = slot(async () => {
       mkdirSync(DIR, { recursive: true });
-      return (await encode(join(UPLOAD_DIR, file), out, width)) ? out : null;
+      if (await encode(join(UPLOAD_DIR, file), out, width)) return out;
+      markFailed(key);
+      return null;
     }).finally(() => inflight.delete(key));
     inflight.set(key, job);
   }

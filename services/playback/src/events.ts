@@ -145,6 +145,15 @@ export async function recordQualified(tx: Client, q: QualifiedStream, reason: st
     q.userId,
     q.city,
   ]);
+  if (newListener.rowCount) {
+    // Tanggal dengar terakhir per (artis, pendengar) → pendengar unik 28 hari = count(*) tanpa DISTINCT (migrasi 011). Offline tertunda
+    // (tanggal lebih lama dari yang tercatat) tidak memundurkan last_date.
+    await tx.query(
+      `INSERT INTO artist_listener_last (artist_id, user_id, last_date) VALUES ($1,$2,$3)
+       ON CONFLICT (artist_id, user_id) DO UPDATE SET last_date = EXCLUDED.last_date WHERE artist_listener_last.last_date < EXCLUDED.last_date`,
+      [q.artistId, q.userId, date],
+    );
+  }
   deltas.push({
     artist_id: q.artistId,
     date,
