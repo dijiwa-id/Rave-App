@@ -5,7 +5,7 @@ import { api, fmt } from '@/lib/api';
 import type { LiveStreamDetail } from '@/lib/types';
 import { DarkError } from '@/components/fan';
 import { PageLoader } from '@/components/ui';
-import { Countdown, endedReason, isOnAir, LivePill, liveImage, useLiveSettings } from '@/components/live/common';
+import { Countdown, useEndedReason, isOnAir, LivePill, liveImage, useLiveSettings } from '@/components/live/common';
 import { LivePlayer } from '@/components/live/LivePlayer';
 import { LiveChat } from '@/components/live/LiveChat';
 import { useDict } from '@/lib/i18n';
@@ -27,6 +27,7 @@ export default function LiveWatch() {
   const loc = useLocation();
   const settings = useLiveSettings();
   const d = useDict('fan');
+  const endedReasonOf = useEndedReason();
   // Kunci query sama dengan LivePlayer → satu polling 10 dtk untuk status & akses.
   const q = useQuery({ queryKey: ['live-stream', id], queryFn: () => api<LiveStreamDetail>(`/v1/live/streams/${id}`), refetchInterval: 10_000 });
 
@@ -47,7 +48,7 @@ export default function LiveWatch() {
           {s.ended_at && `${fmt.dateTime(s.ended_at)} · `}
           {d.liveWatch.peakViewers(fmt.num(s.peak_viewers))}
         </p>
-        {s.ended_reason && <p className="text-xs text-white/50">{endedReason(s.ended_reason)}</p>}
+        {s.ended_reason && <p className="text-xs text-white/50">{endedReasonOf(s.ended_reason)}</p>}
         <Link to="/app/live" className="mt-2 rounded-none bg-white px-5 py-2 text-sm font-bold text-black hover:scale-105">
           {d.liveWatch.seeOther}
         </Link>

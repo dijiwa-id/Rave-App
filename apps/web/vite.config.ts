@@ -1,3 +1,4 @@
+import { I18N_DEFAULT_NAMESPACES, I18N_ROUTE_RULES } from './src/lib/i18nRoutes';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -40,11 +41,13 @@ const preloadHeroArt: Plugin = {
     order: 'post',
     handler(html, ctx) {
       const find = (n: string) => Object.keys(ctx.bundle ?? {}).find((f) => f.includes(`${n}-`) && f.endsWith('.webp'));
-      // Kamus EN dimuat lazy setelah JS utama berjalan (waterfall); mulai lebih awal bila bahasa EN yang akan dipakai
-      // (logika sama dengan lib/i18n: pilihan tersimpan → bahasa browser).
-      const en = Object.keys(ctx.bundle ?? {}).find((f) => /(^|\/)en-[\w-]+\.js$/.test(f));
-      const enJs = en
-        ? `(function(){try{var s=localStorage.getItem('rave-locale');var l=s;if(!l){var ls=navigator.languages||[navigator.language];for(var i=0;i<ls.length;i++){var x=(ls[i]||'').toLowerCase();if(x.indexOf('id')===0||x.indexOf('ms')===0){l='id';break}if(x.indexOf('en')===0){l='en';break}}}if(l==='en'){var m=document.createElement('link');m.rel='modulepreload';m.href='/${en}';document.head.appendChild(m)}}catch(e){}})();`
+      // Kamus bahasa aktif dimuat lazy setelah JS utama berjalan (waterfall); mulai lebih awal sesuai pilihan tersimpan
+      // → bahasa browser (logika sama dengan lib/i18n) + rute pertama (logika sama dengan namespacesForPath).
+      const chunk = (lang: string, ns: string) => Object.keys(ctx.bundle ?? {}).find((f) => new RegExp(`(^|/)i18n-${lang}-${ns}-[\\w-]+\\.js$`).test(f));
+      const map: Record<string, Record<string, string | undefined>> = {};
+      for (const lang of ['id', 'en']) for (const ns of ['common', 'public', 'company', 'fan', 'live', 'b2b', 'admin', 'cms', 'premium', 'insights']) map[lang] = { ...map[lang], [ns]: chunk(lang, ns) };
+      const enJs = map.id.common
+        ? `(function(){try{var M=${JSON.stringify(map)};var s=localStorage.getItem('rave-locale');var l=s;if(!l){var ls=navigator.languages||[navigator.language];for(var i=0;i<ls.length;i++){var x=(ls[i]||'').toLowerCase();if(x.indexOf('id')===0||x.indexOf('ms')===0){l='id';break}if(x.indexOf('en')===0){l='en';break}}}l=l==='en'?'en':'id';var p=location.pathname,n=['common'],R=${JSON.stringify(I18N_ROUTE_RULES)},h=null;for(var j=0;j<R.length;j++){if(new RegExp(R[j][0]).test(p)){h=R[j][1];break}}n=n.concat(h||${JSON.stringify(I18N_DEFAULT_NAMESPACES)});n.forEach(function(k){var f=M[l][k];if(!f)return;var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)})}catch(e){}})();`
         : '';
       const poster = find('hero-poster-folded');
       const halftone = find('paper-halftone');
@@ -86,6 +89,9 @@ export default defineConfig({
       output: {
         // Vite 8 (rolldown) hanya menerima bentuk fungsi.
         manualChunks(id: string) {
+          // Kamus i18n: satu chunk per bahasa × namespace (diunduh hanya saat dipakai), nama stabil untuk preload.
+          const loc = /\/src\/locales\/(id|en)\/(\w+)\.ts$/.exec(id);
+          if (loc) return `i18n-${loc[1]}-${loc[2]}`;
           if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) return 'react';
           // Jangan paksa grup `motion`: rolldown ikut menaruh inti React di sana sehingga motion (~50 KB gz)
           // di-modulepreload di setiap halaman. Dibiarkan otomatis, motion menjadi chunk lazy bersama.

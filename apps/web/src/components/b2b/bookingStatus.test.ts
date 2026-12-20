@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { ensureLocale } from '@/lib/i18n';
 import { bookingStatusLabel } from './common';
+
+// Kamus dimuat lazy per namespace (#114) — muat dulu sebelum menguji teks.
+beforeAll(() => ensureLocale('id', ['common', 'b2b']));
 
 describe('bookingStatusLabel (peta status booking)', () => {
   it('status dikenal & status baru WITHDRAWN', () => {

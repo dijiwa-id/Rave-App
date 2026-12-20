@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { ensureLocale } from '@/lib/i18n';
 import { ApiError } from './api';
 import { admittedLeftMs, isPolling, isWaitingRoomError, pollDelayMs } from './waitingRoom';
+
+// Kamus dimuat lazy per namespace (#114) — muat dulu sebelum menguji teks.
+beforeAll(() => ensureLocale('id', ['common']));
 
 describe('waitingRoom', () => {
   it('pollDelayMs: minimal 3 detik', () => {
