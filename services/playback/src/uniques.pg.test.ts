@@ -1,6 +1,7 @@
 // Pendengar unik 28 hari (#114) terhadap Postgres ASLI: uniquesJob menghitung dari artist_listener_last (hasil identik dengan
 // count(DISTINCT) atas daily_listeners), snapshot base dibawa, dan city-listeners memakai snapshot terbaru ≤ hari ini (LATERAL).
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pgTestHarness } from '@rave/service-kit/testing';
 import { analyticsRoutes, uniquesJob } from './analytics.js';
 import { todayWib } from './util.js';
@@ -62,5 +63,26 @@ describe.skipIf(!process.env.RAVE_PG_TEST_URL)('playback uniques-28d (Postgres a
       { artist_id: A1, listeners: 30 }, // 30% × 100
       { artist_id: A2, listeners: 0 },
     ]);
+  });
+
+  it('migrasi 011 diulang aman (idempoten); backfill = tanggal terakhir ≤ 35 hari, tidak memundurkan last_date', async () => {
+    const sql = readFileSync(new URL('../migrations/011_artist_listener_last.sql', import.meta.url), 'utf8');
+    await t.q(`INSERT INTO daily_listeners (artist_id, date, user_id) VALUES ($1, current_date - 3, $2), ($1, current_date - 20, $2), ($1, current_date - 40, $3)`, [A1, U(1), U(2)]);
+    await t.q(sql);
+    await t.q(sql);
+    const r = await t.q(`SELECT user_id, (current_date - last_date)::int AS ago FROM artist_listener_last WHERE artist_id = $1`, [A1]);
+    expect(r).toEqual([{ user_id: U(1), ago: 3 }]); // U(2) hanya 40 hari lalu → tak relevan bagi jendela 28 hari
+  });
+
+  it('pembersihan > 60 hari tidak membuang pendengar yang masih di jendela 28 hari; hitungan tidak berubah', async () => {
+    await listen(A1, U(1), 10);
+    await listen(A1, U(2), 27);
+    await listen(A1, U(3), 61);
+    await listen(A1, U(4), 90);
+    vi.resetModules(); // status job (rekomputasi penuh per jam) ada di modul → modul baru = run penuh + pembersihan
+    const fresh = await import('./analytics.js');
+    await (fresh.uniquesJob.run as any)({ db: t.db, log: { info() {}, error() {}, warn() {} } });
+    expect(await t.q(`SELECT user_id FROM artist_listener_last WHERE artist_id = $1 ORDER BY 1`, [A1])).toEqual([{ user_id: U(1) }, { user_id: U(2) }]);
+    expect(await today()).toEqual([{ artist_id: A1, base: 0, real: 2 }]);
   });
 });
