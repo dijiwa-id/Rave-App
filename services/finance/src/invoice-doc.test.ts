@@ -100,7 +100,7 @@ describe('pemetaan pesanan → dokumen', () => {
   it('Premium: harga termasuk PPN, potongan = harga daftar − total', () => {
     const doc = premiumDoc(
       { id: ORDER_ID, status: 'PAID', kind: 'RENEWAL', plan: 'DUO', cycle: 'YEARLY', created_at: '2026-12-01T00:00:00Z', list_price: 600_000, total: 540_000, dpp: 486_486, ppn: 53_514, ppn_pct: 11, paid_at: '2026-12-01T01:00:00Z', method: 'gopay', inv_provider: 'midtrans' },
-      { name: 'Ani', email: 'ani@example.com' },
+      { name: 'Ani' },
     );
     expect(doc.lines).toEqual([
       { key: 'list_price', amount: 600_000 },
@@ -108,7 +108,9 @@ describe('pemetaan pesanan → dokumen', () => {
     ]);
     expect(doc.dpp + doc.ppn).toBe(doc.total);
     expect(doc.ppnIncluded).toBe(true);
+    expect(doc.buyer).toEqual({ name: 'Ani', email: null, label: 'user' }); // email pembeli tidak dicetak
     const html = invoiceHtml(doc, 'id');
+    expect(html).not.toMatch(/ani@|@example/);
     expect(html).toContain('Perpanjangan RAVE Premium Duo (tahunan)');
     expect(html).toContain('−Rp 60.000');
   });

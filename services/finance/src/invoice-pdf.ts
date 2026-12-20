@@ -59,7 +59,8 @@ const str = (k: string) => {
 const seller = () => ({ name: str('legal.entity_name'), npwp: str('legal.npwp'), address: str('legal.address'), email: str('general.support_email') });
 const d = (v: unknown) => (v ? new Date(v as string) : null);
 
-export function premiumDoc(o: any, buyer: { name: string; email: string | null }): InvoiceDoc {
+/** Email pembeli sengaja TIDAK dicetak di PDF (keputusan pemilik 12-21): cukup nama + nomor pesanan. */
+export function premiumDoc(o: any, buyer: { name: string }): InvoiceDoc {
   const list = Number(o.list_price);
   const total = Number(o.total);
   return {
@@ -77,7 +78,7 @@ export function premiumDoc(o: any, buyer: { name: string; email: string | null }
     periodStart: d(o.period_start),
     periodEnd: d(o.period_end),
     seller: seller(),
-    buyer: { ...buyer, label: 'user' },
+    buyer: { name: buyer.name, email: null, label: 'user' },
     lines: [
       { key: 'list_price', amount: list },
       { key: 'discount', amount: -Math.max(0, list - total) },
