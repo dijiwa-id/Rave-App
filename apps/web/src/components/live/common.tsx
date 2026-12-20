@@ -6,7 +6,7 @@ import { api, fmt } from '@/lib/api';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import type { LiveStatus, LiveStream } from '@/lib/types';
 import { Badge, cx } from '@/components/ui';
-import { dict, useDict } from '@/lib/i18n';
+import { useDict } from '@/lib/i18n';
 
 // Utilitas bersama Live Streaming (docs/API.md §10): pengaturan publik, viewer id, pill/badge status, kartu fan.
 
@@ -79,19 +79,19 @@ export function useCountdown(until: string | null | undefined) {
 }
 
 /** "2 hari 03:12:09" / "03:12:09". */
-export function formatCountdown(ms: number) {
+export function formatCountdown(ms: number, days: (n: number) => string) {
   const s = Math.floor(ms / 1000);
   const d = Math.floor(s / 86400);
   const hh = String(Math.floor((s % 86400) / 3600)).padStart(2, '0');
   const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
-  return `${d ? dict('live').common.days(d) : ''}${hh}:${mm}:${ss}`;
+  return `${d ? days(d) : ''}${hh}:${mm}:${ss}`;
 }
 
 export function Countdown({ until, className }: { until: string; className?: string }) {
   const left = useCountdown(until) ?? 0;
   const d = useDict('live');
-  return <span className={cx('font-mono font-bold tabular-nums', className)}>{left > 0 ? formatCountdown(left) : d.common.startingSoon}</span>;
+  return <span className={cx('font-mono font-bold tabular-nums', className)}>{left > 0 ? formatCountdown(left, d.common.days) : d.common.startingSoon}</span>;
 }
 
 /** Pill merah "LIVE" berdenyut (+ jumlah penonton). */
@@ -129,9 +129,11 @@ export function LiveStatusBadge({ status }: { status: LiveStatus }) {
   );
 }
 
-/** Label alasan berakhir (dievaluasi saat dipanggil → ikut bahasa aktif). */
-export const endedReasonLabel = () => dict('live').common.endedReason;
-export const endedReason = (r: string | null) => (!r ? '—' : r.startsWith('moderation') ? dict('live').common.moderated(r.includes(':') ? r.split(':').slice(1).join(':').trim() : '') : (endedReasonLabel()[r] ?? r));
+/** Penerjemah alasan stream berakhir (hook: men-Suspend sampai kamus `live` siap, ikut bahasa aktif). */
+export function useEndedReason() {
+  const c = useDict('live').common;
+  return (r: string | null) => (!r ? '—' : r.startsWith('moderation') ? c.moderated(r.includes(':') ? r.split(':').slice(1).join(':').trim() : '') : (c.endedReason[r] ?? r));
+}
 
 export const liveImage = (s: LiveStream) => s.cover_url ?? s.artist?.image_url ?? null;
 export const liveHref = (s: Pick<LiveStream, 'id'>) => `/app/live/${s.id}`;

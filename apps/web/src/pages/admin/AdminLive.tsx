@@ -6,13 +6,14 @@ import { useDict } from '@/lib/i18n';
 import type { LiveStatus, LiveStream, StreamHealth } from '@/lib/types';
 import { Badge, Button, cx, Field, Modal, PageHeader, Select, Stat, Textarea, toast } from '@/components/ui';
 import { Empty, QueryState, Table } from '@/components/b2b/common';
-import { endedReason, isOnAir, LiveStatusBadge } from '@/components/live/common';
+import { useEndedReason, isOnAir, LiveStatusBadge } from '@/components/live/common';
 
 type AdminStream = LiveStream & { health: StreamHealth };
 
 /** Back Office → Live: pantau semua siaran, hentikan (moderasi) dengan alasan. */
 export function AdminLive() {
   const t = useDict('admin').live;
+  const endedReasonOf = useEndedReason();
   const orgTypes = useDict('admin').users.orgTypes;
   const [status, setStatus] = useState<'' | LiveStatus>('');
   const qc = useQueryClient();
@@ -83,7 +84,7 @@ export function AdminLive() {
                 </td>
                 <td className="px-4 py-3">
                   <LiveStatusBadge status={s.status} />
-                  {s.status === 'ENDED' && <p className="mt-1 max-w-[220px] text-xs text-b2b-muted">{endedReason(s.ended_reason)}</p>}
+                  {s.status === 'ENDED' && <p className="mt-1 max-w-[220px] text-xs text-b2b-muted">{endedReasonOf(s.ended_reason)}</p>}
                 </td>
                 <td className="px-4 py-3 tabular-nums">{isOnAir(s.status) ? fmt.num(s.viewers) : t.peak(fmt.num(s.peak_viewers))}</td>
                 <td className="px-4 py-3 text-xs">

@@ -7,7 +7,7 @@ import { api, ApiError, fmt } from '@/lib/api';
 import type { EventSummary, LiveAccess, LiveKeyInfo, LiveStream, LiveStreamDetail, OrgClaim, StreamHealth } from '@/lib/types';
 import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Textarea, toast } from '@/components/ui';
 import { Empty, QueryState, Table, useCurrentArtist, useCurrentPromotor } from '@/components/b2b/common';
-import { endedReason, isOnAir, LiveStatusBadge, useLiveSettings } from '@/components/live/common';
+import { useEndedReason, isOnAir, LiveStatusBadge, useLiveSettings } from '@/components/live/common';
 import { LivePlayer } from '@/components/live/LivePlayer';
 import { LiveChat } from '@/components/live/LiveChat';
 import { SaweriaPanel } from '@/components/live/SaweriaPanel';
@@ -407,6 +407,7 @@ function LiveDetail({ kind }: { kind: Kind }) {
   const { org, base } = useLiveOrg(kind);
   const settings = useLiveSettings();
   const t = useDict('live').studio;
+  const endedReasonOf = useEndedReason();
   const qc = useQueryClient();
   const nav = useNavigate();
   const q = useQuery({ queryKey: ['live-stream', id], queryFn: () => api<LiveStreamDetail>(`/v1/live/streams/${id}`), refetchInterval: 10_000 });
@@ -486,7 +487,7 @@ function LiveDetail({ kind }: { kind: Kind }) {
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <LiveStatusBadge status={s.status} />
-        {ended && <span className="text-sm text-b2b-muted">{endedReason(s.ended_reason)} · {fmt.dateTime(s.ended_at)}</span>}
+        {ended && <span className="text-sm text-b2b-muted">{endedReasonOf(s.ended_reason)} · {fmt.dateTime(s.ended_at)}</span>}
         {onAir && (
           <span className="text-sm text-b2b-muted">
             {t.watching(fmt.num(s.viewers), fmt.num(s.peak_viewers))}

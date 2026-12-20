@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Dict } from '@/locales/id';
+import { i18nNamespacesForPath } from './i18nRoutes';
 
 /**
  * i18n RAVE (Bahasa Indonesia + English).
@@ -136,16 +137,8 @@ export function ensureLocale(l: Locale, namespaces: Ns[] = ['common']): Promise<
   return Promise.all(namespaces.map((n) => loadNamespace(l, n))).then(() => undefined);
 }
 
-/** Namespace yang hampir pasti dipakai rute pertama (hindari waterfall setelah chunk halaman). */
-export function namespacesForPath(path: string): Ns[] {
-  const ns: Ns[] = ['common'];
-  if (/^\/admin(\/|$)/.test(path)) ns.push('admin', 'b2b', 'cms', 'insights');
-  else if (/^\/(studio|promotor|podcaster)(\/|$)/.test(path)) ns.push('b2b');
-  else if (/^\/live(\/|$)/.test(path)) ns.push('live');
-  else if (/^\/app(\/|$)/.test(path)) ns.push('fan');
-  else ns.push('public', 'company');
-  return ns;
-}
+/** Namespace yang hampir pasti dipakai rute pertama (hindari waterfall setelah chunk halaman). Aturan: lib/i18nRoutes. */
+export const namespacesForPath = (path: string) => i18nNamespacesForPath(path) as Ns[];
 
 function applyDocument(l: Locale) {
   if (typeof document !== 'undefined') document.documentElement.lang = l;
