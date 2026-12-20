@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef } from 'react';
+import { StrictMode, Suspense, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider, Link, Outlet, ScrollRestoration, useLocation } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -167,7 +167,12 @@ function LocaleSync() {
 /** Ganti bahasa me-remount router agar semua teks & format (tanggal, angka) konsisten. Audio hidup di store. */
 function LocalizedApp() {
   const locale = useLocale((s) => s.locale);
-  return <RouterProvider key={locale} router={router} />;
+  // Suspense akar: komponen yang menunggu namespace kamus (useDict) tidak pernah merender kunci mentah.
+  return (
+    <Suspense fallback={null}>
+      <RouterProvider key={locale} router={router} />
+    </Suspense>
+  );
 }
 
 const PRIMARY_FONT_KEY = 'rave-primary-font';
