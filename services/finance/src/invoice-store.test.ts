@@ -3,7 +3,8 @@ import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync, mkdirSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { invoiceStorageKey, localBlobStore, sha256Hex } from './invoice-store.js';
+import type { Db } from '@rave/service-kit';
+import { getOrPersistInvoicePdf, invoiceStorageKey, localBlobStore, sha256Hex, STORED_PDF_MAX_BYTES, type BlobStore } from './invoice-store.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'rave-invs-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -37,5 +38,53 @@ describe('localBlobStore', () => {
     expect(names).toContain('new.part');
     expect(names).not.toContain('old.part');
     expect(names.some((n) => n.endsWith('.pdf'))).toBe(true);
+  });
+});
+
+function memStore() {
+  const m = new Map<string, Buffer>();
+  const calls = { get: 0, remove: 0 };
+  const store: BlobStore = {
+    put: async (k, d) => void m.set(k, d),
+    get: async (k) => (calls.get++, m.get(k) ?? null),
+    remove: async (k) => (calls.remove++, void m.delete(k)),
+  };
+  return { m, calls, store };
+}
+const fakeDb = (one: (sql: string, p: unknown[]) => Promise<any>) => ({ one }) as unknown as Db;
+const PDF = Buffer.from('%PDF-1.7 z');
+
+describe('getOrPersistInvoicePdf — pengetatan', () => {
+  it('R4: size_bytes di luar batas (0, negatif, > batas, NaN) → 503 tanpa membaca objek', async () => {
+    for (const size of [0, -5, STORED_PDF_MAX_BYTES + 1, 'abc']) {
+      const { store, calls } = memStore();
+      const db = fakeDb(async () => ({ storage_key: invoiceStorageKey(ID, sha256Hex(PDF)), sha256: sha256Hex(PDF), size_bytes: size, locale: 'id' }));
+      await expect(getOrPersistInvoicePdf(db, ID, 'id', async () => PDF, { store })).rejects.toMatchObject({ status: 503 });
+      expect(calls.get).toBe(0);
+    }
+  });
+  it('INSERT gagal & tak ada baris yang menunjuk kunci → objek yatim dihapus, 503', async () => {
+    const { store, m, calls } = memStore();
+    const db = fakeDb(async (sql) => {
+      if (sql.includes('SELECT * FROM invoice_documents WHERE invoice_id')) return null;
+      if (sql.startsWith('INSERT')) throw new Error('db down');
+      return null; // SELECT 1 ... WHERE storage_key → tak ada rujukan
+    });
+    await expect(getOrPersistInvoicePdf(db, ID, 'id', async () => PDF, { store })).rejects.toMatchObject({ status: 503 });
+    expect(calls.remove).toBe(1);
+    expect(m.size).toBe(0);
+  });
+  it('INSERT gagal tetapi ada baris yang menunjuk kunci (atau pengecekan gagal) → objek TIDAK dihapus', async () => {
+    for (const refCheck of [async () => ({ x: 1 }), async () => { throw new Error('db down'); }]) {
+      const { store, m, calls } = memStore();
+      const db = fakeDb(async (sql) => {
+        if (sql.includes('SELECT * FROM invoice_documents WHERE invoice_id')) return null;
+        if (sql.startsWith('INSERT')) throw new Error('db down');
+        return refCheck();
+      });
+      await expect(getOrPersistInvoicePdf(db, ID, 'id', async () => PDF, { store })).rejects.toMatchObject({ status: 503 });
+      expect(calls.remove).toBe(0);
+      expect(m.size).toBe(1);
+    }
   });
 });
