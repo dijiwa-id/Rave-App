@@ -5,15 +5,19 @@ import { migrate, uuidv7, type Client } from '@rave/service-kit';
 import { authAs, pgTestHarness } from '@rave/service-kit/testing';
 
 const sent: any[] = [];
-const render = vi.fn(async () => Buffer.from('%PDF-1.7 test'));
+// Tiap render menghasilkan byte BERBEDA (penghitung) → bila ada dua versi, tes byte-identik akan gagal.
+let renders = 0;
+const render = vi.fn(async () => Buffer.from(`%PDF-1.7 render#${++renders}`));
 const contactOf = vi.fn(async (): Promise<any> => ({ email: 'budi@example.com', display_name: 'Budi', locale: 'id', suspended: false }));
 let sendFail: Error | null = null;
+let briefEmpty = false;
+const briefOf = (opts: any) => (briefEmpty ? { data: [] } : { data: (opts?.body?.ids ?? []).map((id: string) => ({ id, display_name: 'Budi Santoso', email: 'budi@example.com' })) });
 
 vi.mock('@rave/service-kit', async (orig) => ({
   ...(await orig<typeof import('@rave/service-kit')>()),
-  callService: async (_f: string, svc: string, path: string) => {
+  callService: async (_f: string, svc: string, path: string, opts?: any) => {
     if (path.includes('/contact')) return contactOf();
-    if (path.includes('/premium/users/brief')) return { data: [] };
+    if (path.includes('/premium/users/brief')) return briefOf(opts);
     return { name: 'Org Uji', type: 'PROMOTOR' };
   },
   sendEmail: async (m: any) => {
@@ -22,12 +26,15 @@ vi.mock('@rave/service-kit', async (orig) => ({
     return { provider: 'log', id: `m${sent.length}` };
   },
 }));
-vi.mock('./invoice-pdf.js', async (orig) => ({ ...(await orig<typeof import('./invoice-pdf.js')>()), renderViaBooking: (...a: unknown[]) => (render as any)(...a) }));
 
 import { DeliveryError } from '@rave/service-kit';
 import { processPgEvent } from './escrow.js';
 import { invoiceEmailJob } from './invoice-email.js';
 import { invoicePdfRoutes } from './invoice-pdf.js';
+import { localBlobStore, setInvoiceStoreForTest, sha256Hex, type BlobStore } from './invoice-store.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createPremiumOrder } from './premium.js';
 
 const PG_URL = process.env.RAVE_PG_TEST_URL;
@@ -43,17 +50,33 @@ describe.skipIf(!PG_URL)('finance: email invoice lunas (Postgres asli)', () => {
   const premium = (userId = uuidv7()) => tx((c) => createPremiumOrder(c, { userId, kind: 'NEW', plan: 'INDIVIDUAL', cycle: 'MONTHLY', dueAt: new Date(Date.now() + DAY) }));
   const rows = () => t.q(`SELECT * FROM invoice_emails ORDER BY created_at`);
 
+  const dir = mkdtempSync(join(tmpdir(), 'rave-inv-'));
+  let storePutFail = false;
+  const inner = localBlobStore(dir);
+  const store: BlobStore = { ...inner, put: async (k, d) => (storePutFail ? Promise.reject(new Error('disk penuh /secret/path')) : inner.put(k, d)) };
+  const docs = () => t.q(`SELECT * FROM invoice_documents ORDER BY rendered_at`);
+
   beforeAll(async () => {
+    setInvoiceStoreForTest(store);
+    vi.stubGlobal('fetch', async () => new Response(await render(), { status: 200, headers: { 'content-type': 'application/pdf' } }));
     t = await pgTestHarness('fiem', new URL('../migrations/', import.meta.url), (a, c) => invoicePdfRoutes(a, c as any));
   }, 60_000);
-  afterAll(async () => void (await t?.close()));
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    setInvoiceStoreForTest(null);
+    rmSync(dir, { recursive: true, force: true });
+    await t?.close();
+  });
   beforeEach(async () => {
     sent.length = 0;
     sendFail = null;
+    briefEmpty = false;
+    storePutFail = false;
+    renders = 0;
     render.mockClear();
     contactOf.mockClear();
     contactOf.mockResolvedValue({ email: 'budi@example.com', display_name: 'Budi', locale: 'id', suspended: false });
-    await t.q(`TRUNCATE invoice_emails, premium_orders, pro_orders, invoices, pg_webhook_events, ledger_entries, ledger_transactions, outbox CASCADE`);
+    await t.q(`TRUNCATE invoice_documents, invoice_emails, premium_orders, pro_orders, invoices, pg_webhook_events, ledger_entries, ledger_transactions, outbox CASCADE`);
     await t.q(`DELETE FROM premium_subscriptions`).catch(() => {});
   });
 
@@ -167,8 +190,6 @@ describe.skipIf(!PG_URL)('finance: email invoice lunas (Postgres asli)', () => {
   it('unduhan admin tercatat di audit_logs (aktor, nomor, pemilik) sebelum berkas dikirim; pemilik sendiri tidak dicatat', async () => {
     const owner = uuidv7();
     const { order } = await premium(owner);
-    // Rute memanggil renderViaBooking langsung (bukan lewat ekspor yang di-mock) → tiru renderer booking di tingkat fetch.
-    vi.stubGlobal('fetch', async () => new Response(Buffer.from('%PDF-1.7 route'), { status: 200, headers: { 'content-type': 'application/pdf' } }));
     const admin = await authAs({ sub: uuidv7(), roles: ['admin'], admin_role: 'SUPER_ADMIN' } as any);
     const url = `/v1/admin/premium/orders/${order.id}/invoice.pdf`;
     const res = await t.app.inject({ method: 'GET', url, headers: admin });
@@ -183,7 +204,120 @@ describe.skipIf(!PG_URL)('finance: email invoice lunas (Postgres asli)', () => {
     const mine = await t.app.inject({ method: 'GET', url: `/v1/premium/orders/${order.id}/invoice.pdf`, headers: await authAs({ sub: owner }) });
     expect(mine.statusCode).toBe(200);
     expect((await t.q(`SELECT 1 FROM audit_logs WHERE action='invoice.admin_download' AND entity_id=$1`, [order.id])).length).toBe(1);
-    vi.unstubAllGlobals();
+  });
+
+  // ---- Penyimpanan permanen (keputusan pemilik 12-21) ----
+  const dl = async (url: string, headers: Record<string, string>) => t.app.inject({ method: 'GET', url, headers });
+  const files = () => (t.q(`SELECT storage_key FROM invoice_documents`) as Promise<any[]>).then((r) => r.map((x) => join(dir, x.storage_key)));
+
+  it('lunas: job merender & menyimpan SEKALI; email, unduhan pengguna & unduhan admin = byte identik dengan berkas tersimpan (sha256)', async () => {
+    const owner = uuidv7();
+    const { order, inv } = await premium(owner);
+    await tx((c) => pay(c, inv));
+    await runJob();
+    const d = await docs();
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ invoice_id: inv.id, locale: 'id' });
+    const mail = sent[0].attachments[0].content as Buffer;
+    expect(sha256Hex(mail)).toBe(d[0].sha256);
+    expect(Number(d[0].size_bytes)).toBe(mail.length);
+    expect(d[0].storage_key).toBe(`invoices/${inv.id}/${d[0].sha256}.pdf`);
+    const mine = await dl(`/v1/premium/orders/${order.id}/invoice.pdf`, await authAs({ sub: owner }));
+    const admin = await dl(`/v1/admin/premium/orders/${order.id}/invoice.pdf?lang=en`, await authAs({ sub: uuidv7(), roles: ['admin'], admin_role: 'SUPER_ADMIN' } as any));
+    expect([mine.statusCode, admin.statusCode]).toEqual([200, 200]);
+    expect(mine.rawPayload.equals(mail)).toBe(true);
+    expect(admin.rawPayload.equals(mail)).toBe(true); // ?lang=en tidak membuat versi lain
+    expect(renders).toBe(1);
+    expect(await docs()).toHaveLength(1);
+  });
+
+  it('invoice lunas lama (belum tersimpan): unduhan paralel merender/menyimpan lazy — satu baris, satu objek, semua byte identik', async () => {
+    const owner = uuidv7();
+    const { order, inv } = await premium(owner);
+    await tx((c) => pay(c, inv)); // job belum jalan = tiruan invoice lunas sebelum fitur ini
+    const h = await authAs({ sub: owner });
+    const rs = await Promise.all(Array.from({ length: 8 }, () => dl(`/v1/premium/orders/${order.id}/invoice.pdf`, h)));
+    expect(rs.map((r) => r.statusCode)).toEqual(Array(8).fill(200));
+    const d = await docs();
+    expect(d).toHaveLength(1);
+    for (const r of rs) expect(sha256Hex(r.rawPayload)).toBe(d[0].sha256); // semua pemanggil menerima versi pemenang
+    expect(await files()).toHaveLength(1);
+    const { readdirSync } = await import('node:fs');
+    expect(readdirSync(join(dir, 'invoices', inv.id))).toEqual([`${d[0].sha256}.pdf`]); // objek pecundang dibuang
+    await runJob(); // email memakai berkas yang sama, tanpa render baru
+    const before = renders;
+    expect(sha256Hex(sent[0].attachments[0].content)).toBe(d[0].sha256);
+    expect(renders).toBe(before);
+  });
+
+  it('kegagalan storage tidak menggagalkan pembayaran: pesanan PAID; email PENDING+retry; setelah pulih terkirim & tersimpan sekali', async () => {
+    storePutFail = true;
+    const { order, inv } = await premium();
+    await tx((c) => pay(c, inv)); // tidak melempar
+    expect((await t.q(`SELECT status FROM premium_orders WHERE id=$1`, [order.id]))[0].status).toBe('PAID');
+    await runJob();
+    expect(sent).toHaveLength(0);
+    expect(await docs()).toHaveLength(0);
+    const r = (await rows())[0];
+    expect(r).toMatchObject({ status: 'PENDING', attempts: 1 });
+    expect(r.last_error).not.toMatch(/secret|path/); // galat storage generik
+    storePutFail = false;
+    await t.q(`UPDATE invoice_emails SET next_attempt_at = now()`);
+    await runJob();
+    expect(sent).toHaveLength(1);
+    expect(await docs()).toHaveLength(1);
+    expect((await rows())[0].status).toBe('SENT');
+  });
+
+  it('S2: data pembeli IAM kosong → gagal sementara (retry), tidak ada PDF "—" tersimpan/terkirim; pulih → nama benar', async () => {
+    const { inv } = await premium();
+    await tx((c) => pay(c, inv));
+    briefEmpty = true;
+    await runJob();
+    expect(sent).toHaveLength(0);
+    expect(await docs()).toHaveLength(0);
+    expect((await rows())[0]).toMatchObject({ status: 'PENDING', attempts: 1 });
+    briefEmpty = false;
+    await t.q(`UPDATE invoice_emails SET next_attempt_at = now()`);
+    await runJob();
+    expect(sent).toHaveLength(1);
+    expect(await docs()).toHaveLength(1);
+  });
+
+  it('last_error tidak memuat alamat email (PII)', async () => {
+    const { inv } = await premium();
+    await tx((c) => pay(c, inv));
+    sendFail = new DeliveryError('provider HTTP 422: alamat budi@example.com ditolak <budi@example.com>', false);
+    await runJob();
+    const r = (await rows())[0];
+    expect(r.status).toBe('FAILED');
+    expect(r.last_error).not.toMatch(/@|budi/);
+    expect(r.last_error).toMatch(/\[email\]/);
+  });
+
+  it('berkas tersimpan rusak/hilang → 503 (bukan versi lain diam-diam); metadata tak bisa diubah/dihapus', async () => {
+    const owner = uuidv7();
+    const { order, inv } = await premium(owner);
+    await tx((c) => pay(c, inv));
+    await runJob();
+    const [f] = await files();
+    const { writeFileSync, rmSync: rm } = await import('node:fs');
+    const h = await authAs({ sub: owner });
+    writeFileSync(f!, '%PDF-1.7 tampered');
+    expect((await dl(`/v1/premium/orders/${order.id}/invoice.pdf`, h)).statusCode).toBe(503);
+    rm(f!);
+    expect((await dl(`/v1/premium/orders/${order.id}/invoice.pdf`, h)).statusCode).toBe(503);
+    expect(renders).toBe(1);
+    await expect(t.q(`UPDATE invoice_documents SET size_bytes = 1`)).rejects.toThrow(/append-only/);
+    await expect(t.q(`DELETE FROM invoice_documents`)).rejects.toThrow(/append-only/);
+  });
+
+  it('belum lunas: dirender sesaat, TIDAK disimpan', async () => {
+    const owner = uuidv7();
+    const { order } = await premium(owner);
+    const r = await dl(`/v1/premium/orders/${order.id}/invoice.pdf`, await authAs({ sub: owner }));
+    expect(r.statusCode).toBe(200);
+    expect(await docs()).toHaveLength(0);
   });
 
   it('migrasi kit: indeks audit_logs(entity_id, action) ada', async () => {

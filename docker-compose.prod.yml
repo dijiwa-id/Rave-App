@@ -135,6 +135,7 @@ services:
     <<: *svc
     image: ${RAVE_REGISTRY:-rave}/rave-finance:${RAVE_VERSION}
     build: { context: ., dockerfile: infra/docker/Dockerfile.service, target: runtime, args: { <<: *build-args, SERVICE: finance } }
+    volumes: [storage:/data] # invoice PDF permanen (INVOICE_DIR=/data/invoices) — ikut backup volume storage
   ticketing:
     <<: *svc
     image: ${RAVE_REGISTRY:-rave}/rave-ticketing:${RAVE_VERSION}

@@ -6,8 +6,8 @@
 // Jaminan: paling banyak satu email per invoice kecuali proses mati di antara "terkirim" dan "ditandai SENT" (klaim macet dilepas
 // setelah STALE_MIN menit → kemungkinan satu duplikat; dipilih daripada kehilangan invoice).
 import { brandedEmail, callService, DeliveryError, sendEmail, type Client, type Job } from '@rave/service-kit';
-import { invoiceFileName, type InvoiceDoc, type InvoiceLocale } from './invoice-doc.js';
-import { loadPremiumOrder, loadProOrder, premiumBuyer, premiumDoc, proBuyer, proDoc, renderViaBooking } from './invoice-pdf.js';
+import { type InvoiceDoc, type InvoiceLocale } from './invoice-doc.js';
+import { invoicePdfFor, loadPremiumOrder, loadProOrder } from './invoice-pdf.js';
 
 const BATCH = 10;
 const MAX_ATTEMPTS = 6;
@@ -39,7 +39,7 @@ const TEXT = {
 const rp = (n: number) => `Rp ${Math.round(n).toLocaleString('id-ID')}`;
 const line = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
 
-export function invoiceEmailMessage(doc: InvoiceDoc, l: InvoiceLocale, to: string) {
+export function invoiceEmailMessage(doc: Pick<InvoiceDoc, 'product' | 'total' | 'number'>, l: InvoiceLocale, to: string) {
   const t = TEXT[l];
   const item = doc.product === 'PREMIUM' ? 'RAVE Premium' : 'RAVE Pro';
   const m = brandedEmail({ heading: t.heading, lines: [t.line(item, rp(doc.total), doc.number)], footer: t.footer });
@@ -48,8 +48,14 @@ export function invoiceEmailMessage(doc: InvoiceDoc, l: InvoiceLocale, to: strin
 
 type Row = { invoice_id: string; product: 'PREMIUM' | 'PRO'; order_id: string; attempts: number; payer_user_id: string };
 
+/** Alamat email tidak boleh masuk last_error / log (PII): pesan galat provider kadang menyertakan penerima. */
+export const maskEmails = (s: string) => s.replace(/[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+/g, '[email]');
+
+type JobDb = Parameters<Job['run']>[0]['db'];
+type JobLog = Parameters<Job['run']>[0]['log'];
+
 /** Proses satu baris. Kembali: 'SENT' | 'SKIPPED' (alasan); melempar → job menjadwalkan ulang/gagal. */
-async function deliver(db: Parameters<Job['run']>[0]['db'], r: Row): Promise<{ status: 'SENT' | 'SKIPPED'; provider?: string; ref?: string; note?: string }> {
+async function deliver(db: JobDb, log: JobLog, r: Row): Promise<{ status: 'SENT' | 'SKIPPED'; provider?: string; ref?: string; note?: string }> {
   const o = r.product === 'PREMIUM' ? await loadPremiumOrder(db, r.order_id, null) : await loadProOrder(db, r.order_id, null);
   if (!o || o.status !== 'PAID') return { status: 'SKIPPED', note: 'pesanan tidak ditemukan / belum lunas' };
   let contact: Contact;
@@ -60,12 +66,14 @@ async function deliver(db: Parameters<Job['run']>[0]['db'], r: Row): Promise<{ s
     if (permanent) return { status: 'SKIPPED', note: 'kontak pembayar tidak tersedia' };
     throw e;
   }
+  const l: InvoiceLocale = contact.locale === 'en' ? 'en' : 'id';
+  // Render + simpan permanen SEKALI (di luar transaksi pembayaran), baru kirim. Berjalan juga bila email nanti dilewati,
+  // agar berkas invoice tetap tersimpan untuk unduhan. Gagal render/storage/data pembeli → throw → retry dengan backoff.
+  const f = await invoicePdfFor(db, r.product, o, l, { log });
   if (contact.suspended) return { status: 'SKIPPED', note: 'akun ditangguhkan' };
   if (!contact.email) return { status: 'SKIPPED', note: 'pembayar tidak punya email' };
-  const l: InvoiceLocale = contact.locale === 'en' ? 'en' : 'id';
-  const doc = r.product === 'PREMIUM' ? premiumDoc(o, await premiumBuyer(o.user_id)) : proDoc(o, await proBuyer(db, o.org_id));
-  const pdf = await renderViaBooking(doc, l);
-  const res = await sendEmail({ ...invoiceEmailMessage(doc, l, contact.email), attachments: [{ filename: invoiceFileName(doc.number), contentType: 'application/pdf', content: pdf }] });
+  const msg = invoiceEmailMessage({ product: r.product, total: Number(o.total), number: f.number }, l, contact.email);
+  const res = await sendEmail({ ...msg, attachments: [{ filename: f.fileName, contentType: 'application/pdf', content: f.pdf }] });
   return { status: 'SENT', provider: res.provider, ref: res.id };
 }
 
@@ -86,7 +94,7 @@ export const invoiceEmailJob: Job = {
     });
     for (const r of rows) {
       try {
-        const out = await deliver(db, r);
+        const out = await deliver(db, log, r);
         await db.query(
           `UPDATE invoice_emails SET status=$2, attempts=attempts+1, claimed_at=NULL, last_error=$3, provider=$4, provider_ref=$5, sent_at = CASE WHEN $2='SENT' THEN now() END WHERE invoice_id=$1 AND status='SENDING'`,
           [r.invoice_id, out.status, out.note ?? null, out.provider ?? null, out.ref ?? null],
@@ -94,8 +102,8 @@ export const invoiceEmailJob: Job = {
       } catch (e: any) {
         const retry = (e instanceof DeliveryError ? e.retryable : true) && r.attempts + 1 < MAX_ATTEMPTS;
         // Pesan galat bisa memuat detail provider/renderer: dicatat ringkas, dipotong.
-        const msg = String(e?.message ?? e).slice(0, 300);
-        log.warn({ invoice: r.invoice_id, attempt: r.attempts + 1, retry, err: msg }, 'email invoice gagal');
+        const msg = maskEmails(String(e?.message ?? e)).slice(0, 300);
+        log.warn({ invoice: r.invoice_id, attempt: r.attempts + 1, retry, err: msg }, 'email invoice gagal'); // tanpa alamat email (PII)
         await db.query(
           `UPDATE invoice_emails SET status=$2, attempts=attempts+1, claimed_at=NULL, last_error=$3, next_attempt_at = now() + make_interval(secs => $4) WHERE invoice_id=$1 AND status='SENDING'`,
           [r.invoice_id, retry ? 'PENDING' : 'FAILED', msg, BACKOFF_S * 2 ** r.attempts],

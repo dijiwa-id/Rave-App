@@ -21,6 +21,7 @@ import {
   audit,
 } from '@rave/service-kit';
 import { invoiceFileName, invoiceFooterTemplate, invoiceHtml, invoiceNumber, type InvoiceDoc, type InvoiceLocale } from './invoice-doc.js';
+import { getOrPersistInvoicePdf, type BlobStore } from './invoice-store.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Peran org yang boleh mengunduh invoice RAVE Pro (sama dengan yang mengelola keuangan org). */
@@ -121,19 +122,28 @@ export function proDoc(o: any, buyer: { name: string }): InvoiceDoc {
   };
 }
 
-export async function premiumBuyer(userId: string) {
-  const r = await callService<{ data: { id: string; display_name: string; email: string | null }[] }>('finance', 'iam', '/internal/premium/users/brief', {
-    method: 'POST',
-    body: { ids: [userId] },
-  }).catch(() => ({ data: [] as { id: string; display_name: string; email: string | null }[] }));
-  const b = r.data.find((x) => x.id === userId);
+const BUYER_PENDING = () => new HttpError(503, 'Service Unavailable', 'Data pembeli belum tersedia, coba lagi sebentar');
+
+/**
+ * `strict` (dipakai saat PDF akan DISIMPAN permanen): nama pembeli dibekukan di dokumen, jadi data IAM kosong/gagal dianggap gagal
+ * sementara (503 → job mencoba lagi) — jangan pernah membekukan nama pengganti "—". Tanpa strict (invoice belum lunas, hanya dirender sesaat) → "—".
+ */
+export async function premiumBuyer(userId: string, strict = false) {
+  type Brief = { data: { id: string; display_name: string; email: string | null }[] };
+  const r = await callService<Brief>('finance', 'iam', '/internal/premium/users/brief', { method: 'POST', body: { ids: [userId] } }).catch((): Brief => {
+    if (strict) throw BUYER_PENDING();
+    return { data: [] };
+  });
+  const b = r.data?.find((x) => x.id === userId);
+  if (strict && !b?.display_name?.trim()) throw BUYER_PENDING();
   return { name: b?.display_name || '—', email: b?.email ?? null };
 }
 
-export async function proBuyer(db: Db, orgId: string) {
+export async function proBuyer(db: Db, orgId: string, strict = false) {
   const o = await callService<{ name?: string }>('finance', 'iam', `/internal/orgs/${orgId}`).catch(() => null);
-  if (o?.name) return { name: o.name };
+  if (o?.name?.trim()) return { name: o.name };
   const s = await db.one(`SELECT org_name FROM pro_subscriptions WHERE org_id=$1`, [orgId]);
+  if (strict && !s?.org_name?.trim()) throw BUYER_PENDING();
   return { name: s?.org_name || '—' };
 }
 
@@ -182,10 +192,10 @@ export async function renderViaBooking(doc: InvoiceDoc, l: InvoiceLocale, fetchF
   return buf;
 }
 
-function sendPdf(reply: FastifyReply, doc: InvoiceDoc, pdf: Buffer) {
+function sendPdf(reply: FastifyReply, fileName: string, pdf: Buffer) {
   return reply
     .header('content-type', 'application/pdf')
-    .header('content-disposition', `attachment; filename="${invoiceFileName(doc.number)}"`)
+    .header('content-disposition', `attachment; filename="${fileName}"`)
     .header('cache-control', 'private, no-store')
     .header('x-content-type-options', 'nosniff')
     .send(pdf);
@@ -196,14 +206,38 @@ const lang = (req: { query: unknown; headers: Record<string, unknown> }): Invoic
   return q === 'en' || q === 'id' ? q : reqLocale(req);
 };
 
+type Log = { error: (o: object, m: string) => void };
+
+/**
+ * PDF invoice untuk satu pesanan. Pesanan LUNAS → byte tersimpan permanen (render sekali, lalu semua jalur memakai berkas yang sama;
+ * `l` hanya berlaku bila inilah yang merender pertama kali). Belum lunas → render sesaat tanpa disimpan (status/jumlah masih bisa berubah).
+ */
+export async function invoicePdfFor(
+  db: Db,
+  product: 'PREMIUM' | 'PRO',
+  o: any,
+  l: InvoiceLocale,
+  opts: { store?: BlobStore; log?: Log } = {},
+): Promise<{ pdf: Buffer; fileName: string; number: string }> {
+  const number = invoiceNumber(product, o.id, new Date(o.created_at));
+  const fileName = invoiceFileName(number);
+  const build = async (strict: boolean) => {
+    const doc = product === 'PREMIUM' ? premiumDoc(o, await premiumBuyer(o.user_id, strict)) : proDoc(o, await proBuyer(db, o.org_id, strict));
+    return renderViaBooking(doc, l);
+  };
+  if (o.status !== 'PAID' || !o.invoice_id) return { pdf: await build(false), fileName, number };
+  const st = await getOrPersistInvoicePdf(db, o.invoice_id, l, () => build(true), opts);
+  return { pdf: st.pdf, fileName, number };
+}
+
 export async function invoicePdfRoutes(app: FastifyInstance, { db }: ServiceContext) {
   // Pengguna: invoice Premium miliknya.
   app.get('/v1/premium/orders/:orderId/invoice.pdf', { preHandler: requireAuth }, async (req, reply) => {
     const { orderId } = req.params as { orderId: string };
     const o = await loadPremiumOrder(db, orderId, req.user!.sub);
     if (!o) throw notFound('Invoice');
-    const doc = premiumDoc(o, await premiumBuyer(o.user_id));
-    return sendPdf(reply, doc, await renderViaBooking(doc, lang(req)));
+    const r = await invoicePdfFor(db, 'PREMIUM', o, lang(req), { log: req.log });
+    return sendPdf(reply, r.fileName, r.pdf);
   });
 
   // Organisasi: invoice RAVE Pro (OWNER/ADMIN/FINANCE).
@@ -211,35 +245,35 @@ export async function invoicePdfRoutes(app: FastifyInstance, { db }: ServiceCont
     const { orgId, orderId } = req.params as { orgId: string; orderId: string };
     const o = await loadProOrder(db, orderId, { orgId, user: req.user! });
     if (!o) throw notFound('Invoice');
-    const doc = proDoc(o, await proBuyer(db, o.org_id));
-    return sendPdf(reply, doc, await renderViaBooking(doc, lang(req)));
+    const r = await invoicePdfFor(db, 'PRO', o, lang(req), { log: req.log });
+    return sendPdf(reply, r.fileName, r.pdf);
   });
 
   // Back office (Finance / penagihan).
   // Setiap unduhan admin atas invoice pengguna/organisasi lain dicatat di audit_logs (append-only) SEBELUM berkas dikirim;
   // gagal mencatat = permintaan gagal (tertutup). Hanya metadata (aktor, nomor, pemilik), tanpa isi dokumen.
   const admin = { preHandler: [requireAuth, requirePermission(['finance.view', 'billing.manage'])] };
-  const auditDownload = (req: { user: AuthUser | null; ip: string }, o: any, doc: InvoiceDoc, owner: { type: 'user' | 'org'; id: string }) =>
+  const auditDownload = (req: { user: AuthUser | null; ip: string }, o: any, product: 'PREMIUM' | 'PRO', owner: { type: 'user' | 'org'; id: string }) =>
     audit(db, {
       actorId: req.user!.sub,
       action: 'invoice.admin_download',
-      entity: doc.product === 'PREMIUM' ? 'premium_order' : 'pro_order',
+      entity: product === 'PREMIUM' ? 'premium_order' : 'pro_order',
       entityId: o.id,
-      data: { number: doc.number, product: doc.product, invoice_id: o.invoice_id ?? null, status: doc.status, owner_type: owner.type, owner_id: owner.id },
+      data: { number: invoiceNumber(product, o.id, new Date(o.created_at)), product, invoice_id: o.invoice_id ?? null, status: o.status, owner_type: owner.type, owner_id: owner.id },
       ip: req.ip,
     });
   app.get('/v1/admin/premium/orders/:orderId/invoice.pdf', admin, async (req, reply) => {
     const o = await loadPremiumOrder(db, (req.params as { orderId: string }).orderId, null);
     if (!o) throw notFound('Invoice');
-    const doc = premiumDoc(o, await premiumBuyer(o.user_id));
-    await auditDownload(req, o, doc, { type: 'user', id: o.user_id });
-    return sendPdf(reply, doc, await renderViaBooking(doc, lang(req)));
+    await auditDownload(req, o, 'PREMIUM', { type: 'user', id: o.user_id });
+    const r = await invoicePdfFor(db, 'PREMIUM', o, lang(req), { log: req.log });
+    return sendPdf(reply, r.fileName, r.pdf);
   });
   app.get('/v1/admin/pro/orders/:orderId/invoice.pdf', admin, async (req, reply) => {
     const o = await loadProOrder(db, (req.params as { orderId: string }).orderId, null);
     if (!o) throw notFound('Invoice');
-    const doc = proDoc(o, await proBuyer(db, o.org_id));
-    await auditDownload(req, o, doc, { type: 'org', id: o.org_id });
-    return sendPdf(reply, doc, await renderViaBooking(doc, lang(req)));
+    await auditDownload(req, o, 'PRO', { type: 'org', id: o.org_id });
+    const r = await invoicePdfFor(db, 'PRO', o, lang(req), { log: req.log });
+    return sendPdf(reply, r.fileName, r.pdf);
   });
 }

@@ -27,6 +27,7 @@ export async function renderRoutes(app: FastifyInstance) {
     // Batas waktu total (antrean slot + muat + cetak) di bawah batas klien finance (45 dtk). Galat Chromium/antrean TIDAK dikirim
     // ke pemanggil (bisa memuat path/versi); hanya dicatat di log dengan konteks pemanggil.
     let timer: NodeJS.Timeout | undefined;
+    const ctl = new AbortController();
     let out: { pdf: Buffer; blocked: string[] };
     try {
       out = await Promise.race([
@@ -35,8 +36,12 @@ export async function renderRoutes(app: FastifyInstance) {
           footerTemplate: b.footer_template,
           margin: { top: '18mm', bottom: '18mm', left: '16mm', right: '16mm' },
           fixedDate: b.fixed_date,
+          signal: ctl.signal,
         }),
-        new Promise<never>((_, rej) => (timer = setTimeout(() => rej(new Error('render timeout')), RENDER_TOTAL_MS))),
+        new Promise<never>((_, rej) => (timer = setTimeout(() => {
+            ctl.abort(); // tutup page Chromium → slot render dilepas, bukan menggantung di latar belakang
+            rej(new Error('render timeout'));
+          }, RENDER_TOTAL_MS))),
       ]);
     } catch (e) {
       req.log.error({ err: (e as Error).message, caller: req.user!.sub }, 'render PDF gagal');

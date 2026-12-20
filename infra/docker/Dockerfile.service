@@ -61,7 +61,7 @@ RUN case "$SERVICE" in \
       live|catalog) apk add --no-cache ffmpeg ;; \
       booking) apk add --no-cache chromium nss freetype harfbuzz font-liberation font-dejavu ;; \
     esac
-RUN mkdir -p /data/uploads /data/backups /data/live /data/contracts /data/branding && chown -R node:node /data
+RUN mkdir -p /data/uploads /data/backups /data/live /data/contracts /data/branding /data/invoices && chown -R node:node /data
 ARG APP_VERSION=0.0.0
 ARG GIT_SHA=unknown
 ARG BUILD_DATE=
@@ -72,7 +72,7 @@ LABEL org.opencontainers.image.title="rave-${SERVICE}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.source="https://github.com/dijiwa-id/Rave-App"
 ENV NODE_ENV=production NODE_OPTIONS=--enable-source-maps SERVICE=${SERVICE} APP_VERSION=${APP_VERSION} GIT_SHA=${GIT_SHA} BUILD_DATE=${BUILD_DATE} \
-    UPLOAD_DIR=/data/uploads BACKUP_DIR=/data/backups LIVE_DIR=/data/live CONTRACT_DIR=/data/contracts BRANDING_DIR=/data/branding \
+    UPLOAD_DIR=/data/uploads BACKUP_DIR=/data/backups LIVE_DIR=/data/live CONTRACT_DIR=/data/contracts BRANDING_DIR=/data/branding INVOICE_DIR=/data/invoices \
     CHROMIUM_PATH=/usr/bin/chromium FFMPEG_PATH=/usr/bin/ffmpeg PG_DUMP=/usr/bin/pg_dump
 USER node
 WORKDIR /repo/services/${SERVICE}

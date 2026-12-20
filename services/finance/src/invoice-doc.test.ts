@@ -140,6 +140,7 @@ describe('ketahanan templat (#116 tahap 2)', () => {
   it('cleanText: buang kontrol, bidi override, lebar-nol; ratakan spasi; potong per titik kode', () => {
     expect(cleanText('Bu\u202Edi\u0000 \u200BS\n\t  antoso', 50)).toBe('Budi S antoso');
     expect(cleanText('a\u2066b\u2069c\uFEFF', 10)).toBe('abc');
+    expect(cleanText('in\u00ADvoice', 20)).toBe('invoice'); // soft hyphen
     expect(cleanText('x'.repeat(500), 200)).toHaveLength(200);
     expect(cleanText('😀'.repeat(300), 200)).toBe('😀'.repeat(200)); // tidak memotong pasangan surrogate
     expect(cleanText('Jl. A\r\n\r\n\r\n\r\nJakarta', 100, true)).toBe('Jl. A\n\nJakarta');
