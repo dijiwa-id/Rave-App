@@ -5,7 +5,7 @@
 #   Actions → "Only notify for failed workflows"). Itu kanal utama, tanpa secret apa pun.
 # - Opsional: email/webhook sendiri saat status BERUBAH (turun / pulih) bila secret ALERT_* diisi
 #   (dikirim oleh scripts/alert-channels.ts — Node bawaan, tanpa npm ci).
-# - Konfigurasi: variable repo RAVE_STATUS_URL (mis. https://rave.danantrex.my.id/v1/status). Kosong → dilewati.
+# - Konfigurasi: variable repo RAVE_STATUS_URL (mis. https://rave.dijiwa.web.id/v1/status). Kosong → dilewati.
 name: Uptime
 
 on:

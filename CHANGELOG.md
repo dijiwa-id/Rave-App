@@ -5,6 +5,10 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ## [Unreleased]
 
+### Chore
+
+- **Domain final `rave.dijiwa.web.id`:** sisa rujukan domain lama `rave.danantrex.my.id` di docs (GO-LIVE-VPS, DEPLOY-NEXT, DEPLOYMENT), contoh `RAVE_STATUS_URL` di workflow uptime, dan komentar HSTS nginx diganti ke domain final (hanya teks/komentar; tanpa perubahan perilaku). HSTS tetap 30 hari tanpa `includeSubDomains`/`preload`. Nilai nyata produksi tetap lewat env.
+
 ### Fitur
 
 - **IAM + Web: S&K wajib-setuju SEBELUM akun dibuat lewat login sosial (#115 A):** `accept_terms_version` opsional di `GET /v1/auth/oauth/:p/start` (query), `POST /v1/auth/oauth/:p/app` (body) dan `POST /v1/auth/oauth/google/native` (body). Saat callback/poll/native akan MEMBUAT akun baru, `legal.terms_version` terisi, dan versi tidak cocok → akun tidak dibuat: web redirect `/login?oauth_error=TERMS_REQUIRED`; poll aplikasi & native `400 { code:"TERMS_REQUIRED", terms_version }`. Versi cocok → persetujuan dicatat ke `consent_events` (channel `oauth`). Akun lama tidak terpengaruh; versi kosong = perilaku lama. Migrasi iam `024_oauth_terms` (kolom nullable di `oauth_flows` & `oauth_app_launches`). Jalur OTP kini juga membalas `400 { code:"TERMS_REQUIRED", terms_version }` (OTP tidak hangus). Web: centang S&K hanya di tab Daftar atau setelah server membalas `TERMS_REQUIRED` (OTP: centang + tombol Lanjutkan dengan kode yang sama; sosial: ulangi setelah mencentang); login biasa tanpa centang; `TermsReaccept` kini banner pemberitahuan yang bisa ditutup (localStorage per versi), bukan modal wajib. Hardening (review security): login pertama akun yang belum pernah login & belum punya persetujuan (akun bayangan undangan org) diperlakukan sebagai pendaftaran di OTP & OAuth; web memulai login sosial lewat `POST /v1/auth/oauth/:p/start` (versi S&K di body; query `accept_terms_version` di GET diabaikan); bukti persetujuan kini menyimpan `ip`, `user_agent` (dipangkas) dan channel `<web|desktop|mobile>:<otp|oauth:<provider>>` (migrasi iam `025_consent_evidence`; OTP menerima `client` opsional). Tes: `iam/oauth-terms.pg`, e2e.

@@ -181,7 +181,7 @@ Sitemap: $rave_seo_scheme://$host/sitemap.xml
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(self), microphone=(self), geolocation=()" always;
-    # HSTS 30 hari, tanpa includeSubDomains/preload (domain induk danantrex.my.id dipakai situs lain). Naikkan setelah stabil.
+    # HSTS 30 hari, tanpa includeSubDomains/preload (domain induk dijiwa.web.id bisa dipakai situs/subdomain lain milik pemilik; includeSubDomains akan memaksa HTTPS di semuanya, dan preload nyaris tak bisa ditarik). Naikkan setelah stabil.
     add_header Strict-Transport-Security "max-age=2592000" always;
     # CSP DITEGAKKAN (issue #15). Diverifikasi tanpa pelanggaran di halaman publik/app; satu-satunya skrip inline adalah
     # skrip preload dari plugin vite (di-hash saat build). Login sosial & checkout Midtrans = redirect tingkat atas (tidak
