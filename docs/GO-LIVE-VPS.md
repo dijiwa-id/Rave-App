@@ -8,7 +8,7 @@ Status: **rencana** (13 Nov 2026). Melengkapi `docs/DEPLOYMENT.md` (cara deploy 
 
 | Hal | Temuan |
 |---|---|
-| DNS | `dijiwa.web.id` memakai **Cloudflare**. Subdomain `rave.dijiwa.web.id` **belum punya record**. |
+| DNS | `dijiwa.web.id` direncanakan di **Cloudflare**. Record `rave.dijiwa.web.id` & `ingest.rave.dijiwa.web.id` **belum diverifikasi** — cek ulang saat VPS final siap. |
 | Stack | Siap Docker: `docker-compose.prod.yml` (12 service + web nginx + Postgres + backup-offsite), profil `tls` (Caddy, Let's Encrypt otomatis). |
 | Data | Prod-local (WSL) di `:8088` berisi data uji; dev (`./rave`) berisi data demo/seed — **bukan** untuk produksi. |
 | Login | OTP-only. Produksi butuh adapter email/WA (Q-01) — tanpa itu tidak ada yang bisa masuk. |
