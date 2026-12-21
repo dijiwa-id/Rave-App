@@ -31,7 +31,7 @@ import {
   type Job,
 } from '@rave/service-kit';
 import { EPISODE_VISIBLE } from './queries.js';
-import { UPLOAD_DIR } from './storage.js';
+import { ensureLocal, UPLOAD_DIR } from './storage.js';
 
 export const OFFLINE_JOB = 'offline-artifacts';
 const MAX_ATTEMPTS = 3;
@@ -276,7 +276,8 @@ export const offlineArtifactJob: Job = {
     let built: Awaited<ReturnType<typeof buildArtifact>> | null = null;
     try {
       const src = join(UPLOAD_DIR, job.source_file);
-      if (!existsSync(src)) throw new Error('berkas rendisi sumber tidak ditemukan');
+      // Driver s3: rendisi sumber mungkin hanya ada di bucket (atau sudah di-evict) → ambil ke cache lokal dulu.
+      if (!(await ensureLocal(job.source_file, { touch: 'force' })) || !existsSync(src)) throw new Error('berkas rendisi sumber tidak ditemukan');
       built = await buildArtifact(src, join(UPLOAD_DIR, name));
       // Guard: hanya klaim INI (status processing + attempts sama) yang boleh menandai siap. Diklaim ulang / diantre ulang
       // (sumber berganti) selama enkripsi → hasil dibuang.

@@ -23,6 +23,7 @@
     "e2e:isolated": "node --import tsx scripts/e2e-isolated.ts",
     "spectrum:backfill": "node --import tsx scripts/spectrum-backfill.ts",
     "storage:migrate": "node --import tsx scripts/storage-migrate.ts",
+    "storage:hydrate": "node --import tsx scripts/storage-hydrate.ts",
     "apps:publish": "node --import tsx scripts/publish-apps.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "bash scripts/rave.sh start",

@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { readdir, rm, stat, utimes } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createObjectStore, uuidv7, type Db, type ObjectStore } from '@rave/service-kit';
+import { createObjectStore, etagMd5, md5File, uuidv7, type Db, type Job, type ObjectStore } from '@rave/service-kit';
 
 /** Penyimpanan upload dev (<root>/storage/uploads). Produksi: bucket quarantine via presigned URL (TDD §11.3). */
 export const UPLOAD_DIR = process.env.UPLOAD_DIR ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'storage', 'uploads');
@@ -55,15 +56,156 @@ export function markMissing(name: string, now = Date.now()) {
 }
 export const forgetMissing = (name: string) => void missing.delete(name);
 
-/** Pastikan berkas ada di UPLOAD_DIR (unduh dari bucket bila hilang dari cache). false = tidak ada di mana pun. */
-export async function ensureLocal(name: string): Promise<boolean> {
-  const path = join(UPLOAD_DIR, name);
-  if (existsSync(path)) return true;
-  if (!store || isKnownMissing(name)) return false;
-  const ok = await store.downloadTo(`${UPLOADS_PREFIX}${name}`, path, `${path}.${uuidv7()}.part`);
-  if (!ok) markMissing(name);
-  return ok;
+/** Nama berkas upload yang sah (satu segmen, tanpa titik di depan) — penjaga traversal sebelum menyentuh disk/bucket. */
+const SAFE_NAME = /^[\w][\w.-]*$/;
+
+export interface EnsureLocalOptions {
+  /**
+   * `force` = tandai berkas baru dipakai SEKARANG (tanpa throttle 10 mnt). Wajib untuk pemanggil job panjang
+   * (transcode, offline, spektrum) agar berkas yang sedang diproses tidak jadi kandidat eviction.
+   */
+  touch?: 'throttled' | 'force';
 }
+
+/** Unduhan in-flight per nama: permintaan serentak untuk berkas yang sama berbagi satu GET ke bucket. */
+const inflight = new Map<string, Promise<boolean>>();
+
+/**
+ * Pastikan berkas ada di UPLOAD_DIR (unduh dari bucket bila hilang dari cache).
+ * - `false` = tidak ada di mana pun / nama tidak sah / bukan berkas biasa.
+ * - melempar = galat bucket (jaringan, 403, 5xx): BUKAN berarti "tidak ada" — pemanggil memutuskan (coba ulang / jangan cache hasil).
+ * Pemanggil bertanggung jawab atas otorisasi akses SEBELUM memanggil ini (fungsi ini hanya soal lokasi berkas).
+ * Bila eviction cache menyala, setiap pemakaian menandai berkas "baru dipakai" (LRU; throttle 1×/10 mnt kecuali `touch: 'force'`).
+ */
+export async function ensureLocal(name: string, opts: EnsureLocalOptions = {}): Promise<boolean> {
+  if (!SAFE_NAME.test(name) || name.endsWith('.part')) return false;
+  const path = join(UPLOAD_DIR, name);
+  const st = await stat(path).catch(() => null);
+  if (st) {
+    if (!st.isFile()) return false;
+    if (cacheEvictionEnabled()) await touchLocal(path, opts.touch === 'force');
+    return true;
+  }
+  if (!store || isKnownMissing(name)) return false;
+  let job = inflight.get(name);
+  if (!job) {
+    job = (async () => {
+      const ok = await store.downloadTo(`${UPLOADS_PREFIX}${name}`, path, `${path}.${uuidv7()}.part`);
+      if (!ok) markMissing(name);
+      return ok;
+    })().finally(() => inflight.delete(name));
+    inflight.set(name, job);
+  }
+  return job;
+}
+
+/** Tandai berkas cache baru dipakai (atime). Tanpa `force`: dibatasi 1×/10 menit per berkas agar tidak menulis metadata tiap request. */
+async function touchLocal(path: string, force: boolean): Promise<void> {
+  try {
+    const st = await stat(path);
+    if (force || Date.now() - st.atimeMs > 10 * 60_000) await utimes(path, new Date(), st.mtime);
+  } catch {
+    /* hilang di tengah jalan / read-only: bukan masalah */
+  }
+}
+
+// ── Eviction cache lokal (ADR-0006 tahap 2) ─────────────────────────────────────────────────────────────
+// MATI secara bawaan. Hanya berarti pada driver s3 (bucket = sumber kebenaran); pada driver local UPLOAD_DIR adalah satu-satunya salinan.
+export const cacheEvictionEnabled = () => store !== null && process.env.UPLOAD_CACHE_EVICT === '1';
+
+/** Env angka: kosong/tidak ada/bukan angka/negatif → bawaan; selain itu dibulatkan & dijepit ke `min` (0 sah bila min = 0, tidak jadi bawaan). */
+function envInt(name: string, def: number, min: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return def;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.max(min, Math.floor(n)) : def;
+}
+/** Batas total cache (MB), minimum 64. */
+const cacheMaxBytes = () => envInt('UPLOAD_CACHE_MAX_MB', 2048, 64) * 1024 * 1024;
+/**
+ * Umur minimum tak terpakai (menit) sebelum boleh dievict. Bawaan 150 > STALE_MIN transcode (120): master yang sedang di-encode
+ * tidak pernah dievict. Minimum 0 (hanya untuk uji/ops sadar risiko; 0 = tanpa perlindungan umur).
+ */
+export const cacheMinAgeMs = () => envInt('UPLOAD_CACHE_MIN_AGE_MIN', 150, 0) * 60_000;
+/** Opt-in eksplisit: bila ETag bukan MD5 (multipart/SSE-KMS/SSE-C), bandingkan ukuran saja. Lebih lemah — jangan dinyalakan tanpa alasan. */
+const evictSizeOnly = () => process.env.UPLOAD_CACHE_EVICT_SIZE_ONLY === '1';
+
+/** Berkas turunan lokal (tidak ada di bucket) / sementara: tidak pernah jadi kandidat eviction. */
+const isEvictable = (name: string) => SAFE_NAME.test(name) && !name.startsWith('ofl-') && !name.endsWith('.part');
+
+export interface EvictResult {
+  scannedBytes: number;
+  evicted: number;
+  freedBytes: number;
+}
+
+/**
+ * Hapus berkas cache yang paling lama tak dipakai (LRU berdasarkan max(atime, mtime)) hingga total ≤ `maxBytes`.
+ * Pengaman: hanya berkas langsung di `dir` (subfolder variants/spectrum tak disentuh), bukan `ofl-*`/`.part`, tidak dipakai dalam
+ * `minAgeMs` terakhir, dan HANYA dihapus bila bucket terkonfirmasi punya salinan IDENTIK: MD5 lokal == ETag MD5 polos (ukuran saja
+ * tidak cukup). ETag non-MD5 → dilewati kecuali `sizeOnly` (UPLOAD_CACHE_EVICT_SIZE_ONLY=1). Tepat sebelum `rm`, berkas di-stat ulang:
+ * ukuran/mtime/atime berubah atau masuk jendela minAge → dilewati. Galat bucket → dilewati, bukan dihapus.
+ */
+export async function evictLocalCache(
+  o: { dir?: string; store?: Pick<ObjectStore, 'head'> | null; maxBytes?: number; minAgeMs?: number; now?: number; sizeOnly?: boolean } = {},
+): Promise<EvictResult> {
+  const dir = o.dir ?? UPLOAD_DIR;
+  const st = o.store === undefined ? store : o.store;
+  const maxBytes = o.maxBytes ?? cacheMaxBytes();
+  const minAge = o.minAgeMs ?? cacheMinAgeMs();
+  const sizeOnly = o.sizeOnly ?? evictSizeOnly();
+  const nowMs = () => o.now ?? Date.now();
+  const out: EvictResult = { scannedBytes: 0, evicted: 0, freedBytes: 0 };
+  if (!st) return out;
+  const files: { name: string; size: number; used: number; atime: number; mtime: number }[] = [];
+  for (const ent of await readdir(dir, { withFileTypes: true })) {
+    if (!ent.isFile()) continue;
+    try {
+      const s = await stat(join(dir, ent.name));
+      out.scannedBytes += s.size;
+      if (isEvictable(ent.name)) files.push({ name: ent.name, size: s.size, used: Math.max(s.atimeMs, s.mtimeMs), atime: s.atimeMs, mtime: s.mtimeMs });
+    } catch {
+      /* hilang di tengah pemindaian */
+    }
+  }
+  let total = out.scannedBytes;
+  if (total <= maxBytes) return out;
+  files.sort((a, b) => a.used - b.used);
+  for (const f of files) {
+    if (total <= maxBytes) break;
+    if (nowMs() - f.used < minAge) break; // terurut: sisanya lebih baru lagi
+    const path = join(dir, f.name);
+    try {
+      const remote = await st.head(`${UPLOADS_PREFIX}${f.name}`);
+      if (!remote || remote.size !== f.size) continue;
+      const rmd5 = etagMd5(remote.etag);
+      if (rmd5) {
+        if ((await md5File(path)) !== rmd5) continue; // ukuran sama, isi beda → salinan lokal mungkin satu-satunya yang benar
+      } else if (!sizeOnly) continue; // ETag bukan MD5 → tidak bisa membuktikan identik
+      // Stat ulang tepat sebelum rm: berkas dipakai/ditulis ulang sejak pemindaian (atau selama hashing) → biarkan.
+      const now = await stat(path);
+      if (now.size !== f.size || now.mtimeMs !== f.mtime || now.atimeMs !== f.atime || nowMs() - Math.max(now.atimeMs, now.mtimeMs) < minAge) continue;
+      await rm(path, { force: true });
+      total -= f.size;
+      out.evicted++;
+      out.freedBytes += f.size;
+    } catch {
+      /* bucket bermasalah / berkas hilang → biarkan */
+    }
+  }
+  return out;
+}
+
+/** Job periodik eviction; tanpa efek bila UPLOAD_CACHE_EVICT bukan "1" atau driver local. */
+export const cacheEvictionJob: Job = {
+  name: 'upload-cache-evict',
+  everyMs: 10 * 60_000,
+  async run({ log }) {
+    if (!cacheEvictionEnabled()) return;
+    const r = await evictLocalCache();
+    if (r.evicted) log.info({ evicted: r.evicted, freedBytes: r.freedBytes, cacheBytes: r.scannedBytes - r.freedBytes }, 'cache upload lokal dievict (salinan bucket terkonfirmasi)');
+  },
+};
 
 /** Salin berkas hasil olahan lokal (rendisi, dll.) ke bucket; no-op pada driver local. */
 export async function mirrorLocal(name: string): Promise<void> {

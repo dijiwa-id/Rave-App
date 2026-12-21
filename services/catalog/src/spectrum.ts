@@ -11,7 +11,7 @@ import { SpectrumAnalyzer, SPECTRUM_SAMPLE_RATE, SPECTRUM_VERSION, spectrumToBas
 import { requireSuperAdmin, wakeJob, z, type Job, type ServiceContext } from '@rave/service-kit';
 import { decodePcm, ffmpegPath } from './audio.js';
 import { isUuid } from './queries.js';
-import { UPLOAD_DIR } from './storage.js';
+import { ensureLocal, UPLOAD_DIR } from './storage.js';
 
 export const SPECTRUM_JOB = 'track-spectrum';
 const SPECTRUM_DIR = join(UPLOAD_DIR, 'spectrum');
@@ -66,7 +66,7 @@ export async function enqueueSpectrumForUpload(db: Q & { query<T = any>(sql: str
 }
 
 /** Sumber dekode: rendisi AAC 320 → AAC 160 → master → AAC 64 (lokal), atau URL eksternal http(s). */
-async function resolveSource(db: ServiceContext['db'], trackId: string): Promise<{ src: string; label: string; durationMs: number } | null> {
+export async function resolveSource(db: ServiceContext['db'], trackId: string): Promise<{ src: string; label: string; durationMs: number } | null> {
   const t = await db.one<{ audio_url: string | null; duration_ms: number; stored_name: string | null; renditions: Record<string, { url?: string }> | null }>(
     `SELECT t.audio_url, t.duration_ms, u.stored_name, u.renditions
        FROM tracks t LEFT JOIN uploads u ON t.audio_url LIKE '/v1/catalog/media/%' AND u.stored_name = split_part(t.audio_url, '/v1/catalog/media/', 2)
@@ -74,16 +74,17 @@ async function resolveSource(db: ServiceContext['db'], trackId: string): Promise
     [trackId],
   );
   if (!t?.audio_url) return null;
-  const local = (url?: string) => {
+  const local = async (url?: string) => {
     const name = url?.split('/v1/catalog/media/')[1]?.split(/[?#]/)[0];
     if (!name || !/^[\w.-]+$/.test(name)) return null;
     const p = join(UPLOAD_DIR, name);
-    return existsSync(p) ? p : null;
+    // false = tidak ada → coba kandidat berikutnya; galat bucket melempar → job dicoba ulang (bukan `unavailable` permanen).
+    return (await ensureLocal(name, { touch: 'force' })) && existsSync(p) ? p : null;
   };
   if (t.audio_url.startsWith('/v1/catalog/media/')) {
     const r = t.renditions ?? {};
     for (const [label, url] of [['high', r.high?.url], ['normal', r.normal?.url], ['master', t.audio_url], ['low', r.low?.url]] as const) {
-      const p = local(url);
+      const p = await local(url);
       if (p) return { src: p, label, durationMs: t.duration_ms };
     }
     return null;

@@ -100,13 +100,17 @@ export async function imageVariant(file: string, width: number): Promise<string 
 
 const SHARE_LOGO = fileURLToPath(new URL('../assets/share-logo.png', import.meta.url));
 
+const ogPath = (key: string) => join(DIR, `share-og-${key.replace(/[^\w.-]/g, '_')}.jpg`);
+/** Kartu OG yang sudah jadi di cache (tanpa render) atau null. */
+export const shareOgCached = (key: string): string | null => (existsSync(ogPath(key)) ? ogPath(key) : null);
+
 /**
  * Gambar pratinjau tautan bagikan (X/Facebook/WhatsApp, Open Graph 1200×630): latar sampul buram & gelap, sampul
  * persegi, dan logo RAVE asli (assets/share-logo.png). Di-cache per lagu + sampul (`key`) — sampul berganti → gambar baru.
  * Tanpa sampul lokal → hanya logo di latar ungu RAVE. null bila ffmpeg tak tersedia/gagal.
  */
 export async function shareOgImage(key: string, cover: string | null): Promise<string | null> {
-  const out = join(DIR, `share-og-${key.replace(/[^\w.-]/g, '_')}.jpg`);
+  const out = ogPath(key);
   if (existsSync(out)) return out;
   const bin = ffmpegPath();
   if (!bin || !existsSync(SHARE_LOGO)) return null;

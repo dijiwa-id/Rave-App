@@ -4,18 +4,19 @@ import { EPISODE_VISIBLE, isUuid, releaseFull, releasesFull } from './queries.js
 import { publishArtist } from './artists.js';
 import { open as fsOpen } from 'node:fs/promises';
 import { join } from 'node:path';
-import { imageSize, UPLOAD_DIR } from './storage.js';
+import { ensureLocal, imageSize, UPLOAD_DIR } from './storage.js';
 import { requestLossless } from './audio.js';
 import { loudnessGain } from '@rave/domain/audio-qc';
 import { queueReleaseSpectra } from './spectrum.js';
 import { publishOfflineRevoked } from './offline.js';
 
 /** Dimensi artwork dari header berkas lokal (tanpa memuat seluruh gambar). null = eksternal / tidak terbaca. */
-async function artworkSize(url: string | null): Promise<{ width: number; height: number; bytes: number } | null> {
+export async function artworkSize(url: string | null): Promise<{ width: number; height: number; bytes: number } | null> {
   const m = url ? /^\/v1\/catalog\/media\/([\w.-]+\.(?:jpe?g|png|webp))$/i.exec(url) : null;
   if (!m) return null;
   let fh;
   try {
+    if (!(await ensureLocal(m[1]!))) return null; // driver s3: ambil ke cache lokal dulu
     fh = await fsOpen(join(UPLOAD_DIR, m[1]!), 'r');
     const st = await fh.stat();
     const buf = Buffer.alloc(Math.min(st.size, 256 * 1024));
