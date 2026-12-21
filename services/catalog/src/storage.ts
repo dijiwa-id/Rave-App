@@ -3,7 +3,7 @@ import { readdir, rm, stat, utimes } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
-import { etagMd5, requireService, fetchIntegrationStrict, md5File, resolveObjectStore, setIntegrationCaller, uuidv7, type Db, type Job, type ObjectStore, type StorageRuntime } from '@rave/service-kit';
+import { etagMd5, requireService, fetchIntegrationStrict, md5File, resolveObjectStore, setIntegrationCaller, storageStartPolicy, uuidv7, type Db, type Job, type ObjectStore, type StorageRuntime } from '@rave/service-kit';
 
 /** Penyimpanan upload dev (<root>/storage/uploads). Produksi: bucket quarantine via presigned URL (TDD §11.3). */
 export const UPLOAD_DIR = process.env.UPLOAD_DIR ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'storage', 'uploads');
@@ -16,11 +16,12 @@ mkdirSync(UPLOAD_DIR, { recursive: true });
  */
 setIntegrationCaller('catalog');
 const underTest = !!process.env.VITEST || process.env.NODE_ENV === 'test';
+const policy = storageStartPolicy();
 /**
  * Driver ditentukan SEKALI saat start: konfigurasi dasbor (Platform → Integrasi → Penyimpanan) menang atas env; platform tak terjangkau
  * → env + peringatan. Tidak ada hot-swap (berisiko memecah data) — perubahan dasbor berlaku setelah restart.
  */
-export const storageRuntime: StorageRuntime = await resolveObjectStore({ service: 'catalog', fetchConfig: () => fetchIntegrationStrict('storage'), attempts: underTest ? 1 : 6, warn: underTest ? () => {} : undefined });
+export const storageRuntime: StorageRuntime = await resolveObjectStore({ service: 'catalog', fetchConfig: () => fetchIntegrationStrict('storage'), ...policy, warn: underTest ? () => {} : undefined });
 export const store: ObjectStore | null = storageRuntime.store;
 /** Driver yang SEDANG aktif di proses ini (tanpa rahasia) — dibaca platform untuk menampilkan "tersimpan tapi belum aktif". */
 export const storageStatus = () => ({ service: 'catalog', ...Object.fromEntries(Object.entries(storageRuntime).filter(([k]) => k !== 'store')) });

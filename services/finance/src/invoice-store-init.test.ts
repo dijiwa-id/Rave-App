@@ -11,7 +11,7 @@ describe('finance: backend invoice dipilih saat start (dasbor > env, fallback en
     vi.stubEnv('INTERNAL_SERVICE_SECRET', 'x'.repeat(32));
     vi.stubEnv('SERVICE_URL_PLATFORM', 'http://127.0.0.1:9');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await initInvoiceStorage(1);
+    await initInvoiceStorage({ attempts: 1, delaysMs: [0] });
     expect(invoiceStorageStatus()).toMatchObject({ service: 'finance', driver: 'local', source: 'env', fallback_reason: 'platform_unreachable' });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('platform tidak terjangkau'));
     expect(invoiceStore()).toBeTruthy();
@@ -24,7 +24,7 @@ describe('finance: backend invoice dipilih saat start (dasbor > env, fallback en
     vi.stubEnv('S3_ACCESS_KEY_ID', 'a');
     vi.stubEnv('S3_SECRET_ACCESS_KEY', 's');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await initInvoiceStorage(1);
+    await initInvoiceStorage({ attempts: 1, delaysMs: [0] });
     expect(invoiceStorageStatus()).toMatchObject({ driver: 's3', source: 'env', bucket: 'b', endpoint_host: '127.0.0.1:9' });
     warn.mockRestore();
   });

@@ -322,6 +322,13 @@ export function createObjectStore(env: NodeJS.ProcessEnv = process.env): ObjectS
   return buildS3Store((k) => env[k], isProdEnv(env));
 }
 
+/** Kebijakan percobaan baca dasbor saat start: dev cepat (6× / 2 dtk); produksi ±60 dtk dengan backoff (1,2,4,8,15,15,15 dtk); uji 1×. */
+export function storageStartPolicy(env: NodeJS.ProcessEnv = process.env): { attempts: number; delaysMs: number[] } {
+  if (env.VITEST || (env.NODE_ENV ?? '').trim().toLowerCase() === 'test') return { attempts: 1, delaysMs: [0] };
+  if (isProdEnv(env)) return { attempts: 8, delaysMs: [1000, 2000, 4000, 8000, 15000, 15000, 15000] };
+  return { attempts: 6, delaysMs: [2000] };
+}
+
 /** Keadaan penyimpanan yang AKTIF di proses ini (tidak berubah sampai restart). Tanpa rahasia. */
 export interface StorageRuntime {
   store: ObjectStore | null;
@@ -345,6 +352,13 @@ export interface ResolveOptions {
   fetchConfig: () => Promise<{ provider: string; config: Record<string, string>; secrets: Record<string, string> } | null>;
   attempts?: number;
   delayMs?: number;
+  /** Jeda per percobaan (ms), menggantikan `delayMs` bila diisi (backoff). */
+  delaysMs?: number[];
+  /**
+   * true = platform tak terjangkau setelah semua percobaan → LEMPAR (service gagal start; restart policy mengulang).
+   * Bawaan: otomatis true di produksi kecuali `STORAGE_ALLOW_ENV_FALLBACK=1`; false di dev (fallback env + peringatan).
+   */
+  strict?: boolean;
   warn?: (msg: string) => void;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -367,7 +381,7 @@ export async function resolveObjectStore(o: ResolveOptions): Promise<StorageRunt
       break;
     } catch {
       unreachable = true;
-      if (i < attempts - 1) await sleep(o.delayMs ?? 2000);
+      if (i < attempts - 1) await sleep(o.delaysMs?.[i] ?? o.delaysMs?.[o.delaysMs.length - 1] ?? o.delayMs ?? 2000);
     }
   }
   const startedAt = new Date().toISOString();
@@ -387,7 +401,13 @@ export async function resolveObjectStore(o: ResolveOptions): Promise<StorageRunt
     if (cfg.provider === 's3') return describe(buildS3Store(get, isProdEnv(env)), 'dashboard', get);
     throw new Error(`Integrasi storage: provider tidak dikenal (${cfg.provider})`);
   }
-  if (unreachable) warn(`[${o.service}] platform tidak terjangkau saat start — konfigurasi storage dasbor tidak terbaca, memakai env (STORAGE_DRIVER). Restart ${o.service} bila dasbor sudah mengatur storage.`);
+  const prod = isProdEnv(env);
+  const emergency = env.STORAGE_ALLOW_ENV_FALLBACK === '1';
+  if (unreachable && (o.strict ?? (prod && !emergency)))
+    throw new Error(`[${o.service}] platform tidak terjangkau: konfigurasi storage dasbor tidak dapat dibaca dan fallback ke env dilarang di produksi (driver bisa salah → data terbelah). Pastikan service platform berjalan; service akan dimulai ulang. Darurat: STORAGE_ALLOW_ENV_FALLBACK=1.`);
+  if (unreachable && prod)
+    warn(`[${o.service}] PERINGATAN KERAS: platform tidak terjangkau dan STORAGE_ALLOW_ENV_FALLBACK=1 — memakai env (STORAGE_DRIVER) TANPA membaca konfigurasi dasbor. Bila dasbor memakai bucket berbeda, berkas bisa terbelah. Hapus env darurat dan restart ${o.service} setelah platform pulih.`);
+  else if (unreachable) warn(`[${o.service}] platform tidak terjangkau saat start — konfigurasi storage dasbor tidak terbaca, memakai env (STORAGE_DRIVER). Restart ${o.service} bila dasbor sudah mengatur storage.`);
   const store = createObjectStore(env);
   const rt = describe(store, 'env', (k) => env[k]);
   if (unreachable) rt.fallback_reason = 'platform_unreachable';

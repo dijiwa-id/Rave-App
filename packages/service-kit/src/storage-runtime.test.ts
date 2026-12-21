@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { buildS3Store, describeStorageError, ObjectStore, ObjectStoreError, probeObjectStore, resolveObjectStore } from './object-storage.js';
+import { buildS3Store, describeStorageError, ObjectStore, ObjectStoreError, probeObjectStore, resolveObjectStore, storageStartPolicy } from './object-storage.js';
 
 const S3ENV = { STORAGE_DRIVER: 's3', S3_ENDPOINT: 'https://env.example.id', S3_BUCKET: 'env-bkt', S3_ACCESS_KEY_ID: 'a', S3_SECRET_ACCESS_KEY: 's' };
 const dash = { provider: 's3', config: { S3_ENDPOINT: 'https://dash.example.id', S3_BUCKET: 'dash-bkt', S3_ACCESS_KEY_ID: 'k', S3_REGION: 'ap-southeast-3', S3_PATH_STYLE: '0' }, secrets: { S3_SECRET_ACCESS_KEY: 'topsecret' } };
@@ -49,6 +49,41 @@ describe('resolveObjectStore (driver ditentukan sekali saat start)', () => {
   it('produksi: dasbor dengan http ditolak', async () => {
     await expect(resolveObjectStore({ service: 't', env: { NODE_ENV: 'production' }, fetchConfig: async () => ({ ...dash, config: { ...dash.config, S3_ENDPOINT: 'http://x.example.id' } }) })).rejects.toThrow(/https/);
   });
+});
+
+describe('platform tak terjangkau saat start: dev vs produksi vs darurat', () => {
+  const down = async () => {
+    throw new Error('down');
+  };
+  const prodEnv = { ...S3ENV, NODE_ENV: 'production' };
+  it('dev: fallback env + peringatan (sudah diuji di atas); kebijakan 6x', () => {
+    expect(storageStartPolicy({ NODE_ENV: 'development' })).toMatchObject({ attempts: 6 });
+  });
+  it('produksi: retry ±60 dtk dengan backoff, lalu GAGAL START dengan pesan jelas (tidak fallback)', async () => {
+    const sleep = vi.fn(async (_ms: number) => {});
+    const pol = storageStartPolicy({ NODE_ENV: 'production' });
+    const total = pol.delaysMs.slice(0, pol.attempts - 1).reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(55_000);
+    expect(total).toBeLessThanOrEqual(65_000);
+    const warn = vi.fn();
+    await expect(resolveObjectStore({ service: 'catalog', env: prodEnv, fetchConfig: down, ...pol, sleep, warn })).rejects.toThrow(/fallback ke env dilarang di produksi.*STORAGE_ALLOW_ENV_FALLBACK=1/);
+    expect(sleep).toHaveBeenCalledTimes(pol.attempts - 1);
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual(pol.delaysMs.slice(0, pol.attempts - 1));
+    expect(warn).not.toHaveBeenCalled();
+  });
+  it('produksi + STORAGE_ALLOW_ENV_FALLBACK=1: fallback env, peringatan keras, fallback_reason terisi', async () => {
+    const warn = vi.fn();
+    const r = await resolveObjectStore({ service: 'finance', env: { ...prodEnv, STORAGE_ALLOW_ENV_FALLBACK: '1' }, fetchConfig: down, attempts: 2, sleep: async () => {}, warn });
+    expect(r).toMatchObject({ driver: 's3', source: 'env', fallback_reason: 'platform_unreachable' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('PERINGATAN KERAS'));
+  });
+  it('produksi: platform sehat tetapi belum diatur → env tanpa galat; pulih di tengah retry → dasbor', async () => {
+    expect((await resolveObjectStore({ service: 't', env: prodEnv, fetchConfig: async () => null })).source).toBe('env');
+    let n = 0;
+    const r = await resolveObjectStore({ service: 't', env: { NODE_ENV: 'production' }, attempts: 3, sleep: async () => {}, fetchConfig: async () => (++n < 3 ? Promise.reject(new Error('x')) : dash) });
+    expect(r.source).toBe('dashboard');
+  });
+  it('uji (VITEST): satu percobaan', () => expect(storageStartPolicy({ VITEST: 'true' }).attempts).toBe(1));
 });
 
 describe('probeObjectStore terhadap server S3 tiruan', () => {
