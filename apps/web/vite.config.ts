@@ -75,11 +75,12 @@ const preloadHeroArt: Plugin = {
         ['^/(app|a|e)(/|$)', ['/src/layouts/FanLayout.tsx']],
       ];
       const routeMap = ROUTE_PRELOAD.map(([re, mods]) => [re, closure(mods)] as const).filter(([, files]) => files.length);
-      // Landing → /app adalah alur utama: sesudah load & idle, unduh (tanpa eksekusi) shell + Home agar klik "Buka pemutar" instan.
+      // Landing → /app adalah alur utama: saat pengguna mendekati tautan /app (hover/sentuh/fokus) atau 12 dtk sesudah load,
+      // unduh (tanpa eksekusi) shell + Home agar klik "Buka pemutar" cepat — di luar jendela TBT.
       // Dilewati bila pengguna menyalakan Penghemat Data.
       const warm = closure(['/src/layouts/FanLayout.tsx', '/src/pages/fan/Home.tsx']);
       const warmJs = warm.length
-        ? `(function(){if(location.pathname!=='/'||(navigator.connection&&navigator.connection.saveData))return;var W=${JSON.stringify(warm)};function go(){W.forEach(function(f){var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)})}function idle(){window.requestIdleCallback?requestIdleCallback(go,{timeout:4000}):setTimeout(go,2500)}if(document.readyState==='complete')idle();else addEventListener('load',idle,{once:true})})();`
+        ? `(function(){if(location.pathname!=='/'||(navigator.connection&&navigator.connection.saveData))return;var W=${JSON.stringify(warm)};var d=0;function go(){if(d)return;d=1;W.forEach(function(f){var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)})}function near(e){var a=e.target&&e.target.closest&&e.target.closest('a[href^="/app"]');if(a)go()}['pointerover','touchstart','focusin'].forEach(function(t){document.addEventListener(t,near,{passive:true,capture:true})});function idle(){setTimeout(function(){window.requestIdleCallback?requestIdleCallback(go,{timeout:4000}):go()},12000)}if(document.readyState==='complete')idle();else addEventListener('load',idle,{once:true})})();`
         : '';
       const landingJs = warmJs + (routeMap.length
         ? `(function(){var R=${JSON.stringify(routeMap)},p=location.pathname;for(var i=0;i<R.length;i++){if(new RegExp(R[i][0]).test(p)){R[i][1].forEach(function(f){var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)});break}}})();`
