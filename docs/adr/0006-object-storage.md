@@ -81,8 +81,13 @@ lokal/Indonesia. Kode saat ini belum memisahkan avatar; pemisahan per-purpose ja
    bertanda tangan, butir tahap 1) tetap menunggu keputusan vendor. Prosedur: docs/DEPLOYMENT.md §Migrasi berkas lama.
 3. Konsumen lokal lain (`offline.ts` artefak, `spectrum.ts`, `share.ts`, `admin.ts` pembacaan header gambar) memakai `ensureLocal`;
    eviction cache lokal (LRU/ukuran) agar disk VPS benar-benar berkurang.
-   **Kemajuan (2026-12-21):** konsumen memakai `ensureLocal`; eviction LRU di balik `UPLOAD_CACHE_EVICT=1` (bawaan mati; hanya menghapus berkas yang
-   salinan bucket-nya terkonfirmasi HEAD + ukuran sama; `ofl-*`/`.part`/subfolder aman). Lihat docs/DEPLOYMENT.md §Eviction cache lokal.
+   **Kemajuan (2026-12-21):** konsumen memakai `ensureLocal`; eviction LRU di balik `UPLOAD_CACHE_EVICT=1` (bawaan mati). Berkas hanya dihapus bila salinan bucket
+   terbukti identik (ukuran sama + MD5 lokal == ETag MD5 polos; ETag non-MD5 dilewati kecuali opt-in `UPLOAD_CACHE_EVICT_SIZE_ONLY=1`), dengan stat ulang
+   sebelum `rm`; `ofl-*`/`.part`/subfolder aman. Job panjang memakai `ensureLocal(…, { touch: 'force' })` dan umur minimum bawaan 150 mnt (> STALE_MIN 120).
+   Rute media tidak men-touch (kontrak media tidak diubah): stream yang sedang berjalan tidak dilindungi khusus (lihat DEPLOYMENT.md).
+   **Syarat aktivasi eviction di produksi:** (a) backup bucket aktif — versioning/object lock atau salinan ke akun/vendor kedua (butir 5), (b) drill pemulihan
+   dari bucket lulus, (c) alat rollback `storage:hydrate` teruji. Tanpa ketiganya eviction tetap mati: setelah eviction, bucket adalah satu-satunya salinan.
+   Lihat docs/DEPLOYMENT.md §Eviction cache lokal.
 4. CDN di depan media publik (gambar, rendisi gratis) dengan domain sendiri; master/Premium tetap lewat catalog bertanda tangan.
 5. Backup: salinan bucket ke vendor/akun kedua (versioning + object lock); `backup-offsite` tidak lagi menyalin volume `storage` untuk berkas
    yang sudah di bucket; update `backup-drill` dan RPO/RTO.
@@ -93,4 +98,4 @@ lokal/Indonesia. Kode saat ini belum memisahkan avatar; pemisahan per-purpose ja
 - (−) Dua tempat penyimpanan selama masa transisi (cache + bucket); latensi putar pertama sedikit naik bila di-stream dari bucket jauh.
 - (−) Tanda tangan SigV4 buatan sendiri = kode keamanan yang dirawat sendiri: dibatasi pada subset kecil, dikunci vektor uji AWS.
 - Rollback: set `STORAGE_DRIVER=local` (atau hapus) dan restart catalog — berkas yang sudah lengkap di cache lokal tetap berfungsi;
-  berkas yang hanya ada di bucket (setelah eviction tahap 2) perlu diunduh balik — karena itu eviction baru dinyalakan setelah drill.
+  berkas yang hanya ada di bucket (setelah eviction tahap 2) wajib diunduh balik dengan `npm run storage:hydrate` (idempoten, verifikasi MD5) SEBELUM kembali ke `local` — karena itu eviction baru dinyalakan setelah drill + backup bucket aktif.

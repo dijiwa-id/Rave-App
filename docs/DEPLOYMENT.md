@@ -270,19 +270,43 @@ sampai migrasi, rute media tetap menemukannya di cache lokal sehingga tidak putu
 #### Eviction cache lokal (tahap 2 butir 3) — MATI secara bawaan
 
 Pada driver `s3`, `UPLOAD_DIR` hanya cache kerja. Konsumen lokal (rute media gambar, varian gambar, artefak offline `offline.ts`, spektrum `spectrum.ts`,
-pratinjau share `share.ts`, header artwork admin `admin.ts`) memanggil `ensureLocal()` → berkas yang tak ada di cache diunduh dari `uploads/` di bucket.
-Eviction menghapus berkas cache lama agar disk VPS berkurang; **aktifkan hanya setelah migrasi berkas lama selesai & drill rollback** (ADR-0006).
+pratinjau share `share.ts`, header artwork admin `admin.ts`, transcode `audio.ts`) memanggil `ensureLocal()` → berkas yang tak ada di cache diunduh dari `uploads/` di bucket.
+Eviction menghapus berkas cache lama agar disk VPS berkurang.
+
+**Syarat aktivasi (semua wajib sebelum `UPLOAD_CACHE_EVICT=1` di produksi)** — setelah eviction, bucket menjadi satu-satunya salinan sebagian besar berkas:
+1. Migrasi berkas lama selesai & terverifikasi (`storage:migrate`, laporan gagal = 0).
+2. **Backup bucket aktif**: versioning + object lock di bucket, atau salinan berkala ke bucket akun/vendor kedua (ADR-0006 butir 5). Tanpa ini satu salah hapus/kredensial bocor = data hilang permanen.
+3. **Drill pemulihan dari bucket lulus**: pulihkan satu salinan bucket ke lingkungan kosong, putar satu lagu & tampilkan satu sampul; catat hasil & waktunya.
+4. **Alat rollback siap & dicoba**: `npm run storage:hydrate -- --dry-run` lalu nyata (lihat di bawah) berjalan bersih di staging.
 
 | Variabel | Bawaan | Keterangan |
 |---|---|---|
 | `UPLOAD_CACHE_EVICT` | `0` | `1` = nyalakan job `upload-cache-evict` (tiap 10 mnt). Tanpa efek pada `STORAGE_DRIVER=local` |
-| `UPLOAD_CACHE_MAX_MB` | `2048` | batas total berkas langsung di `UPLOAD_DIR` (min 64). Terlampaui → hapus yang paling lama tak dipakai (LRU, `max(atime, mtime)`) |
-| `UPLOAD_CACHE_MIN_AGE_MIN` | `30` | berkas yang dipakai dalam N menit terakhir tak pernah dihapus |
+| `UPLOAD_CACHE_MAX_MB` | `2048` | batas total berkas langsung di `UPLOAD_DIR`. **Minimum 64** (nilai lebih kecil dijepit ke 64; kosong/bukan angka → bawaan). Terlampaui → hapus yang paling lama tak dipakai (LRU, `max(atime, mtime)`) |
+| `UPLOAD_CACHE_MIN_AGE_MIN` | `150` | berkas yang dipakai/ditulis dalam N menit terakhir tak dihapus. Harus > `STALE_MIN` transcode (120). **Minimum 0** (0 = tanpa perlindungan umur, hanya uji/ops sadar risiko; kosong/bukan angka/negatif → bawaan 150) |
+| `UPLOAD_CACHE_EVICT_SIZE_ONLY` | `0` | `1` = bila ETag bucket bukan MD5 polos (multipart `-N`, SSE-KMS/SSE-C), bandingkan **ukuran saja**. Lebih lemah (isi beda berukuran sama lolos) — nyalakan hanya bila bucket memang tak menghasilkan ETag MD5 |
 
-Pengaman: berkas dihapus hanya bila `HEAD uploads/<nama>` mengonfirmasi salinan bucket **dengan ukuran sama** (galat bucket → dilewati); `ofl-*` (artefak offline,
-turunan lokal), `*.part`, dan subfolder (`variants/`, `spectrum/`) tidak pernah dievict. Berkas yang dievict diunduh ulang otomatis pada permintaan berikutnya (latensi pertama naik).
-Log `cache upload lokal dievict` memuat jumlah & byte. Rollback: hapus `UPLOAD_CACHE_EVICT` + restart; berkas yang sudah dievict tetap bisa diambil selama `STORAGE_DRIVER=s3`
-— bila kembali ke `local`, jalankan dulu unduh balik dari bucket.
+Pengaman: berkas dihapus hanya bila bucket terkonfirmasi punya salinan **identik**: `HEAD uploads/<nama>` berukuran sama **dan** MD5 lokal == ETag MD5 polos
+(ETag non-MD5 → dilewati kecuali opt-in di atas; galat bucket → dilewati). Tepat sebelum `rm`, berkas di-stat ulang: ukuran/mtime/atime berubah atau masuk jendela umur → dilewati.
+`ofl-*` (artefak offline, turunan lokal), `*.part`, dan subfolder (`variants/`, `spectrum/`) tidak pernah dievict. Berkas yang dievict diunduh ulang otomatis pada
+permintaan berikutnya (latensi pertama naik).
+
+Perlindungan job panjang: pemanggil job (transcode per encode, artefak offline, spektrum) memanggil `ensureLocal(nama, { touch: 'force' })` yang menandai berkas dipakai
+SEKARANG; ditambah umur minimum 150 mnt (> batas job 120 mnt). **Rute media (`routes.ts`) TIDAK men-touch**: berkas yang sedang di-stream ke pendengar tidak
+terlindungi khusus — hanya terlindungi karena baru ditulis/dipakai atau karena eviction hanya menyentuh berkas lama; pada Linux, berkas yang terhapus saat
+masih terbuka tetap terbaca sampai ditutup (stream berjalan tidak putus), dan permintaan berikutnya mengunduh ulang. Range-read di admin: tindak lanjut.
+
+Log `cache upload lokal dievict` memuat jumlah & byte.
+
+**Rollback ke `STORAGE_DRIVER=local`** (wajib bila eviction pernah menyala): hentikan eviction (`UPLOAD_CACHE_EVICT` dihapus + restart catalog), lalu
+```
+# env: STORAGE_DRIVER=s3 + S3_* (sama dengan catalog), DATABASE_URL (baca-saja), UPLOAD_DIR
+npm run storage:hydrate -- --dry-run     # laporan: berapa berkas akan diunduh, mana yang hilang di keduanya
+npm run storage:hydrate                  # unduh berkas yang dirujuk DB tetapi tak ada di UPLOAD_DIR
+```
+Skrip idempoten (berkas lokal tidak pernah ditimpa/dihapus), mengunduh ke `.part` lalu rename setelah verifikasi (ukuran + MD5 == ETag bila ETag MD5 polos),
+dan keluar 0 **hanya bila semua berkas yang dirujuk DB ada di lokal**. Baru setelah itu set `STORAGE_DRIVER=local` & restart. "Hilang di keduanya" ≠ 0 =
+kehilangan data → pulihkan dari backup bucket, jangan lanjut rollback.
 
 Pemantauan & izin: kunci aplikasi sebaiknya punya `ListBucket` (agar kunci hilang = 404, bukan 403). Setiap 403 dari bucket menaikkan
 `rave_objectstore_denied_total` di `/metrics` catalog — **alert bila naik terus** (kredensial salah/kedaluwarsa, izin dicabut, bucket salah).
