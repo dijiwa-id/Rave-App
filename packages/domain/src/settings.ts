@@ -576,7 +576,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'transcoding.segment_seconds', group: 'transcoding', label: 'Durasi segmen HLS', description: 'Segmen lebih pendek = mulai putar lebih cepat; lebih panjang = lebih hemat permintaan CDN.', type: 'number', default: 6, min: 2, max: 10, unit: 'detik', consumers: ['catalog'], planned: 'Butuh worker transcoding (ffmpeg).' },
   { key: 'transcoding.min_sample_rate_hz', group: 'transcoding', label: 'Sample rate master minimum', description: 'Master di bawah standar CD (44.100 Hz) ditolak saat QC teknis.', type: 'number', default: 44_100, min: 22_050, max: 192_000, unit: 'Hz', consumers: ['catalog'] },
   { key: 'transcoding.min_bit_depth', group: 'transcoding', label: 'Bit depth master minimum', description: 'Berlaku untuk master lossless (WAV/FLAC).', type: 'number', default: 16, min: 16, max: 32, step: 8, unit: 'bit', consumers: ['catalog'] },
-  { key: 'transcoding.max_concurrent_jobs', group: 'transcoding', label: 'Job paralel', description: 'Jumlah transcoding yang berjalan bersamaan per instance worker.', type: 'number', default: 2, min: 1, max: 16, unit: 'job', consumers: ['catalog'] },
+  { key: 'transcoding.max_concurrent_jobs', group: 'transcoding', label: 'Job paralel', description: 'Jumlah transcoding yang berjalan bersamaan per instance worker. Bawaan 1 untuk VPS 2 GB RAM (satu ffmpeg berjalan dengan prioritas CPU rendah); naikkan hanya bila RAM & CPU longgar.', type: 'number', default: 1, min: 1, max: 16, unit: 'job', consumers: ['catalog'] },
   {
     key: 'catalog.qc_require_split_approval',
     group: 'transcoding',
