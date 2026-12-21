@@ -1104,13 +1104,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
           const src = req.body;
           try {
             const { id } = req.params as { id: string };
-            // Klien ditawari unggah langsung (store aktif) tetapi memakai jalur API = fallback. Label `kind` saja (tanpa URL/galat).
-            // Alert: rasio fallback / (fallback + complete) — lihat docs/OPERATIONS.md.
-            if (store) {
-              const k = isUuid(id) ? ((await db.one(`SELECT kind FROM uploads WHERE id = $1 AND user_id = $2`, [id, req.user!.sub]))?.kind ?? 'unknown') : 'unknown';
-              metricInc('rave_upload_direct_fallback_total', 'Unggahan Studio lewat API padahal unggah langsung ke bucket tersedia (fallback klien).', { kind: k });
-            }
-            const { kind: _k, ...out } = await finalizeUpload(
+            const { kind: k, ...out } = await finalizeUpload(
               req.user!.sub,
               id,
               async (part, u) => {
@@ -1120,6 +1114,10 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
               },
               false,
             );
+            // Klien ditawari unggah langsung (store aktif) tetapi memakai jalur API = fallback. Dihitung hanya setelah finalize
+            // sukses (bukan pada retry 401, upload yang sudah selesai/409, atau uuid asing) agar rasio alert akurat. Label `kind` saja.
+            // Alert: rasio fallback / (fallback + complete) — lihat docs/OPERATIONS.md.
+            if (store) metricInc('rave_upload_direct_fallback_total', 'Unggahan Studio lewat API padahal unggah langsung ke bucket tersedia (fallback klien).', { kind: k });
             return out;
           } catch (e) {
             // Body belum habis dibaca (ditolak lebih awal) → tutup koneksi setelah respons, jangan menguras sisa upload.
