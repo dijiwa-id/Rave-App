@@ -30,5 +30,9 @@ describe('storageBadge', () => {
   it('folder selalu lokal tidak bergantung pada data', () => {
     expect(storageBadge('backups', mk()).kind).toBe('local_fixed');
     expect(storageBadge('branding', undefined).kind).toBe('local_fixed');
+    // Kontrak PDF booking selalu di disk lokal (tidak ikut S3), bahkan saat driver catalog/finance = s3.
+    expect(storageBadge('contracts', mk()).kind).toBe('local_fixed');
+    expect(storageBadge('contracts', undefined).kind).toBe('local_fixed');
+    expect(storageOwner('contracts')).toBeNull();
   });
 });

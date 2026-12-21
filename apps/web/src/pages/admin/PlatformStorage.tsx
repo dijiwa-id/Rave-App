@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowUpDown, CheckCircle2, CircleHelp, Cloud,  Database, DatabaseBackup, Download, HardDrive, Play, Plus, Search, Trash2, Workflow, Wrench, Palette } from 'lucide-react';
+import { AlertTriangle, ArrowUpDown, CheckCircle2, CircleHelp, Cloud,  Database, DatabaseBackup, Download, HardDrive, Play, Plus, Search, Trash2, Workflow, Wrench, Palette, FileText, ReceiptText } from 'lucide-react';
 import { api, ApiError, fmt } from '@/lib/api';
 import { localeTag, useDict } from '@/lib/i18n';
 import type { Backup, BackupsResponse, BucketName, StorageOverview, StoredFile, StoredFilePage } from '@/lib/types';
@@ -71,7 +71,7 @@ export function PlatformStorage() {
 
                   <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     {s.buckets.map((b) => (
-                      <Card key={b.name} title={<span className="flex items-center gap-2">{b.name === 'backups' ? <DatabaseBackup className="size-4" /> : b.name === 'branding' ? <Palette className="size-4" /> : <HardDrive className="size-4" />} {t.bucket(b.name)}</span>} action={<Badge>{t.files(fmt.num(b.files))}</Badge>}>
+                      <Card key={b.name} title={<span className="flex items-center gap-2">{b.name === 'backups' ? <DatabaseBackup className="size-4" /> : b.name === 'invoices' ? <ReceiptText className="size-4" /> : b.name === 'contracts' ? <FileText className="size-4" /> : b.name === 'branding' ? <Palette className="size-4" /> : <HardDrive className="size-4" />} {t.bucket(b.name)}</span>} action={b.status === 'ok' ? <Badge>{t.files(fmt.num(b.files))}</Badge> : null}>
                         <p className="-mt-2 mb-2 text-sm text-b2b-muted">{b.description}</p>
                         <div className="mb-3"><BucketStorageBadge bucket={b.name} /></div>
                         {b.quota_bytes ? (
@@ -81,10 +81,18 @@ export function PlatformStorage() {
                             <strong>{fmtBytes(b.bytes)}</strong> <span className="text-b2b-muted">· {t.noQuota}</span>
                           </p>
                         )}
+                        {b.status === 'unreachable' && <p className="mt-2 text-sm text-amber-700" role="status">{t.unreachable}</p>}
+                        {!b.browsable && b.status === 'ok' && (
+                          <p className="mt-2 text-xs text-b2b-muted">
+                            {b.latest_at ? <>{t.latestAt(fmt.date(b.latest_at))} · </> : null}
+                            {b.driver === 's3' && b.bucket ? t.inBucket(b.bucket, b.prefix ?? '') : t.onLocalDisk}
+                          </p>
+                        )}
+                        {!b.browsable && <p className="mt-2 text-xs text-b2b-muted">{t.notBrowsable}</p>}
                         <div className="mt-4">
                           <BarList data={b.by_type.map((x) => ({ label: `${t.typeGroups[x.type] ?? x.type} · ${t.files(fmt.num(x.files))}`, value: x.bytes }))} format={(n) => fmtBytes(n)} color={b.name === 'backups' ? SERIES[1] : b.name === 'branding' ? SERIES[2] : SERIES[0]} />
                         </div>
-                        <p className="mt-3 truncate font-mono text-xs text-b2b-muted">{b.path}</p>
+                        {b.path && <p className="mt-3 truncate font-mono text-xs text-b2b-muted">{b.path}</p>}
                       </Card>
                     ))}
                   </div>
@@ -135,7 +143,7 @@ export function PlatformStorage() {
               ) },
               { id: 'files', label: t.tabs.files, keepMounted: true, render: () => (
                 <div className="space-y-6">
-                  <FileBrowser buckets={s.buckets.map((b) => b.name)} />
+                  <FileBrowser buckets={s.buckets.filter((b) => b.browsable).map((b) => b.name as BucketName)} />
                   <Orphans />
                 </div>
               ) },

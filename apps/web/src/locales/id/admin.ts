@@ -1076,7 +1076,12 @@ const admin = {
     prunable: 'Bisa dipangkas',
     retention: (bus: number, idem: number) => `Retensi: bus ${bus} hari · idempotency ${idem} hari ·`,
     change: 'ubah',
-    bucket: (name: string) => `Bucket ${name}`,
+    bucket: (name: string) => (name === 'invoices' ? 'Invoice' : name === 'contracts' ? 'Kontrak' : `Bucket ${name}`),
+    notBrowsable: 'Dokumen pribadi/hukum — hanya statistik, isi tidak dapat dijelajah atau diunduh dari sini.',
+    unreachable: 'Layanan pemilik tidak terjangkau — statistik tidak tersedia',
+    latestAt: (v: string) => `Terbaru: ${v}`,
+    inBucket: (b: string, p: string) => `Bucket ${b} · prefiks ${p}`,
+    onLocalDisk: 'Disk lokal',
     badge: {
       s3_ok: 'S3 · terintegrasi',
       s3_restart: 'S3 · menunggu restart',

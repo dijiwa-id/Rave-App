@@ -1074,7 +1074,12 @@ const admin: Shape<typeof id> = {
     prunable: 'Prunable',
     retention: (bus, idem) => `Retention: bus ${bus} days · idempotency ${idem} days ·`,
     change: 'change',
-    bucket: (name) => `Bucket ${name}`,
+    bucket: (name) => (name === 'invoices' ? 'Invoices' : name === 'contracts' ? 'Contracts' : `Bucket ${name}`),
+    notBrowsable: 'Personal/legal documents — statistics only; contents cannot be browsed or downloaded from here.',
+    unreachable: 'Owning service unreachable — statistics unavailable',
+    latestAt: (v) => `Latest: ${v}`,
+    inBucket: (b, p) => `Bucket ${b} · prefix ${p}`,
+    onLocalDisk: 'Local disk',
     badge: {
       s3_ok: 'S3 · integrated',
       s3_restart: 'S3 · awaiting restart',
