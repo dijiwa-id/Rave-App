@@ -42,6 +42,7 @@ Aturan: jangan set Done sebelum merge; jangan tulis detail celah keamanan/eksplo
    | area:web, area:apps | rave-frontend |
    | area:security | rave-security (boleh berpasangan dengan pemilik area) |
    | area:ops, area:infra, area:perf (infra) | rave-ops |
+   | area:audio (QC/loudness/transcode/spektrum, mastering, analisis vokal, "AI Audio Engineer") | rave-audio-engineer (review rave-security bila menyentuh upload/media) |
    | area:docs | agent pemilik fitur + rave-lead |
    | area:legal | bukan kode — susun daftar keputusan untuk pemilik produk |
    Wajib menambahkan **rave-security** sebagai reviewer bila perubahan menyentuh auth/izin, uang, upload/media, atau data pribadi. Lintas area → satu pemilik utama, yang lain sebagai pendukung dengan kontrak antar-bagian ditulis eksplisit.
