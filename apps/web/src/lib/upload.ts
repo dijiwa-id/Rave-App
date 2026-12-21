@@ -50,15 +50,31 @@ export function precheckFile(file: File, kind: 'audio' | 'artwork', maxMb: numbe
   return null;
 }
 
+/** Target PUT langsung ke bucket (presigned) dari POST /v1/studio/uploads — hanya ada bila driver storage s3. */
+export interface DirectTarget {
+  method?: 'PUT';
+  url: string;
+  headers?: Record<string, string>;
+  expires_in?: number;
+  complete_url: string;
+}
+const FORBIDDEN_HEADERS = new Set(['content-length', 'host']);
+
 /** PUT biner lewat XHR (fetch belum punya progres unggah). Token kedaluwarsa → refresh sekali lalu ulangi. */
-function putWithProgress(url: string, file: File, onProgress: (p: UploadProgress) => void, signal?: AbortSignal, retried = false): Promise<any> {
+function putWithProgress(url: string, file: File, onProgress: (p: UploadProgress) => void, signal?: AbortSignal, retried = false, direct?: DirectTarget): Promise<any> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', url);
-    const token = useAuth.getState().accessToken;
-    if (token) xhr.setRequestHeader('authorization', `Bearer ${token}`);
-    xhr.setRequestHeader('accept-language', currentLocale());
-    xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
+    xhr.open(direct?.method ?? 'PUT', url);
+    if (direct) {
+      // Presigned ke bucket: JANGAN kirim token API (kredensial tidak boleh bocor ke origin lain); header yang
+      // ikut ditandatangani dikirim persis. content-length dilarang diset XHR — browser mengisinya dari body.
+      for (const [k, v] of Object.entries(direct.headers ?? {})) if (!FORBIDDEN_HEADERS.has(k.toLowerCase())) xhr.setRequestHeader(k, v);
+    } else {
+      const token = useAuth.getState().accessToken;
+      if (token) xhr.setRequestHeader('authorization', `Bearer ${token}`);
+      xhr.setRequestHeader('accept-language', currentLocale());
+      xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
+    }
     xhr.upload.onprogress = (e) =>
       onProgress({
         loaded: e.loaded,
@@ -76,7 +92,7 @@ function putWithProgress(url: string, file: File, onProgress: (p: UploadProgress
       } catch {
         data = { detail: xhr.responseText };
       }
-      if (xhr.status === 401 && !retried && useAuth.getState().refreshToken && (await forceRefresh())) {
+      if (!direct && xhr.status === 401 && !retried && useAuth.getState().refreshToken && (await forceRefresh())) {
         putWithProgress(url, file, onProgress, signal, true).then(resolve, reject);
         return;
       }
@@ -107,6 +123,7 @@ export async function uploadWithProgress(
     upload_id: string;
     upload_url: string;
     public_url: string;
+    direct?: DirectTarget;
   }>('/v1/studio/uploads', {
     body: {
       kind,
@@ -119,18 +136,29 @@ export async function uploadWithProgress(
     signal: o.signal,
   });
   let sent = false;
-  const r = await putWithProgress(
-    u.upload_url,
-    file,
-    (p) => {
-      o.onProgress?.(p);
-      if (!sent && p.loaded >= p.total) {
-        sent = true;
-        o.onSent?.();
-      }
-    },
-    o.signal,
-  );
+  const progress = (p: UploadProgress) => {
+    o.onProgress?.(p);
+    if (!sent && p.loaded >= p.total) {
+      sent = true;
+      o.onSent?.();
+    }
+  };
+  let r: any;
+  let viaDirect = false;
+  if (u.direct?.url && u.direct.complete_url) {
+    try {
+      await putWithProgress(u.direct.url, file, progress, o.signal, false, u.direct);
+      viaDirect = true;
+    } catch (e) {
+      // Dibatalkan pengguna → berhenti. Selain itu (CORS/jaringan/presigned kedaluwarsa) tak ada objek yang sah di bucket,
+      // jadi aman jatuh ke jalur lewat API; server mengklaim upload secara atomik sehingga tak ada pemrosesan ganda.
+      if (isAbort(e)) throw e;
+      sent = false;
+      o.onProgress?.({ loaded: 0, total: file.size });
+    }
+    if (viaDirect) r = await completeDirect(u.direct.complete_url, o.signal);
+  }
+  if (!viaDirect) r = await putWithProgress(u.upload_url, file, progress, o.signal);
   return {
     upload_id: u.upload_id,
     url: r?.public_url ?? u.public_url,
@@ -138,6 +166,18 @@ export async function uploadWithProgress(
     warnings: r?.warnings ?? [],
     transcode_status: r?.transcode_status ?? 'none',
   };
+}
+
+const isAbort = (e: unknown) => (e as { name?: string } | null)?.name === 'AbortError';
+
+/** Konfirmasi unggahan langsung; galat jaringan diulang sekali (server idempoten via klaim atomik), galat validasi langsung dilempar. */
+async function completeDirect(path: string, signal?: AbortSignal) {
+  try {
+    return await api<any>(path, { method: 'POST', body: {}, signal });
+  } catch (e) {
+    if (e instanceof TypeError) return api<any>(path, { method: 'POST', body: {}, signal });
+    throw e;
+  }
 }
 
 /** Status pengolahan upload (GET /v1/studio/uploads/:id) — dipolling selama transcoding. */
