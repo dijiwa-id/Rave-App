@@ -58,3 +58,21 @@ export function safeHeaders(h: Record<string, unknown>): Record<string, string> 
   for (const k of SAFE_HEADERS) if (typeof h[k] === 'string') out[k] = scrubString(h[k] as string);
   return out;
 }
+
+const UUID_FULL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * URL permintaan untuk LOG (bukan pelaporan error): query disamarkan (`scrubQuery`) dan segmen path yang tampak token/hash
+ * panjang (>= 20 karakter, bukan UUID) diganti `:tok` (mis. `/s/t/<token>`). UUID dan segmen biasa dibiarkan agar log tetap bisa ditelusuri.
+ */
+export function scrubUrl(raw: string): string {
+  const i = raw.indexOf('?');
+  const pathPart = i < 0 ? raw : raw.slice(0, i);
+  const path = pathPart
+    .split('/')
+    .map((seg) => (seg.length >= 20 && /^[\w~-]+$/.test(seg) && !UUID_FULL.test(seg) ? ':tok' : seg))
+    .join('/');
+  if (i < 0) return path;
+  const q = scrubQuery(raw.slice(i + 1));
+  return q ? `${path}?${q}` : path;
+}

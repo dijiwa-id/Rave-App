@@ -130,3 +130,49 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warn, service: iam }
             exp_annotations: { summary: 'RSS iam 429.2MiB mendekati mem_limit', description: 'Risiko OOM kill. Cek kebocoran/beban (rave-deploy mem); naikkan limit hanya setelah menilai RAM host.', runbook: 'OPERATIONS.md#alert-memori' }
+
+  - name: log error burst per service
+    interval: 1m
+    input_series:
+      - series: 'rave_log_lines_total{service="finance",level="error"}'
+        values: '0+6x30' # 6/mnt = 30 per 5 mnt
+      - series: 'rave_log_lines_total{service="iam",level="error"}'
+        values: '0+1x30' # 5 per 5 mnt: di bawah ambang
+      - series: 'rave_log_lines_total{service="iam",level="info"}'
+        values: '0+500x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RaveLogErrorBurst
+      - eval_time: 12m
+        alertname: RaveLogErrorBurst
+        exp_alerts:
+          - exp_labels: { severity: warn, service: finance }
+            exp_annotations: { summary: 'Lonjakan log error finance: 30 baris error/fatal per 5 mnt', description: 'Cari penyebab: `docker compose exec vector sh /logq.sh -s finance -l error`; telusuri request_id yang sama lintas service.', runbook: 'OPERATIONS.md#alert-log' }
+
+  - name: log fatal dan pengirim log macet
+    interval: 1m
+    input_series:
+      - series: 'rave_log_lines_total{service="catalog",level="fatal"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'rave_log_lines_total{service="catalog",level="info"}'
+        values: '0+10x5 50x40' # berhenti bertambah setelah menit 5
+      - series: 'up{job="rave",instance="catalog:4002"}'
+        values: '1x45'
+      - series: 'up{job="rave-logs",instance="vector:9598"}'
+        values: '1x5 0x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RaveLogFatal
+        exp_alerts:
+          - exp_labels: { severity: warn, service: catalog }
+            exp_annotations: { summary: 'Log fatal dari catalog', description: 'Proses mencatat fatal (biasanya sebelum keluar). Periksa restart: alert crash-loop; log terakhir sebelum mati.', runbook: 'OPERATIONS.md#alert-log' }
+      - eval_time: 40m
+        alertname: RaveLogShipperStalled
+        exp_alerts:
+          - exp_labels: { severity: warn }
+            exp_annotations: { summary: 'Vector hidup tetapi tidak membaca log baru', description: 'Cek `docker compose logs vector` (discovery container, izin /var/lib/docker/containers).', runbook: 'OPERATIONS.md#alert-log' }
+      - eval_time: 12m
+        alertname: RaveLogShipperDown
+        exp_alerts:
+          - exp_labels: { severity: warn, job: rave-logs, instance: 'vector:9598' }
+            exp_annotations: { summary: 'Pengirim log (vector) tidak bisa di-scrape', description: 'Log asli Docker tetap ada; hanya agregasi/alert log yang berhenti.', runbook: 'OPERATIONS.md#alert-log' }

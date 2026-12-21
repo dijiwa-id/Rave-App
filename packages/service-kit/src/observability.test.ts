@@ -6,7 +6,8 @@ import { errorHandler, HttpError } from './errors.js';
 import { buildEvent, flushErrorReports, initErrorReporting, parseDsn, reportError } from './error-report.js';
 import { installObservability } from './metrics.js';
 import { currentRequestId, genRequestId } from './request-context.js';
-import { scrubQuery, scrubString, scrubValue } from './scrub.js';
+import { scrubQuery, scrubString, scrubUrl, scrubValue } from './scrub.js';
+import { logSerializers } from './log-serializers.js';
 
 function capture(): Promise<{ server: Server; port: number; got: { headers: any; body: string }[] }> {
   const got: { headers: any; body: string }[] = [];
@@ -37,6 +38,30 @@ describe('scrub', () => {
     expect(scrubQuery('token=abc&x=1&email=u@e.com')).not.toMatch(/abc|u@e\.com/);
     expect(scrubQuery('token=abc&x=1')).toContain('x=1');
     expect(scrubString('Bearer abcdefghijkl')).toBe('Bearer [redacted]');
+  });
+});
+
+describe('log: url permintaan', () => {
+  it('scrubUrl: query sensitif disamarkan, token path -> :tok, UUID & query biasa utuh', () => {
+    const u = scrubUrl('/s/t/Ab3dEf6hIj9kLm2nOp5qRs8?code=123456&limit=20&email=u@e.com');
+    expect(u).toContain('/s/t/:tok');
+    expect(u).toContain('limit=20');
+    expect(u).not.toMatch(/Ab3dEf6|123456|u@e\.com/);
+    expect(scrubUrl('/v1/orders/0f9f6f3e-8c1a-4c52-9a43-123456789012')).toBe('/v1/orders/0f9f6f3e-8c1a-4c52-9a43-123456789012');
+    expect(scrubUrl('/v1/x')).toBe('/v1/x');
+  });
+  it('logger Fastify memakai serializer: baris log tidak memuat query rahasia', async () => {
+    const lines: string[] = [];
+    const app = Fastify({ logger: { level: 'info', serializers: logSerializers, stream: { write: (l: string) => void lines.push(l) } } });
+    app.get('/cb', async () => ({ ok: true }));
+    await app.inject({ method: 'GET', url: '/cb?token=SECRETVALUE123&limit=3', headers: { authorization: 'Bearer abcdefghijkl', cookie: 'sid=zzz' } });
+    await app.close();
+    const all = lines.join('');
+    expect(all).toContain('limit=3');
+    expect(all).not.toMatch(/SECRETVALUE123|abcdefghijkl|sid=zzz/);
+    const req = JSON.parse(lines.find((l) => l.includes('incoming request'))!).req;
+    expect(Object.keys(req).sort()).toEqual(expect.arrayContaining(['host', 'method', 'remoteAddress', 'url']));
+    expect(Object.keys(req)).not.toContain('headers');
   });
 });
 

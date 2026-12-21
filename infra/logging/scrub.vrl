@@ -1,0 +1,76 @@
+# Penyamaran PII/rahasia SEBELUM event ditulis ke berkas/dihitung. Cermin aturan packages/domain/src/redact.ts (dipakai
+# pelapor error Sentry & telemetri web): bila aturan di sana berubah, ubah di sini juga (tes: tests/scrub.test.yaml).
+# Prinsip: lebih baik kehilangan konteks daripada menyimpan rahasia. Log tidak pernah meninggalkan server.
+salt = get_env_var("LOG_SCRUB_SALT") ?? ""
+ts = del(.timestamp)
+remote = null
+if is_object(.req) && is_string(.req.remoteAddress) { remote = string!(.req.remoteAddress); del(.req.remoteAddress) } # IP peer: dimasking di akhir, bukan dihapus
+orig = encode_json(.)
+
+# 1) Kunci sensitif (di kedalaman berapa pun): nilai skalar, array skalar, atau objek datar -> "[redacted]".
+js = encode_json(.)
+js = replace(js, r'(?i)"(?P<k>[^"\\]*(?:phone|whatsapp|nik|ktp|npwp|address|alamat|account|rekening|bank|holder|kyc|birth|dob|selfie|pass|otp|token|secret|server[_-]?key|card|authorization|cookie|cvv|cvc|signature|api[_-]?key|private|credential|_code|_pin|e[-_]?mail)[^"\\]*|code|pin|wa|[^"\\]*[_-]wa|wa[_-][^"\\]*)"\s*:\s*(?:"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|\[\s*(?:(?:"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)\s*,?\s*)*\]|\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\})', s'"${k}":"[redacted]"')
+. = object(parse_json(js) ?? {}) ?? {}
+
+# 2) Nilai string bebas.
+. = map_values(., recursive: true) -> |v| {
+  if is_string(v) {
+    s = truncate(string!(v), 2000, suffix: "…")
+    s = replace(s, r'://[^\s/@:]+:[^\s/@]+@', "://[redacted]@")
+    s = replace(s, r'\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*', "[jwt]")
+    s = replace(s, r'\b(?:(?:SB-)?Mid-(?:server|client)-[\w-]{8,}|re_[A-Za-z0-9_]{16,}|GOCSPX-[\w-]{8,}|ya29\.[\w.-]{8,}|AKIA[0-9A-Z]{16}|(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{8,})', "[key]")
+    s = replace(s, r'(?i)\b(Bearer|Basic)\s+[\w.~+/=-]{8,}', "${1} [redacted]")
+    # URL di teks bebas (pesan 404 Fastify "Route GET:<url> not found", err.message fetch/S3 presigned, dsb.): nilai query sensitif
+    # (termasuk `sig` URL media/stream bertanda tangan, `t` token berhenti langganan, X-Amz-Signature/Credential) dan segmen path
+    # berbentuk token (>= 20 karakter, bukan UUID) disembunyikan - sama dengan aturan req.url di langkah 3.
+    s = replace(s, r'(?i)([?&](?:[^=&?#\s"]*(?:phone|whatsapp|nik|ktp|npwp|address|alamat|account|rekening|bank|holder|kyc|birth|dob|selfie|pass|otp|token|secret|server[_-]?key|card|authorization|cookie|cvv|cvc|signature|api[_-]?key|private|credential|_code|_pin|e[-_]?mail)[^=&?#\s"]*|code|pin|sig|t))=[^&#\s"]*', "${1}=[redacted]")
+    s = replace_with(s, r'/[\w~-]{20,}') -> |m| {
+      if match(m.string, r'^/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') { m.string } else { "/:tok" }
+    }
+    # Email SEBELUM aturan angka (urutan sama dengan redact.ts): bila sesudahnya, angka/telepon di bagian lokal tersapu lebih dulu
+    # dan sisa alamat (nama + domain, mis. "budi.santoso.[phone]@gmail.com") lolos. Hash HMAC-SHA256 bergaram (seperti hashEmail
+    # service-kit); tanpa garam -> tidak di-hash sama sekali (hash tanpa garam bisa dibalik dengan kamus email).
+    # Efek samping yang diterima: hash 10 heksa yang kebetulan seluruhnya digit (~1%) tersapu menjadi email:[num] (lebih tersamar, bukan bocor).
+    s = replace_with(s, r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+') -> |m| {
+      if salt == "" { "email:[redacted]" } else { "email:" + slice!(encode_base16(hmac(downcase(m.string), salt, algorithm: "SHA-256")), 0, 10) }
+    }
+    s = replace(s, r'(^|[^\w])(?:\+62|0)8\d{8,12}\b', "${1}[phone]")
+    s = replace(s, r'(^|[^-\w])\d{16}\b', "${1}[id16]")
+    s = replace(s, r'(^|[^-\w])\d{10,}\b', "${1}[num]")
+    s = replace(s, r'\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\b', "${1}.0")
+    s
+  } else {
+    v
+  }
+}
+
+# 3) URL permintaan: nilai query sensitif disembunyikan, segmen path berbentuk token/hash panjang -> :tok (UUID dibiarkan).
+if is_object(.req) && is_string(.req.url) {
+  u = string!(.req.url)
+  parts = split(u, "?", limit: 2)
+  path = string(parts[0]) ?? ""
+  query = string(parts[1]) ?? null
+  segs = map_values(split(path, "/")) -> |seg| {
+    if length(seg) >= 20 && match(seg, r'^[\w~-]+$') && !match(seg, r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') { ":tok" } else { seg }
+  }
+  path = join(segs, "/")
+  if query != null {
+    q = string!(query)
+    q = replace(q, r'(?i)(^|&)((?:[^=&]*(?:phone|whatsapp|nik|ktp|npwp|address|alamat|account|rekening|bank|holder|kyc|birth|dob|selfie|pass|otp|token|secret|server[_-]?key|card|authorization|cookie|cvv|cvc|signature|api[_-]?key|private|credential|_code|_pin|e[-_]?mail)[^=&]*|code|pin|sig|t))=[^&]*', "${1}${2}=[redacted]")
+    path = path + "?" + q
+  }
+  .req.url = path
+}
+
+# Penanda untuk metrik rave_log_redactions_total (bukan bagian keluaran berkas; dibuang `finalize`).
+._redacted = encode_json(.) != orig
+if remote != null {
+  # IPv4 -> a.b.c.0; IPv6 (klien Cloudflare/IPv6 lewat trustProxy) -> prefiks /48 "a:b:c::". IPv4-mapped (::ffff:a.b.c.d) ikut aturan IPv4.
+  r = replace(string!(remote), r'\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\b', "${1}.0")
+  if contains(r, ":") && !match(r, r'\d+\.\d+\.\d+\.0$') {
+    r = replace(r, r'^([0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,2}).*$', "${1}::")
+    if !match(r, r'^[0-9A-Fa-f:]*::$') { r = "[ip6]" }
+  }
+  .req.remoteAddress = r
+}
+.timestamp = ts

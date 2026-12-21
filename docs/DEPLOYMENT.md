@@ -249,6 +249,14 @@ Prasyarat: Compose >= 2.24 (`env_file` `required: false`; `scripts/prod.sh up` m
 Aktivasi: set env metrik -> deploy (service membaca env saat start) -> `PROFILES=monitoring scripts/prod.sh up`. Rollback: `docker compose --profile monitoring stop prometheus alertmanager && docker compose --profile monitoring rm -f prometheus alertmanager`
 (dan `METRICS_ENABLED` boleh dibiarkan; endpoint tetap tertutup tanpa token). Detail, alert, runbook: docs/OPERATIONS.md "Prometheus + Alertmanager".
 
+### Log terpusat (opt-in, #37 tahap 4, ADR-0007)
+
+Profil compose `logging` (tidak ikut deploy default; alert butuh juga `monitoring`). Env baru (semua opsional, bawaan di compose): `LOG_RETENTION_DAYS` (7), `LOG_MAX_MB` (512), `LOG_SERVICES` (12 service Node),
+`LOG_SCRUB_SALT` (kosong = acak per start), `VECTOR_MEM` (128m), `VECTOR_CPUS` (0.25). Tanpa port host, tanpa `docker.sock`, tanpa egress; membaca bind `:ro` `/var/lib/docker/containers` HANYA untuk container proyek `rave`.
+RAM tambahan Vector ±42-63 MiB terukur (batas keras 128 MiB); disk ±20 MB/hari mentah (maks 512 MB, retensi 7 hari). Prasyarat: Docker Engine yang memakai driver log `json-file` (sudah di compose); bila `/var/lib/docker` dipindah (`data-root`), sesuaikan path bind di service `vector`.
+Aktivasi: `PROFILES="monitoring logging" scripts/prod.sh up` lalu `docker compose --profile monitoring up -d --force-recreate prometheus` (muat job/aturan log). Rollback: `docker compose --profile logging stop vector && docker compose --profile logging rm -f vector`
+(log asli Docker tidak berubah; volume `vector_logs`/`vector_data` dibiarkan). Detail, query, alert, retensi: docs/OPERATIONS.md "Log terpusat". Butuh izin pemilik sebelum dinyalakan di VPS (berbagi server dengan Danantrex: ukur `free -m` sebelum/sesudah).
+
 ### Object storage S3/R2 (issue #38, ADR-0006) — tahap 1, MATI secara bawaan
 
 Bawaan `STORAGE_DRIVER=local`: upload & media di volume `storage` seperti sebelumnya (tidak ada perubahan). Mengaktifkan bucket
