@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, Database, DatabaseBackup, Download, HardDrive, Play, Plus, Search, Trash2, Workflow, Wrench, Palette } from 'lucide-react';
+import { AlertTriangle, ArrowUpDown, CheckCircle2, CircleHelp, Cloud,  Database, DatabaseBackup, Download, HardDrive, Play, Plus, Search, Trash2, Workflow, Wrench, Palette } from 'lucide-react';
 import { api, ApiError, fmt } from '@/lib/api';
 import { localeTag, useDict } from '@/lib/i18n';
 import type { Backup, BackupsResponse, BucketName, StorageOverview, StoredFile, StoredFilePage } from '@/lib/types';
-import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Tabs, Textarea, toast, useTabParam } from '@/components/ui';
+import { Badge, Button, Card, cx, Field, InfoTip, Input, Modal, PageHeader, Select, Stat, Tabs, Textarea, toast, useTabParam } from '@/components/ui';
 import { Empty, QueryState, Table } from '@/components/b2b/common';
 import { BarList, LineChart, SERIES } from '@/components/b2b/charts';
 import { isBackupSetting } from '@/lib/adminHomes';
-import { IntegrationPanel } from './PlatformIntegrations';
+import { IntegrationPanel, useIntegrations } from './PlatformIntegrations';
+import { storageBadge, type StorageBadgeKind } from '@/lib/storageBadge';
 import { scopedSettingsTabs } from './scopedSettings';
 import { downloadAuthed, fmtBytes, ReadOnlyNote, UsageBar, useIsSuperAdmin, WriteButton } from './Platform';
 
@@ -70,7 +71,8 @@ export function PlatformStorage() {
                   <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     {s.buckets.map((b) => (
                       <Card key={b.name} title={<span className="flex items-center gap-2">{b.name === 'backups' ? <DatabaseBackup className="size-4" /> : b.name === 'branding' ? <Palette className="size-4" /> : <HardDrive className="size-4" />} {t.bucket(b.name)}</span>} action={<Badge>{t.files(fmt.num(b.files))}</Badge>}>
-                        <p className="-mt-2 mb-3 text-sm text-b2b-muted">{b.description}</p>
+                        <p className="-mt-2 mb-2 text-sm text-b2b-muted">{b.description}</p>
+                        <div className="mb-3"><BucketStorageBadge bucket={b.name} /></div>
                         {b.quota_bytes ? (
                           <UsageBar value={b.used_pct} warn={90} label={t.ofQuota(fmtBytes(b.bytes), fmtBytes(b.quota_bytes))} />
                         ) : (
@@ -195,6 +197,37 @@ function TrendCard({ trend }: { trend: StorageOverview['trend'] }) {
   );
 }
 
+// ---------- Lencana status penyimpanan per bucket ----------
+const BADGE_STYLE: Record<StorageBadgeKind, { tone: 'green' | 'amber' | 'red' | 'neutral'; Icon: typeof Cloud }> = {
+  s3_ok: { tone: 'green', Icon: CheckCircle2 },
+  s3_restart: { tone: 'amber', Icon: AlertTriangle },
+  s3_untested: { tone: 'amber', Icon: AlertTriangle },
+  fallback: { tone: 'red', Icon: AlertTriangle },
+  local: { tone: 'neutral', Icon: HardDrive },
+  local_fixed: { tone: 'neutral', Icon: HardDrive },
+  unknown: { tone: 'neutral', Icon: CircleHelp },
+};
+
+/** Status penyimpanan layanan pemilik bucket — ikon + teks (bukan hanya warna), detail bucket/endpoint di InfoTip. */
+function BucketStorageBadge({ bucket }: { bucket: string }) {
+  const t = useDict('admin').storage.badge;
+  const q = useIntegrations();
+  const info = q.data?.data.find((v) => v.kind === 'storage')?.storage;
+  const b = storageBadge(bucket, info ? { active: info.active, pending_restart: info.pending_restart, last_test: q.data?.data.find((v) => v.kind === 'storage')?.last_test ?? null } : null);
+  if (q.isLoading) return <span className="inline-block h-6 w-32 animate-pulse bg-b2b-line/60" aria-hidden />;
+  const { tone, Icon } = BADGE_STYLE[b.kind];
+  const label = t[b.kind];
+  const tip = [t[`${b.kind}_tip` as const], b.bucket && b.endpoint_host ? t.where(b.bucket, b.endpoint_host) : null].filter(Boolean).join(' ');
+  return (
+    <span className="inline-flex max-w-full items-center gap-1">
+      <Badge tone={tone}>
+        <Icon className="size-3.5 shrink-0" aria-hidden /> <span className="min-w-0 break-words">{label}</span>
+      </Badge>
+      <InfoTip label={t.aria(label)}>{tip}</InfoTip>
+    </span>
+  );
+}
+
 // ---------- Browser file ----------
 function FileBrowser({ buckets }: { buckets: BucketName[] }) {
   const d = useDict('admin');
@@ -246,6 +279,7 @@ function FileBrowser({ buckets }: { buckets: BucketName[] }) {
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-bold">{t.fileBrowser}</h2>
+        <BucketStorageBadge bucket={bucket} />
         <div className="flex gap-1" role="group" aria-label={t.bucketAria}>
           {buckets.map((b) => (
             <button

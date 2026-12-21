@@ -71,7 +71,7 @@ const VIEWS = ['settings', 'test', 'history'] as const;
 type View = (typeof VIEWS)[number];
 type HistoryRow = IntegrationsResponse['history'][number];
 
-const useIntegrations = () => useQuery({ queryKey: ['platform-integrations'], queryFn: () => api<IntegrationsResponse>('/v1/admin/platform/integrations') });
+export const useIntegrations = () => useQuery({ queryKey: ['platform-integrations'], queryFn: () => api<IntegrationsResponse>('/v1/admin/platform/integrations') });
 
 /**
  * Panel satu integrasi (status, form, uji koneksi, riwayat) — di-embed di rumah kategorinya (Storage, Keuangan,
