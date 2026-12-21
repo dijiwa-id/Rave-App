@@ -2,6 +2,7 @@ import { createService, config, type Consumers } from '@rave/service-kit';
 import { routes } from './routes.js';
 import { userExportRoutes } from './user-export.js';
 import { editorialRoutes } from './editorial.js';
+import { feedRoutes } from './feed.js';
 import { seed } from './seed.js';
 
 const consumers = (): Consumers => ({
@@ -28,6 +29,7 @@ const svc = createService({
   routes: async (app, ctx) => {
     await routes(app, ctx);
     userExportRoutes(app, ctx);
+    feedRoutes(app, ctx);
     await editorialRoutes(app, ctx);
   },
   consumers,

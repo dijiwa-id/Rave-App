@@ -2474,6 +2474,16 @@ console.log('\n▶ Akses per peran (fan, artis, manajer, promotor, admin, Super 
     const enRes = await fetch(`${BASE}/v1/platform/news/${slug}`, { headers: { 'accept-language': 'en' } });
     const en = await enRes.json();
     check('versi EN memakai judul EN, bidang kosong fallback ke ID', en.title === 'E2E news test' && en.excerpt === 'Ringkasan uji', [en.title, en.excerpt]);
+    // Feed aktivitas (tab Feed mobile): publik, berita tayang muncul, kategori menyaring, parameter rusak 400.
+    const feedNews = await call(null, 'GET', '/v1/feed?category=news&limit=50');
+    check('feed?category=news (tamu) memuat artikel tayang dengan bentuk item seragam', feedNews.status === 200 && feedNews.data?.data?.some((i: any) => i.kind === 'news' && i.target?.slug === slug && i.title === title && typeof i.occurred_at === 'string' && i.id === `news:${i.target.id}`), [feedNews.status, feedNews.data?.detail]);
+    const feedAll = await call(null, 'GET', '/v1/feed?limit=50');
+    check('feed (all) 200, terurut waktu menurun (di luar sematan live), kategori lain tak bocor ke ?category=events', feedAll.status === 200 && Array.isArray(feedAll.data?.data)
+      && feedAll.data.data.filter((i: any) => !i.pinned).every((i: any, k: number, a: any[]) => k === 0 || a[k - 1].occurred_at >= i.occurred_at), [feedAll.status, feedAll.data?.detail]);
+    const feedEv = await call(null, 'GET', '/v1/feed?category=events');
+    check('feed?category=events hanya berisi event', feedEv.status === 200 && feedEv.data?.data?.every((i: any) => i.kind === 'event'), feedEv.status);
+    const feedBad = await call(null, 'GET', '/v1/feed?category=musik');
+    check('feed kategori tak dikenal → 400', feedBad.status === 400, feedBad.status);
     const del1 = await call(S, 'DELETE', `/v1/admin/platform/news/${id}`);
     check('artikel tayang tidak bisa dihapus (409)', del1.status === 409, del1.status);
     const future = new Date(Date.now() + 3 * 86400_000).toISOString();

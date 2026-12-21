@@ -1,6 +1,7 @@
 import { createService, config } from '@rave/service-kit';
 import { routes } from './routes.js';
 import { adminRoutes } from './admin.js';
+import { publicProfileRoutes } from './public-profile.js';
 import { reportRoutes } from './reports.js';
 import { dailyActiveJob, insightRoutes } from './insights.js';
 import { privacyRoutes } from './privacy.js';
@@ -21,6 +22,7 @@ const svc = createService({
     await routes(app, ctx);
     await oauthRoutes(app, ctx);
     await adminRoutes(app, ctx);
+    publicProfileRoutes(app, ctx);
     await verificationRoutes(app, ctx);
     await deviceRoutes(app, ctx);
     await reportRoutes(app, ctx);
