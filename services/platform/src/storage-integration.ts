@@ -1,4 +1,4 @@
-import { assertPublicRelay, buildS3Store, callService, config, probeObjectStore, type IntegrationConfig, type ProbeResult } from '@rave/service-kit';
+import { assertPublicRelay, buildS3Store, callService, config, HttpError, probeObjectStore, type IntegrationConfig, type ProbeResult } from '@rave/service-kit';
 
 /**
  * Integrasi `storage` (S3 bucket): meta status/penerapan dan uji koneksi nyata.
@@ -113,14 +113,24 @@ export async function runStorageTest(cfg: IntegrationConfig): Promise<ProbeResul
   const get = (k: string) => cfg.secrets[k] || cfg.config[k] || undefined;
   let store;
   try {
-    store = buildS3Store(get, !config.isDev, 10_000);
-  } catch {
+    store = buildS3Store(get, !config.isDev, 10_000, { guardEgress: !config.isDev });
+  } catch (e) {
+    if ((e as { code?: string })?.code === 'EPRIVATEADDR') return PRIVATE_REFUSED;
     return { ok: false, failed_step: null, steps: [], message: 'Konfigurasi tidak lengkap atau tidak valid (periksa endpoint, bucket, dan kunci).', message_en: 'Configuration incomplete or invalid (check endpoint, bucket and keys).' };
   }
   try {
     await assertPublicRelay(get('S3_ENDPOINT')!);
   } catch {
-    return { ok: false, failed_step: null, steps: [], message: 'S3_ENDPOINT mengarah ke alamat internal/privat atau tidak ter-resolve — ditolak.', message_en: 'S3_ENDPOINT points to an internal/private address or does not resolve — refused.' };
+    return PRIVATE_REFUSED;
   }
-  return probeObjectStore(store);
+  // Satu probe sekaligus per proses: tiap uji = 4 request keluar (≤10 dtk/langkah); cegah penumpukan/amplifikasi dari klik beruntun.
+  if (probing) throw new HttpError(429, 'Too Many Requests', 'Uji koneksi penyimpanan lain sedang berjalan — coba lagi sebentar.');
+  probing = true;
+  try {
+    return await probeObjectStore(store);
+  } finally {
+    probing = false;
+  }
 }
+let probing = false;
+const PRIVATE_REFUSED: { ok: false; failed_step: null; steps: []; message: string; message_en: string } = { ok: false, failed_step: null, steps: [], message: 'S3_ENDPOINT mengarah ke alamat internal/privat atau tidak ter-resolve — ditolak.', message_en: 'S3_ENDPOINT points to an internal/private address or does not resolve — refused.' };

@@ -1,10 +1,12 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { constants as fsConst, createReadStream, createWriteStream } from 'node:fs';
 import { open, rename, rm, stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import type { Readable } from 'node:stream';
 import { bumpCounter } from './metrics.js';
+import { isIP } from 'node:net';
+import { guardedLookup, isPrivateIp } from './egress.js';
 import { pipeline } from 'node:stream/promises';
 
 /**
@@ -26,6 +28,8 @@ export interface S3Config {
   presignTtlS?: number;
   /** Batas waktu tiap request ke bucket (ms). Bawaan 60 dtk (aliran besar); probe uji memakai batas pendek. */
   requestTimeoutMs?: number;
+  /** Resolver DNS untuk koneksi ke bucket (mis. `guardedLookup` → tolak alamat privat pada koneksi yang sama, anti DNS rebinding). */
+  lookup?: (hostname: string, options: any, callback: (...a: any[]) => void) => void;
 }
 
 const sha256hex = (d: string | Buffer) => createHash('sha256').update(d).digest('hex');
@@ -183,7 +187,7 @@ export class ObjectStore {
     send.authorization = `AWS4-HMAC-SHA256 Credential=${this.cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
     const mod = this.base.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
-      const req = mod.request({ method, host: this.cfg.pathStyle !== false ? this.base.hostname : `${this.cfg.bucket}.${this.base.hostname}`, port: this.base.port || undefined, path: t.path, headers: { ...send, host: t.host }, timeout: this.cfg.requestTimeoutMs ?? 60_000 }, resolve);
+      const req = mod.request({ method, host: this.cfg.pathStyle !== false ? this.base.hostname : `${this.cfg.bucket}.${this.base.hostname}`, port: this.base.port || undefined, path: t.path, headers: { ...send, host: t.host }, timeout: this.cfg.requestTimeoutMs ?? 60_000, ...(this.cfg.lookup ? { lookup: this.cfg.lookup } : {}) }, resolve);
       req.on('timeout', () => req.destroy(new Error('object storage timeout')));
       req.on('error', reject);
       const b = opts.body;
@@ -200,7 +204,14 @@ export class ObjectStore {
   private static async errCode(res: http.IncomingMessage): Promise<string> {
     const parts: Buffer[] = [];
     let n = 0;
-    for await (const c of res) if (n < 4096) (parts.push(c as Buffer), (n += (c as Buffer).length));
+    for await (const c of res) {
+      parts.push(c as Buffer);
+      // Endpoint tak tepercaya bisa mengirim badan galat tanpa akhir: cukup 4 KiB pertama, lalu putus.
+      if ((n += (c as Buffer).length) >= 4096) {
+        res.destroy();
+        break;
+      }
+    }
     const m = /<Code>([A-Za-z0-9_.-]{1,64})<\/Code>/.exec(Buffer.concat(parts).toString('utf8'));
     return m ? m[1]! : 'unknown';
   }
@@ -290,7 +301,7 @@ export class ObjectStore {
 export type StorageGetter = (key: string) => string | undefined;
 
 /** Bangun ObjectStore dari pembaca nilai. Salah konfigurasi → lempar (gagal-tertutup). */
-export function buildS3Store(get: StorageGetter, prod: boolean, requestTimeoutMs?: number): ObjectStore {
+export function buildS3Store(get: StorageGetter, prod: boolean, requestTimeoutMs?: number, opts: { guardEgress?: boolean } = {}): ObjectStore {
   const need = (n: string) => {
     const v = get(n)?.trim();
     if (!v) throw new Error(`STORAGE_DRIVER=s3 membutuhkan ${n}`);
@@ -298,6 +309,16 @@ export function buildS3Store(get: StorageGetter, prod: boolean, requestTimeoutMs
   };
   const endpoint = need('S3_ENDPOINT');
   if (prod && !endpoint.startsWith('https://')) throw new Error('S3_ENDPOINT wajib https:// di produksi');
+  if (opts.guardEgress) {
+    // IP literal tidak melewati `lookup` saat connect → periksa di sini (pasangan guardedLookup untuk nama host).
+    let h = '';
+    try {
+      h = new URL(endpoint).hostname.replace(/^\[|\]$/g, '');
+    } catch {
+      throw new Error('S3_ENDPOINT bukan URL yang valid');
+    }
+    if (isIP(h) && isPrivateIp(h)) throw Object.assign(new Error('S3_ENDPOINT mengarah ke alamat internal/privat'), { code: 'EPRIVATEADDR' });
+  }
   const pubEp = get('S3_PUBLIC_ENDPOINT')?.trim();
   if (prod && pubEp && !pubEp.startsWith('https://')) throw new Error('S3_PUBLIC_ENDPOINT wajib https:// di produksi');
   return new ObjectStore({
@@ -310,6 +331,7 @@ export function buildS3Store(get: StorageGetter, prod: boolean, requestTimeoutMs
     pathStyle: (get('S3_PATH_STYLE') ?? '1').trim() !== '0',
     presignTtlS: Math.min(3600, Math.max(60, Number(get('S3_PRESIGN_TTL_S')) || 900)),
     requestTimeoutMs,
+    ...(opts.guardEgress ? { lookup: guardedLookup } : {}),
   });
 }
 const isProdEnv = (env: NodeJS.ProcessEnv) => !['', 'development', 'dev', 'test'].includes((env.NODE_ENV ?? '').trim().toLowerCase());
@@ -398,7 +420,8 @@ export async function resolveObjectStore(o: ResolveOptions): Promise<StorageRunt
   if (cfg) {
     const get: StorageGetter = (k) => cfg!.secrets[k] || cfg!.config[k] || undefined;
     if (cfg.provider === 'local') return describe(null, 'dashboard', get);
-    if (cfg.provider === 's3') return describe(buildS3Store(get, isProdEnv(env)), 'dashboard', get);
+    // Endpoint dari dasbor (bukan env operator): di produksi koneksi ke alamat privat ditolak pada saat connect (SSRF/DNS rebinding).
+    if (cfg.provider === 's3') return describe(buildS3Store(get, isProdEnv(env), undefined, { guardEgress: isProdEnv(env) }), 'dashboard', get);
     throw new Error(`Integrasi storage: provider tidak dikenal (${cfg.provider})`);
   }
   const prod = isProdEnv(env);
@@ -438,6 +461,7 @@ const NET_HINTS: Record<string, [string, string]> = {
   DEPTH_ZERO_SELF_SIGNED_CERT: ['sertifikat TLS endpoint tidak tepercaya (self-signed)', 'endpoint TLS certificate not trusted (self-signed)'],
   UNABLE_TO_VERIFY_LEAF_SIGNATURE: ['sertifikat TLS endpoint tidak tepercaya', 'endpoint TLS certificate not trusted'],
   ERR_TLS_CERT_ALTNAME_INVALID: ['nama sertifikat TLS tidak cocok dengan host endpoint', 'TLS certificate name does not match the endpoint host'],
+  EPRIVATEADDR: ['endpoint me-resolve ke alamat internal/privat — ditolak', 'endpoint resolves to an internal/private address — refused'],
   EPROTO: ['kegagalan protokol TLS (http/https tertukar?)', 'TLS protocol failure (http/https mixed up?)'],
 };
 /** Terjemah galat probe ke pesan ID/EN yang aman: tanpa host, kunci, atau isi respons mentah. */
@@ -463,7 +487,7 @@ export function describeStorageError(e: unknown): [string, string] {
  */
 export async function probeObjectStore(store: ObjectStore, opts: { now?: () => number; nonce?: string } = {}): Promise<ProbeResult> {
   const now = opts.now ?? Date.now;
-  const key = `_rave-probe/${opts.nonce ?? `${now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`}.txt`;
+  const key = `_rave-probe/${opts.nonce ?? `${now().toString(36)}-${randomUUID()}`}.txt`;
   const body = Buffer.from(`rave-probe ${new Date().toISOString()}`);
   const steps: ProbeStep[] = [];
   const run = async (step: ProbeStep['step'], okMsg: [string, string], fn: () => Promise<string | null>): Promise<boolean> => {
@@ -482,9 +506,8 @@ export async function probeObjectStore(store: ObjectStore, opts: { now?: () => n
       return false;
     }
   };
-  let put = false;
   const ok =
-    (put = await run('put', ['PUT objek uji berhasil', 'PUT test object succeeded'], async () => (await store.put(key, body, body.length, 'text/plain'), null))) &&
+    (await run('put', ['PUT objek uji berhasil', 'PUT test object succeeded'], async () => (await store.put(key, body, body.length, 'text/plain'), null))) &&
     (await run('head', ['HEAD berhasil', 'HEAD succeeded'], async () => {
       const i = await store.head(key);
       return i ? (i.size === body.length ? null : 'ukuran objek tidak cocok') : 'HEAD tidak menemukan objek yang baru ditulis (izin Head/List kurang?)';
@@ -493,7 +516,15 @@ export async function probeObjectStore(store: ObjectStore, opts: { now?: () => n
       const o = await store.get(key);
       if (!o) return 'GET tidak menemukan objek yang baru ditulis (izin Get kurang?)';
       const parts: Buffer[] = [];
-      for await (const c of o.stream) parts.push(c as Buffer);
+      let n = 0;
+      for await (const c of o.stream) {
+        parts.push(c as Buffer);
+        // Endpoint tak tepercaya bisa mengirim isi tanpa akhir: berhenti begitu melewati ukuran objek uji.
+        if ((n += (c as Buffer).length) > body.length) {
+          o.stream.destroy();
+          break;
+        }
+      }
       return Buffer.concat(parts).equals(body) ? null : 'isi objek berbeda dari yang ditulis';
     })) &&
     (await run('delete', ['DELETE berhasil', 'DELETE succeeded'], async () => (await store.delete(key), null))) &&
@@ -501,8 +532,9 @@ export async function probeObjectStore(store: ObjectStore, opts: { now?: () => n
       const p = store.presignPut(`_rave-probe/presign.txt`, 'text/plain', 1);
       return /^https?:\/\/\S+X-Amz-Signature=[0-9a-f]{64}$/.test(p.url) ? null : 'URL presigned tidak valid';
     }));
-  // Gagal setelah PUT sukses (HEAD/GET/…): jangan tinggalkan objek uji.
-  if (!ok && put && !steps.some((s) => s.step === 'delete')) await store.delete(key).catch(() => undefined);
+  // Gagal sebelum langkah DELETE: jangan tinggalkan objek uji. Termasuk PUT yang gagal di sisi klien (timeout/putus) — objeknya
+  // bisa saja sudah tersimpan di bucket. DELETE objek yang tidak ada aman (204/404).
+  if (!ok && !steps.some((s) => s.step === 'delete')) await store.delete(key).catch(() => undefined);
   const failed = steps.find((s) => !s.ok) ?? null;
   return {
     ok,
