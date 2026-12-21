@@ -681,6 +681,71 @@ Namun `docker inspect <container>` tetap menampilkan nilai env yang diberikan co
 **Rotasi `METRICS_TOKEN`** (tiap 90 hari atau bila bocor): buat token baru (`openssl rand -hex 32`), ganti di `.env.production`, deploy ulang service RAVE (membaca env saat start) lalu `docker compose --profile monitoring up -d --force-recreate prometheus`;
 selama jeda target tampil DOWN 401/404 (alert `RaveTargetDown` menunggu 3 mnt). Kredensial kanal: ganti di `monitor.env`, `up -d --force-recreate alertmanager`.
 
+## Log terpusat (#37 tahap 4, ADR-0007)
+
+Agregasi log JSON seluruh service Node di satu tempat, dengan penyamaran PII, retensi terbatas, dan alert berbasis log. **Opt-in** (`profiles: [logging]`), mati secara bawaan,
+tanpa perubahan pada service/nginx. Berkas: `infra/logging/{vector.yaml,parse.vrl,scrub.vrl,entrypoint.sh,healthcheck.sh,logq.sh,tests/}`, service `vector` di `docker-compose.prod.yml`,
+aturan `rave-logs` di `infra/monitoring/rules/rave.yml`, job `rave-logs` di `infra/monitoring/prometheus.yml`. Keputusan stack & alasan: `docs/adr/0007-log-terpusat.md`.
+
+**Mengapa profil sendiri.** `logging` berdiri sendiri (berkas NDJSON tanpa Prometheus) dan `monitoring` tetap utuh; alert log butuh keduanya: `PROFILES="monitoring logging" scripts/prod.sh up`.
+
+**Terukur** (Docker Desktop, 12 service nyata, scrape 30 dtk): **Vector 42-63 MiB RSS** (batas `mem_limit` 128m, 0,25 CPU, ≤ 10 % CPU saat backfill, ±1 % normal); Prometheus ±57 MiB, Alertmanager ±15 MiB.
+Total `monitoring` + `logging` ±135 MiB dari 2 GB. Disk: ±20 MB/hari mentah (terutama baris healthcheck), 7 hari ≈ 140 MB, batas keras 512 MB.
+
+### Menyalakan (butuh izin pemilik; ini perubahan produksi)
+
+1. Prasyarat: `monitoring` sudah aktif bila ingin alert (bagian Prometheus di atas). Tidak ada env wajib baru.
+2. `PROFILES="monitoring logging" scripts/prod.sh up` (atau `docker compose ... --profile logging up -d vector`). Service RAVE tidak di-restart; Prometheus perlu dimuat ulang agar
+   membaca job & aturan baru: `docker compose --profile monitoring up -d --force-recreate prometheus`.
+3. Verifikasi: `docker compose ps vector` = healthy; log `vector`: `logging aktif: proyek=rave service=[...]`; Prometheus → Status → Targets: job `rave-logs` `UP`; dalam 1-2 menit
+   `docker compose exec vector sh /logq.sh -n 3` menampilkan event; `docker compose exec vector ls /tmp/rave-logs` memuat satu symlink per service RAVE (bukan container lain).
+4. Rollback: `docker compose --profile logging stop vector` lalu `rm -f vector` (log asli Docker tidak berubah; volume `vector_logs`/`vector_data` dibiarkan, hapus hanya dengan izin).
+
+Env (semua opsional, di `.env.production`): `LOG_RETENTION_DAYS` (7), `LOG_MAX_MB` (512), `LOG_SERVICES` (12 service Node), `LOG_SCRUB_SALT` (kosong = acak per start; isi bila hash email perlu stabil antar restart — jangan dibagikan),
+`VECTOR_MEM` (128m), `VECTOR_CPUS` (0.25). Tanpa port host: metrik di `vector:9598` hanya di jaringan `monitoring`.
+
+### Query contoh
+
+Di server (tidak ada UI; keluaran NDJSON, satu event per baris: `timestamp`, `service`, `level`, `msg`, `request_id`, `req`/`res`, bidang lain apa adanya):
+
+```
+docker compose exec vector sh /logq.sh -s finance -l error            # error finance, 1 hari terakhir (maks 200 baris; -n, -d untuk ubah)
+docker compose exec vector sh /logq.sh 55e2d61c-5221-4e01-8ab6-db9ff17d75ae   # satu request_id lintas service (-d 2 untuk 2 hari)
+docker compose exec vector sh /logq.sh -s gateway -d 3 '"statusCode":502'      # pola literal (grep -F)
+docker compose exec vector sh /logq.sh -s ticketing -l warn | jq -r '[.timestamp,.msg]|@tsv'   # jq di mesin sendiri
+docker compose exec vector sh /etc/vector/entrypoint.sh sweep         # terapkan retensi sekarang
+```
+Metrik (Prometheus UI, `127.0.0.1:19090`): `sum by (service,level) (increase(rave_log_lines_total[1h]))`, `increase(rave_log_unparsed_total[1h])` (baris non-JSON/stderr),
+`increase(rave_log_redactions_total[1h])` (baris yang disamarkan: lonjakan = ada kode yang mulai mencatat data sensitif; cari sumbernya, jangan matikan penyamaran).
+
+### Alert & runbook
+
+| Alert (`for`) | Kondisi | Tindakan <a id="alert-log"></a> |
+|---|---|---|
+| `RaveLogErrorBurst` (5 mnt, warn) | >= 20 baris `error`/`fatal` per 5 mnt untuk satu service | `logq.sh -s <svc> -l error`; ambil `request_id` lalu telusuri lintas service; cocokkan dengan deploy terakhir (rollback bila tepat setelahnya) |
+| `RaveLogFatal` (warn) | >= 1 baris `fatal` dalam 10 mnt | proses mencatat fatal sebelum keluar: lihat log terakhir sebelum mati + alert crash-loop / `docker inspect` OOMKilled |
+| `RaveLogUnparsedSpike` (10 mnt, warn) | > 50 baris non-JSON per 15 mnt | stack dump/stderr/pustaka berisik di luar pino (ffmpeg, Chromium, `console.error`); `logq.sh -s <svc> -l error` |
+| `RaveLogShipperDown` (5 mnt, warn) | target `rave-logs` tidak bisa di-scrape | `docker compose ps/logs vector`; log asli Docker tetap utuh, hanya agregasi yang berhenti |
+| `RaveLogShipperStalled` (10 mnt, warn) | service hidup tetapi 0 baris log baru dalam 15 mnt | `docker compose logs vector` (izin `/var/lib/docker/containers`, symlink di `/tmp/rave-logs`); healthcheck container memeriksa denyut discovery |
+
+Alert log sengaja `warn` saja dan tidak menggandakan alert 5xx/crash-loop; kanal sama (Alertmanager, `monitor.env`).
+
+### Retensi, keamanan & PII
+
+- **Retensi**: NDJSON harian per UTC; gzip setelah 2 hari; hapus > `LOG_RETENTION_DAYS` hari atau bila total > `LOG_MAX_MB` (hari terlama dulu, hari ini tidak pernah). Sapuan tiap jam. Mode berkas 0600, volume `vector_logs` hanya dapat dibaca root host/`docker exec`.
+- **Penyamaran** sebelum disk (`scrub.vrl`; tes `vector test`): kunci sensitif (password/otp/token/secret/authorization/cookie/phone/nik/…) → `[redacted]` di kedalaman berapa pun; email → `email:<hash>` bergaram; JWT, Bearer, kunci vendor,
+  telepon, NIK, angka ≥ 10 digit, kredensial dalam URL → penanda; `req.url`: query sensitif disembunyikan & segmen path token → `:tok`; IPv4 → `a.b.c.0`. Aturan dicerminkan dari `packages/domain/src/redact.ts`:
+  ubah keduanya bersama. Header/cookie/body tidak dicatat oleh logger bawaan; serializer `req` service-kit/gateway (`logSerializers`) juga membersihkan URL di sumber.
+- **Cakupan**: hanya container proyek `rave` & service di `LOG_SERVICES` (symlink dibuat `entrypoint.sh`; label proyek dibaca dari `config.v2.json`). Log container lain di host (Danantrex) tidak dibuka. Tanpa `docker.sock`, tanpa egress, tanpa port host.
+- **UU PDP**: log operasional terpseudonim, retensi 7 hari, di server sendiri, tanpa transfer lintas batas; catat di RoPA. Permintaan hapus data tidak perlu menelusuri log (data sudah disamarkan; sisanya kedaluwarsa otomatis).
+- Batas: web (nginx), Postgres, Redpanda tidak ikut (non-JSON, memuat IP klien/URL mentah); lihat `docker compose logs <svc>`. Event > 15 menit saat dibaca (mulai pertama) tidak dihitung di metrik.
+
+### Uji
+
+`scripts/logging-check.sh` (butuh Docker; image resmi): `vector validate`, `vector test` (7 skenario parse + scrub), `promtool check config/rules` + `test rules` (termasuk 3 skenario alert log).
+Stack uji lokal tanpa mengganggu proyek lain: `docker compose -p rave37 -f docker-compose.prod.yml --profile logging --profile monitoring up -d vector prometheus alertmanager` (container berlabel proyek `rave37`
+dan `LOG_COMPOSE_PROJECT` ditimpa lewat file override; 2026-12-21: target `rave-logs` UP via DNS-SD, `RaveLogErrorBurst`/`RaveLogUnparsedSpike` firing dan sampai ke Alertmanager, container berlabel proyek lain tidak terbaca).
+
 ## Runbook: diagnosa Midtrans & refund gagal 401/403
 
 - Dasbor Platform → Integrasi → Pembayaran → **Uji koneksi** memeriksa Core API dan Snap terpisah (Snap: POST body kosong,
