@@ -50,12 +50,11 @@ const preloadHeroArt: Plugin = {
       const enJs = map.id.common
         ? `(function(){try{var M=${JSON.stringify(map)};var s=localStorage.getItem('rave-locale');var l=s;if(!l){var ls=navigator.languages||[navigator.language];for(var i=0;i<ls.length;i++){var x=(ls[i]||'').toLowerCase();if(x.indexOf('id')===0||x.indexOf('ms')===0){l='id';break}if(x.indexOf('en')===0){l='en';break}}}l=l==='en'?'en':'id';var p=location.pathname,n=['common'],R=${JSON.stringify(I18N_ROUTE_RULES)},h=null;for(var j=0;j<R.length;j++){if(new RegExp(R[j][0]).test(p)){h=R[j][1];break}}n=n.concat(h||${JSON.stringify(I18N_DEFAULT_NAMESPACES)});n.forEach(function(k){var f=M[l][k];if(!f)return;var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)})}catch(e){}})();`
         : '';
-      // Rute `/`: chunk halaman Landing + dependensi statiknya baru diminta setelah JS utama selesai dieksekusi
-      // (waterfall ~3 s di 4G). Preload dari <head> menjadikannya paralel dengan JS utama.
-      const landingFiles: string[] = [];
+      // Chunk halaman/layout yang pasti dipakai rute pertama baru diminta setelah JS utama dieksekusi (waterfall ±3 s di 4G).
+      // Preload dari <head> (modulepreload + dependensi statis) menjadikannya paralel dengan JS utama.
       const bundle = ctx.bundle ?? {};
-      const landing = Object.values(bundle).find((o) => o.type === 'chunk' && o.facadeModuleId?.replace(/\\/g, '/').endsWith('/src/pages/public/Landing.tsx'));
-      if (landing && landing.type === 'chunk') {
+      const chunkOf = (suffix: string) => Object.values(bundle).find((o) => o.type === 'chunk' && o.facadeModuleId?.replace(/\\/g, '/').endsWith(suffix));
+      const closure = (suffixes: string[]) => {
         const seen = new Set<string>();
         const walk = (name: string) => {
           if (seen.has(name)) return;
@@ -63,12 +62,28 @@ const preloadHeroArt: Plugin = {
           const o = bundle[name];
           if (o?.type === 'chunk') o.imports.forEach(walk);
         };
-        walk(landing.fileName);
-        seen.forEach((f) => landingFiles.push(f));
-      }
-      const landingJs = landingFiles.length
-        ? `(function(){if(location.pathname!=='/')return;${JSON.stringify(landingFiles)}.forEach(function(f){var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)})})();`
+        for (const sfx of suffixes) {
+          const c = chunkOf(sfx);
+          if (c && c.type === 'chunk') walk(c.fileName);
+        }
+        return [...seen];
+      };
+      // [regex path (sumber JS), berkas modul]. Aturan pertama yang cocok menang.
+      const ROUTE_PRELOAD: [string, string[]][] = [
+        ['^/$', ['/src/pages/public/Landing.tsx']],
+        ['^/app/?$', ['/src/layouts/FanLayout.tsx', '/src/pages/fan/Home.tsx']],
+        ['^/(app|a|e)(/|$)', ['/src/layouts/FanLayout.tsx']],
+      ];
+      const routeMap = ROUTE_PRELOAD.map(([re, mods]) => [re, closure(mods)] as const).filter(([, files]) => files.length);
+      // Landing → /app adalah alur utama: sesudah load & idle, unduh (tanpa eksekusi) shell + Home agar klik "Buka pemutar" instan.
+      // Dilewati bila pengguna menyalakan Penghemat Data.
+      const warm = closure(['/src/layouts/FanLayout.tsx', '/src/pages/fan/Home.tsx']);
+      const warmJs = warm.length
+        ? `(function(){if(location.pathname!=='/'||(navigator.connection&&navigator.connection.saveData))return;var W=${JSON.stringify(warm)};function go(){W.forEach(function(f){var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)})}function idle(){window.requestIdleCallback?requestIdleCallback(go,{timeout:4000}):setTimeout(go,2500)}if(document.readyState==='complete')idle();else addEventListener('load',idle,{once:true})})();`
         : '';
+      const landingJs = warmJs + (routeMap.length
+        ? `(function(){var R=${JSON.stringify(routeMap)},p=location.pathname;for(var i=0;i<R.length;i++){if(new RegExp(R[i][0]).test(p)){R[i][1].forEach(function(f){var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)});break}}})();`
+        : '');
       const poster = find('hero-poster-folded');
       const halftone = find('paper-halftone');
       // Disisipkan di AWAL <head>: skrip inline setelah <link rel=stylesheet> menunggu CSS selesai diunduh.
