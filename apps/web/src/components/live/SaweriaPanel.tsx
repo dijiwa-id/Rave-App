@@ -111,7 +111,7 @@ export function SaweriaPanel({ orgId, streamId, live, ended }: { orgId: string; 
         <Field label={t.urlLabel}>
           <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t.urlPlaceholder} inputMode="url" />
         </Field>
-        <Field label={t.keyLabel} hint={s.stream_key_hint ? t.keySaved(s.stream_key_hint) : t.keyHelp}>
+        <Field label={t.keyLabel} hint={s.stream_key_hint ? t.keySaved(s.stream_key_hint) : t.keyHelp} hintMode="inline">
           <Input value={key} onChange={(e) => setKey(e.target.value)} type="password" autoComplete="off" />
         </Field>
         <Field label={t.minLabel}>

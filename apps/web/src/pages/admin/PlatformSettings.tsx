@@ -27,6 +27,7 @@ import {
   Card,
   cx,
   Field,
+  InfoTip,
   Input,
   Modal,
   PageHeader,
@@ -826,6 +827,11 @@ export function SettingsEditor({
                         <div className="min-w-0">
                           <p className="flex flex-wrap items-center gap-2 font-bold">
                             {def.label}
+                            {def.description && !def.dangerous && (
+                              <InfoTip label={def.label} descId={`desc-${def.key}`}>
+                                {def.description}
+                              </InfoTip>
+                            )}
                             {def.dangerous && (
                               <Badge tone="red">
                                 <AlertTriangle className="size-3" />{" "}
@@ -845,7 +851,7 @@ export function SettingsEditor({
                           <p className="font-mono text-xs text-b2b-muted">
                             {def.key}
                           </p>
-                          {def.description && (
+                          {def.description && def.dangerous && (
                             <p className="mt-1 text-sm text-b2b-muted">
                               {def.description}
                             </p>
@@ -893,7 +899,12 @@ export function SettingsEditor({
                           )}
                         </div>
                       </div>
-                      <div className="min-w-0 xl:pt-0.5">
+                      <div
+                        className="min-w-0 xl:pt-0.5"
+                        role="group"
+                        aria-label={def.label}
+                        aria-describedby={def.description && !def.dangerous ? `desc-${def.key}` : undefined}
+                      >
                         <SettingControl
                           def={def}
                           value={value}

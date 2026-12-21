@@ -58,6 +58,7 @@ const common: Shape<typeof id> = {
     genericError: 'Something went wrong',
     loadFailed: 'Failed to load',
     retry: 'Try again',
+    infoTip: (label: string) => `Info: ${label}`,
     close: 'Close',
     confirmKicker: 'Confirm',
     cancel: 'Cancel',
