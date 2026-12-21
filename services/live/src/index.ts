@@ -4,6 +4,7 @@ import { ALIVE_SECONDS, HEARTBEAT_MS, LiveManager, ME, viewersFlushMs, watchdogM
 import { pruneLiveStorage } from './media.js';
 import { flushViewers, routes } from './routes.js';
 import { reportRoutes } from './reports.js';
+import { feedRoutes } from './feed.js';
 import { saweriaRoutes } from './saweria.js';
 import { seed } from './seed.js';
 
@@ -21,6 +22,7 @@ const svc = createService({
     await routes(app, ctx, mgr);
     await reportRoutes(app, ctx);
     await saweriaRoutes(app, ctx);
+    await feedRoutes(app, ctx);
   },
   jobs: [
     // Registri instance (multi-replika): heartbeat terpisah dari watchdog agar tick lambat tidak membuat instance "mati".

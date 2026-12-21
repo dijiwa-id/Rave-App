@@ -10,6 +10,7 @@ import { seed } from './seed.js';
 import { syncGenres } from './genres-sync.js';
 import { studioRoutes } from './studio.js';
 import { podcastRoutes } from './podcasts.js';
+import { feedRoutes } from './feed.js';
 import { partCleanupJob, qcBackfillJob, transcodeJob } from './audio.js';
 import { spectrumJob, spectrumRoutes } from './spectrum.js';
 import { cacheEvictionJob } from './storage.js';
@@ -22,6 +23,7 @@ async function routes(app: FastifyInstance, ctx: ServiceContext) {
   await studioRoutes(app, ctx);
   await adminRoutes(app, ctx);
   await podcastRoutes(app, ctx);
+  await feedRoutes(app, ctx);
   await reportRoutes(app, ctx);
   await insightRoutes(app, ctx);
   await shareRoutes(app, ctx);
