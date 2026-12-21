@@ -16,7 +16,7 @@ import { Empty, QueryState, Table } from '@/components/b2b/common';
  * Rahasia tidak pernah dikirim kembali ke browser — hanya ••••1234; kolom kosong = pertahankan nilai tersimpan.
  */
 
-interface IntegrationView {
+export interface IntegrationView {
   kind: IntegrationKind;
   source: 'dashboard' | 'env';
   provider: string | null;
@@ -29,7 +29,7 @@ interface IntegrationView {
   last_test: { at: string; ok: boolean; message: string } | null;
   storage?: StorageInfo;
 }
-interface StorageService {
+export interface StorageService {
   service: string;
   driver: 'local' | 's3';
   source: 'dashboard' | 'env';
@@ -40,7 +40,7 @@ interface StorageService {
   path_style?: boolean;
   started_at: string;
 }
-interface StorageInfo {
+export interface StorageInfo {
   applies: 'after_restart';
   services: string[];
   configured_driver: 'local' | 's3';
@@ -49,7 +49,7 @@ interface StorageInfo {
   transition: 'local_to_s3' | 's3_to_local' | 's3_changed' | null;
   checklist: { id: string; text: string; text_en: string }[];
 }
-interface StorageTest {
+export interface StorageTest {
   ok: boolean;
   failed_step: 'put' | 'head' | 'get' | 'delete' | 'presign' | null;
   steps: { step: string; ok: boolean; ms: number; message: string; message_en?: string }[];
@@ -209,7 +209,7 @@ function HistoryList({ rows }: { rows: HistoryRow[] }) {
 }
 
 /** Sub-tab Riwayat: perubahan satu integrasi (filter `kind=` di server). */
-function IntegrationHistory({ kind }: { kind: IntegrationKind }) {
+export function IntegrationHistory({ kind }: { kind: IntegrationKind }) {
   const t = useDict('admin').integrations;
   const [limit, setLimit] = useState(10);
   const q = useQuery({
@@ -666,7 +666,7 @@ function WaDeliveryStats() {
   );
 }
 
-const pickMsg = (locale: string, r: { message: string; message_en?: string }) => (locale === 'en' && r.message_en ? r.message_en : r.message);
+export const pickMsg = (locale: string, r: { message: string; message_en?: string }) => (locale === 'en' && r.message_en ? r.message_en : r.message);
 
 /** Ringkasan di tab Ringkasan: driver aktif per layanan. */
 function StorageSummary({ info }: { info: StorageInfo }) {
@@ -688,7 +688,7 @@ function StorageSummary({ info }: { info: StorageInfo }) {
 }
 
 /** Panel status: driver aktif catalog & finance, status restart, peringatan fallback. */
-function StorageStatus({ info }: { info: StorageInfo }) {
+export function StorageStatus({ info }: { info: StorageInfo }) {
   const t = useDict('admin').integrations.storage;
   return (
     <section aria-labelledby="storage-status" className="border border-b2b-line p-4">
@@ -741,7 +741,7 @@ function StorageStatus({ info }: { info: StorageInfo }) {
 }
 
 /** Peringatan migrasi: prospektif sebelum simpan, daftar langkah server setelah simpan. */
-function StorageMigration({ info, provider, dirty }: { info: StorageInfo; provider: string; dirty: boolean }) {
+export function StorageMigration({ info, provider, dirty }: { info: StorageInfo; provider: string; dirty: boolean }) {
   const t = useDict('admin').integrations.storage;
   const locale = useLocale((s) => s.locale);
   const prospective = dirty && provider !== info.configured_driver ? (provider === 's3' ? 'local_to_s3' : 's3_to_local') : dirty && provider === 's3' ? 's3_changed' : null;
@@ -773,7 +773,7 @@ function StorageMigration({ info, provider, dirty }: { info: StorageInfo; provid
 }
 
 /** Hasil uji bucket per langkah; langkah gagal disorot. */
-function StorageTestResult({ r }: { r: StorageTest }) {
+export function StorageTestResult({ r }: { r: StorageTest }) {
   const t = useDict('admin').integrations.storage;
   const locale = useLocale((s) => s.locale);
   return (

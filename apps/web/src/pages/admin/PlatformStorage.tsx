@@ -9,7 +9,8 @@ import { Badge, Button, Card, cx, Field, InfoTip, Input, Modal, PageHeader, Sele
 import { Empty, QueryState, Table } from '@/components/b2b/common';
 import { BarList, LineChart, SERIES } from '@/components/b2b/charts';
 import { isBackupSetting } from '@/lib/adminHomes';
-import { IntegrationPanel, useIntegrations } from './PlatformIntegrations';
+import { useIntegrations } from './PlatformIntegrations';
+import { BADGE_STYLE, StorageBucketPanel } from './StorageBucketPanel';
 import { storageBadge, type StorageBadgeKind } from '@/lib/storageBadge';
 import { scopedSettingsTabs } from './scopedSettings';
 import { downloadAuthed, fmtBytes, ReadOnlyNote, UsageBar, useIsSuperAdmin, WriteButton } from './Platform';
@@ -91,7 +92,7 @@ export function PlatformStorage() {
                   <TrendCard trend={s.trend} />
                 </div>
               ) },
-              { id: 'bucket', label: t.tabs.bucket, keepMounted: true, render: () => <IntegrationPanel kind="storage" /> },
+              { id: 'bucket', label: t.tabs.bucket, keepMounted: true, render: () => <StorageBucketPanel /> },
               { ...scoped.settings, label: t.tabs.settings },
               { id: 'database', label: t.tabs.database, render: () => (
                 <div className="space-y-6">
@@ -198,16 +199,6 @@ function TrendCard({ trend }: { trend: StorageOverview['trend'] }) {
 }
 
 // ---------- Lencana status penyimpanan per bucket ----------
-const BADGE_STYLE: Record<StorageBadgeKind, { tone: 'green' | 'amber' | 'red' | 'neutral'; Icon: typeof Cloud }> = {
-  s3_ok: { tone: 'green', Icon: CheckCircle2 },
-  s3_restart: { tone: 'amber', Icon: AlertTriangle },
-  s3_untested: { tone: 'amber', Icon: AlertTriangle },
-  fallback: { tone: 'red', Icon: AlertTriangle },
-  local: { tone: 'neutral', Icon: HardDrive },
-  local_fixed: { tone: 'neutral', Icon: HardDrive },
-  unknown: { tone: 'neutral', Icon: CircleHelp },
-};
-
 /** Status penyimpanan layanan pemilik bucket — ikon + teks (bukan hanya warna), detail bucket/endpoint di InfoTip. */
 function BucketStorageBadge({ bucket }: { bucket: string }) {
   const t = useDict('admin').storage.badge;

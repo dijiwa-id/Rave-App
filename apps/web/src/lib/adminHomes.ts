@@ -8,7 +8,7 @@ import { RAVE_SERVICES, serviceHref } from './raveServices';
  */
 
 /** Grup yang tetap tinggal di Platform → Pengaturan (lintas-platform, tidak punya rumah layanan/infrastruktur). */
-export const PLATFORM_GROUPS: SettingGroup[] = ['general', 'branding', 'maintenance', 'modules', 'observability'];
+export const PLATFORM_GROUPS: SettingGroup[] = ['general', 'branding', 'feed', 'maintenance', 'modules', 'observability'];
 
 /** Kunci grup `storage` yang khusus backup — tinggal di Infrastruktur → Backup; sisanya di Infrastruktur → Storage. */
 export const isBackupSetting = (key: string) => key === 'storage.quota_backups_gb' || key.startsWith('storage.backup_');

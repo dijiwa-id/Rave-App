@@ -25,7 +25,8 @@ describe('adminHomes', () => {
       else if (h.kind === 'service') expect(rendered(s), s.key).toBe(true);
       else if (PLATFORM_GROUPS.includes(s.group)) expect(rendered(s), s.key).toBe(true);
     }
-    expect(settingHome({ key: 'feed.cache_seconds', group: 'content' }).to).toContain('/services/feed');
+    expect(settingHome({ key: 'feed.cache_seconds', group: 'feed' }).to).toBe('/admin/platform/settings?group=feed');
+    expect(PLATFORM_GROUPS).toContain('feed');
   });
   it('grup storage dipecah: backup ke Backup, sisanya ke Storage', () => {
     expect(settingHome({ key: 'storage.backup_keep', group: 'storage' }).to).toContain('/backups');
