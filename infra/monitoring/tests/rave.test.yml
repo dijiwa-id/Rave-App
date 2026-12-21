@@ -117,6 +117,21 @@ tests:
         alertname: RaveObjectStoreDenied
         exp_alerts: [{ exp_labels: { severity: warn }, exp_annotations: { summary: 'Object storage menolak akses (15 dalam 15 mnt)', description: 'Kredensial salah/kedaluwarsa, izin dicabut, atau bucket salah (#38).', runbook: 'OPERATIONS.md#alert-objectstore' } }]
 
+  - name: kuota bucket S3 hampir penuh
+    interval: 1m
+    input_series:
+      - series: 'rave_s3_used_pct{service="platform",bucket="rave-media"}'
+        values: '50x5 85x20'
+      - series: 'rave_s3_warn_pct{service="platform",bucket="rave-media"}'
+        values: '80x25'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RaveS3QuotaNearFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RaveS3QuotaNearFull
+        exp_alerts: [{ exp_labels: { severity: warn, service: platform, bucket: rave-media }, exp_annotations: { summary: 'Bucket S3 rave-media terpakai 85.0% dari kuota', description: 'Melewati ambang storage.s3_warn_pct. Tambah paket di vendor atau bersihkan; kuota diisi di Pengaturan (storage.s3_quota_gb).', runbook: 'OPERATIONS.md#alert-objectstore' } }]
+
   - name: RSS dekat limit (512m default vs 1g)
     interval: 1m
     input_series:
