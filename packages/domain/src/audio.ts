@@ -65,6 +65,8 @@ export interface Rendition {
   url: string;
   codec_label: string;
   bytes?: number;
+  /** Encoder yang membuat berkas ini, mis. "ffmpeg 8.1.4" (internal; tidak dikirim ke klien). Rendisi lama: tidak ada. */
+  encoder?: string;
 }
 export type Renditions = Partial<Record<RenditionQuality, Rendition>>;
 
