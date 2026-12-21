@@ -5,11 +5,16 @@
 #                           # auto-reload: web (Vite HMR) & service (restart saat src berubah). Ctrl+C untuk berhenti.
 #   ./rave start            # sama, tetapi di background (log: ./rave logs)
 #   ./rave stop             # hentikan service + web (Postgres tetap jalan; `stop --all` ikut mematikan Postgres)
-#   ./rave restart          # stop lalu start
+#   ./rave restart          # stop lalu start (semua)
+#   ./rave restart catalog finance   # restart service tertentu saja (satu atau lebih, berurutan)
 #   ./rave status           # cek port & /healthz tiap komponen
 #   ./rave logs             # ikuti log (tail -f)
 #   ./rave restart-web      # restart Vite saja (biasanya tidak perlu lagi — polling aktif otomatis di /mnt/*)
-#   ./rave restart-svc iam  # restart satu service
+#   ./rave restart-svc iam  # restart satu/lebih service (`restart-svc --all` = semua service + gateway, tanpa web)
+#   ./rave restart-catalog  # pintasan per komponen: restart-<nama> (platform iam catalog library playback booking
+#                           # finance ticketing notification live ads gateway web)
+#   ./rave services         # daftar komponen, port, dan status
+#   ./rave logs catalog     # ikuti log satu komponen (tanpa nama: log utama)
 #   ./rave seed             # jalankan seed data demo (idempoten)
 #   ./rave demo             # backend demo STABIL untuk uji aplikasi desktop/mobile: start tanpa auto-reload,
 #                           # seed demo, cek kesehatan, cetak alamat (localhost & LAN) + akun demo. Produksi tak disentuh.
@@ -249,6 +254,31 @@ restart_one() {
   ok "$name di-restart (:$port) — log: $LOGDIR/$name.log"
 }
 
+# Restart beberapa komponen berurutan; semua nama divalidasi dulu agar salah ketik tidak menghentikan sebagian.
+restart_many() {
+  [ $# -gt 0 ] || die "pakai: ./rave restart-svc <nama> [nama…]  (daftar: ./rave services)"
+  local n names=()
+  if [ "$1" = --all ]; then
+    for c in "${COMPONENTS[@]}"; do [ "${c%%:*}" = web ] || names+=("${c%%:*}"); done
+  else
+    for n in "$@"; do port_of "$n" >/dev/null; names+=("$n"); done
+  fi
+  for n in "${names[@]}"; do info "restart $n"; restart_one "$n"; done
+  case " ${names[*]} " in *" catalog "*|*" finance "*) info "catatan: pengaturan storage (dasbor/env) dibaca ulang oleh catalog/finance saat start" ;; esac
+}
+
+list_services() {
+  local c name port st
+  for c in "${COMPONENTS[@]}"; do
+    name="${c%%:*}"; port="${c##*:}"
+    if [ "$name" = web ]; then listening "$port" && st="${c_ok}jalan${c_0}" || st="${c_dim}mati${c_0}"
+    elif healthy "$port"; then st="${c_ok}sehat${c_0}"
+    elif listening "$port"; then st="${c_err}tidak sehat${c_0}"
+    else st="${c_dim}mati${c_0}"; fi
+    printf '  %-13s :%-5s %s   %s\n' "$name" "$port" "$st" "${c_dim}./rave restart-$name${c_0}"
+  done
+}
+
 lan_ip() { hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(127\.|169\.254\.|$)' | grep -E '^[0-9.]+$' | head -1 || true; }
 
 demo_info() {
@@ -317,11 +347,13 @@ case "${1:-help}" in
   demo-info) demo_info ;;
   dev) cmd_dev ;;
   stop) shift; cmd_stop "${1:-}" ;;
-  restart) cmd_stop; cmd_start ;;
+  restart) shift; if [ $# -gt 0 ]; then restart_many "$@"; else cmd_stop; cmd_start; fi ;;
   status) cmd_status ;;
-  logs) touch "$LOG"; tail -n 100 -f "$LOG" ;;
+  logs) if [ -n "${2:-}" ]; then port_of "$2" >/dev/null; touch "$LOGDIR/$2.log"; tail -n 100 -f "$LOGDIR/$2.log"; else touch "$LOG"; tail -n 100 -f "$LOG"; fi ;;
+  services) list_services ;;
   seed) preflight; db_up; SEED=1 db_prepare ;;
   restart-web) restart_one web ;;
-  restart-svc) [ -n "${2:-}" ] || die "pakai: ./rave restart-svc <nama>"; restart_one "$2" ;;
-  *) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+  restart-svc) shift; restart_many "$@" ;;
+  restart-*) restart_many "${1#restart-}" ;;
+  *) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
 esac
