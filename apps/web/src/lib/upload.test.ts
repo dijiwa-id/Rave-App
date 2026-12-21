@@ -25,6 +25,7 @@ interface Call {
   headers: Record<string, string>;
 }
 let calls: Call[] = [];
+let hang = false;
 let behaviour: (c: Call) => { status: number; body?: unknown } | 'error' = () => ({ status: 200, body: {} });
 
 class FakeXHR {
@@ -43,9 +44,12 @@ class FakeXHR {
   setRequestHeader(k: string, v: string) {
     this.c.headers[k.toLowerCase()] = v;
   }
-  abort() {}
+  abort() {
+    this.onabort?.();
+  }
   send(f: File) {
     calls.push(this.c);
+    if (hang) return;
     queueMicrotask(() => {
       const r = behaviour(this.c);
       if (r === 'error') return this.onerror?.();
@@ -67,6 +71,7 @@ const reg = (direct = true) => ({
 
 beforeEach(() => {
   calls = [];
+  hang = false;
   apiMock.mockReset();
   behaviour = () => ({ status: 200, body: {} });
   vi.stubGlobal('XMLHttpRequest', FakeXHR);
@@ -126,5 +131,51 @@ describe('uploadWithProgress', () => {
     await uploadWithProgress(file, 'audio');
     expect(apiMock).toHaveBeenCalledTimes(3);
     expect(calls).toHaveLength(1);
+  });
+
+  it('dibatalkan pengguna saat PUT direct → AbortError, TIDAK fallback, tidak complete', async () => {
+    apiMock.mockResolvedValueOnce(reg());
+    hang = true;
+    const ac = new AbortController();
+    const p = uploadWithProgress(file, 'audio', { signal: ac.signal });
+    await new Promise((r) => setTimeout(r, 0));
+    ac.abort();
+    await expect(p).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(1);
+    expect(apiMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('dibatalkan saat complete → dilempar apa adanya, tidak diulang', async () => {
+    apiMock.mockResolvedValueOnce(reg()).mockRejectedValueOnce(new DOMException('Aborted', 'AbortError'));
+    await expect(uploadWithProgress(file, 'audio')).rejects.toMatchObject({ name: 'AbortError' });
+    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('complete: dua galat jaringan berturut-turut → dilempar (tak ada unggah ulang)', async () => {
+    apiMock.mockResolvedValueOnce(reg()).mockRejectedValue(new TypeError('fetch'));
+    await expect(uploadWithProgress(file, 'audio')).rejects.toBeInstanceOf(TypeError);
+    expect(apiMock).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('dua berkas bersamaan: masing-masing memakai target & complete_url sendiri', async () => {
+    const mk = (id: string) => ({ ...reg(), upload_id: id, direct: { ...reg().direct!, url: `https://bucket.example/incoming/${id}.wav?sig=1`, complete_url: `/v1/studio/uploads/${id}/complete` } });
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/v1/studio/uploads') return mk(`u${apiMock.mock.calls.filter((c) => c[0] === path).length}`);
+      return { public_url: `/m/${path}`, meta: {} };
+    });
+    const [a, b] = await Promise.all([uploadWithProgress(file, 'audio'), uploadWithProgress(file, 'audio')]);
+    expect(new Set(calls.map((c) => c.url)).size).toBe(2);
+    expect(a.url).not.toBe(b.url);
+    expect(calls.every((c) => c.headers.authorization === undefined)).toBe(true);
+  });
+
+  it('berkas besar (2 GB) tidak dibaca ke memori: File diteruskan apa adanya ke xhr.send', async () => {
+    const big = new File([new Uint8Array(1)], 'big.wav', { type: 'audio/wav' });
+    Object.defineProperty(big, 'size', { value: 2 * 1024 ** 3 });
+    apiMock.mockResolvedValueOnce(reg()).mockResolvedValueOnce({ meta: {} });
+    await uploadWithProgress(big, 'audio');
+    expect(apiMock.mock.calls[0]![1].body.size).toBe(2 * 1024 ** 3);
   });
 });
