@@ -29,7 +29,7 @@ import { NEWS_CATEGORIES, NEWS_LIMITS, readMinutes, slugify, type NewsBlock, typ
 import { api, fmt } from '@/lib/api';
 import { IMAGE_ACCEPT, uploadFile } from '@/lib/upload';
 import { useDict } from '@/lib/i18n';
-import { Badge, Button, confirmDialog, cx, Field, Input, Modal, PageHeader, Select, Textarea, toast } from '@/components/ui';
+import { Badge, Button, confirmDialog, cx, Field, InfoTip, Input, Modal, PageHeader, Select, Textarea, toast } from '@/components/ui';
 import { Empty, QueryState } from '@/components/b2b/common';
 import { CategoryTag } from '@/pages/company/newsUi';
 
@@ -453,7 +453,7 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
                   </button>
                 )}
               </div>
-              <p className="mt-1 text-xs text-b2b-muted">{t.fImageHint}</p>
+              <InfoTip label={t.fImage} className="mt-1">{t.fImageHint}</InfoTip>
             </div>
             <div className="grid content-start gap-3 sm:grid-cols-2">
               <Field label={t.fCategory} name="category">
@@ -476,15 +476,15 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
                   </div>
                 </Field>
               </div>
-              <label className="flex cursor-pointer items-start gap-2.5 sm:col-span-2">
-                <input type="checkbox" name="featured" className="mt-0.5 size-4 accent-current" checked={form.featured} onChange={(e) => set({ featured: e.target.checked })} />
-                <span>
+              <div className="flex items-start gap-1.5 sm:col-span-2">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input type="checkbox" name="featured" className="mt-0.5 size-4 accent-current" checked={form.featured} onChange={(e) => set({ featured: e.target.checked })} />
                   <span className="flex items-center gap-1.5 text-sm font-bold">
                     <Star className="size-3.5" /> {t.featured}
                   </span>
-                  <span className="block text-xs text-b2b-muted">{t.featuredHint}</span>
-                </span>
-              </label>
+                </label>
+                <InfoTip label={t.featured}>{t.featuredHint}</InfoTip>
+              </div>
             </div>
           </div>
 

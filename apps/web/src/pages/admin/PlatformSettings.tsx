@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -27,6 +27,7 @@ import {
   Card,
   cx,
   Field,
+  InfoTip,
   Input,
   Modal,
   PageHeader,
@@ -40,6 +41,8 @@ import { ChangeHistory } from "@/components/b2b/ChangeHistory";
 import { QueryState } from "@/components/b2b/common";
 import { fmtSetting } from "@/lib/settingFormat";
 import { DEFAULT_BRAND } from "@/lib/platform";
+import { PLATFORM_GROUPS, isBackupSetting, settingHome } from "@/lib/adminHomes";
+import { SettingsFinder } from "./SettingsFinder";
 import {
   fmtBytes,
   ReadOnlyNote,
@@ -55,19 +58,7 @@ type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 // Grup `access` dikelola di halaman matriks "Peran & Akses" (/admin/platform/roles), bukan form umum.
 // 'access' punya halaman sendiri (Peran & Akses); 'content' (konten landing & logo partner pita kuning) dikelola di Editor Landing.
-/**
- * Grup yang tampil di Platform → Pengaturan: hanya pengaturan tingkat platform. Pengaturan tiap layanan (streaming, live,
- * booking, payout, …) diedit di halaman layanannya sendiri (lib/raveServices.ts), Peran & Akses dan konten landing punya
- * halamannya sendiri — satu pengaturan, satu tempat.
- */
-export const PLATFORM_GROUPS: SettingGroup[] = [
-  "general",
-  "branding",
-  "maintenance",
-  "modules",
-  "security",
-  "storage",
-];
+export { PLATFORM_GROUPS };
 
 /** Nilai server → nilai input (angka & daftar sebagai teks agar bisa diketik bebas). */
 function toInput(def: SettingDef, v: unknown): unknown {
@@ -509,8 +500,18 @@ function SettingControl({
   }
 }
 
+/**
+ * Platform → Pengaturan: hanya grup lintas-platform. Tautan lama `?group=<grup lain>` (mis. storage, security) dialihkan
+ * ke rumahnya; pencarian di atas menemukan setting apa pun dan menautkannya ke rumahnya.
+ */
 export function PlatformSettings() {
-  return <SettingsEditor groups={PLATFORM_GROUPS} />;
+  const [params] = useSearchParams();
+  const g = params.get("group") as SettingGroup | null;
+  if (g && g in SETTING_GROUPS && !PLATFORM_GROUPS.includes(g)) {
+    const first = SETTINGS.find((s) => s.group === g && !(g === "storage" && isBackupSetting(s.key)));
+    if (first) return <Navigate to={settingHome(first).to} replace />;
+  }
+  return <SettingsEditor groups={PLATFORM_GROUPS} aboveGroups={<SettingsFinder />} />;
 }
 
 /**
@@ -524,6 +525,7 @@ export function SettingsEditor({
   subtitle,
   embedded,
   onShowHistory,
+  aboveGroups,
 }: {
   groups: SettingGroup[];
   filter?: (d: SettingDef) => boolean;
@@ -532,6 +534,8 @@ export function SettingsEditor({
   embedded?: boolean;
   /** Tautan "riwayat" per pengaturan. Tanpa ini (embedded) tautannya disembunyikan; halaman induk yang memegang tab Riwayat. */
   onShowHistory?: (key: string) => void;
+  /** Slot di atas daftar grup (mis. pencarian lintas-grup). */
+  aboveGroups?: ReactNode;
 }) {
   const d = useDict("admin");
   const t = d.settings;
@@ -688,6 +692,7 @@ export function SettingsEditor({
   const body = (
     <>
       <ReadOnlyNote>{t.readOnly}</ReadOnlyNote>
+      {aboveGroups}
       <QueryState q={q}>
         <div
           className={cx(
@@ -822,6 +827,11 @@ export function SettingsEditor({
                         <div className="min-w-0">
                           <p className="flex flex-wrap items-center gap-2 font-bold">
                             {def.label}
+                            {def.description && !def.dangerous && (
+                              <InfoTip label={def.label} descId={`desc-${def.key}`}>
+                                {def.description}
+                              </InfoTip>
+                            )}
                             {def.dangerous && (
                               <Badge tone="red">
                                 <AlertTriangle className="size-3" />{" "}
@@ -841,7 +851,7 @@ export function SettingsEditor({
                           <p className="font-mono text-xs text-b2b-muted">
                             {def.key}
                           </p>
-                          {def.description && (
+                          {def.description && def.dangerous && (
                             <p className="mt-1 text-sm text-b2b-muted">
                               {def.description}
                             </p>
@@ -889,7 +899,12 @@ export function SettingsEditor({
                           )}
                         </div>
                       </div>
-                      <div className="min-w-0 xl:pt-0.5">
+                      <div
+                        className="min-w-0 xl:pt-0.5"
+                        role="group"
+                        aria-label={def.label}
+                        aria-describedby={def.description && !def.dangerous ? `desc-${def.key}` : undefined}
+                      >
                         <SettingControl
                           def={def}
                           value={value}

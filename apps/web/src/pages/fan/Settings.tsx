@@ -14,7 +14,7 @@ import { VerificationPanel } from '@/components/fan/VerificationPanel';
 import { OfflineDevices } from '@/components/fan/OfflineDevices';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import { switchLanguage } from '@/components/LanguageSwitch';
-import { Button, confirmDialog, cx, Skeleton, Tabs, toast, useTabParam, type TabDef } from '@/components/ui';
+import { Button, confirmDialog, cx, InfoTip, Skeleton, Tabs, toast, useTabParam, type TabDef } from '@/components/ui';
 import { DEFAULT_SETTINGS_TAB, sectionFromHash, withSettingsTab, SETTINGS_TABS, type SettingsSectionId, type SettingsTab } from '@/lib/settingsTabs';
 import { GS_HIDDEN_KEY, safeGet, safeRemove, safeSet } from '@/lib/storage';
 import { setting, usePlatformConfig } from '@/lib/platform';
@@ -71,20 +71,29 @@ function Section({ id, title, children, tone }: { id: SectionId; title: string; 
 /** Satu baris pengaturan: label + deskripsi di kiri, kontrol di kanan (bertumpuk di panel sempit). */
 function Row({ label, desc, children, keywords, stack, htmlFor, hideLabel }: { label: string; desc?: ReactNode; children?: ReactNode; keywords?: string; stack?: boolean; htmlFor?: string; hideLabel?: boolean }) {
   const q = useContext(QueryCtx);
+  // Deskripsi teks panjang → popup ⓘ; deskripsi berisi tautan/elemen (ReactNode) tetap inline.
+  const tip = typeof desc === 'string' && desc.length >= 18;
   if (!matches(q, label, typeof desc === 'string' ? desc : undefined, keywords)) return null;
   // Label tetap dipakai untuk pencarian, tetapi tidak digambar (isi baris sudah berjudul sendiri).
   if (hideLabel) return <div className="settings-row settings-row--stack">{children}</div>;
   return (
     <div className={cx('settings-row', stack && 'settings-row--stack')}>
       <div className="min-w-0 flex-1">
-        {htmlFor ? (
-          <label htmlFor={htmlFor} className="block font-bold text-white">
-            {label}
-          </label>
-        ) : (
-          <p className="font-bold text-white">{label}</p>
-        )}
-        {desc && <div className="mt-0.5 text-sm leading-snug text-rave-muted">{desc}</div>}
+        <div className="flex items-center gap-1.5">
+          {htmlFor ? (
+            <label htmlFor={htmlFor} className="block font-bold text-white">
+              {label}
+            </label>
+          ) : (
+            <p className="font-bold text-white">{label}</p>
+          )}
+          {tip && (
+            <InfoTip label={label} theme="dark">
+              {desc as string}
+            </InfoTip>
+          )}
+        </div>
+        {desc && !tip && <div className="mt-0.5 text-sm leading-snug text-rave-muted">{desc}</div>}
       </div>
       {children && <div className={cx('shrink-0', stack && 'w-full')}>{children}</div>}
     </div>

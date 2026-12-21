@@ -60,6 +60,7 @@ const common = {
     loadFailed: 'Gagal memuat',
     retry: 'Coba lagi',
     close: 'Tutup',
+    infoTip: (label: string) => `Keterangan: ${label}`,
     confirmKicker: 'Konfirmasi',
     cancel: 'Batal',
   },

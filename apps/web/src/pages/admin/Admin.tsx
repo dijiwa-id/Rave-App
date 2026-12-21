@@ -7,7 +7,7 @@ import { can, isSuperAdmin, useAuth } from '@/stores/auth';
 import { B2BLayout, type B2BNavItem } from '@/layouts/B2BLayout';
 import { api, fmt } from '@/lib/api';
 import { WEB_VERSION } from '@/lib/version';
-import { RAVE_SERVICES, SERVICE_TYPES, serviceHref } from '@/lib/raveServices';
+import { RAVE_SERVICES, serviceHref, type ServiceType } from '@/lib/raveServices';
 import { useDict } from '@/lib/i18n';
 import type { AdminBankAccountRow, AdminPayoutRow, AdminRefundRow, Dispute, Me, MemberType, PayoutStatus, Release, TicketRefundReason } from '@/lib/types';
 import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Tabs, Textarea, toast, useTabParam, type TabChangeOpts } from '@/components/ui';
@@ -47,6 +47,18 @@ export function AdminLayout() {
   // Seksi sidebar = area izin di "Peran & Akses" (ADMIN_PERMISSIONS[*].area): menu & seksi mengikuti izin peran,
   // seksi tanpa item yang boleh dibuka otomatis tersembunyi. Platform & pengaturan layanan khusus Super Admin.
   const area = (p: AdminPermission) => n.areas[ADMIN_PERMISSIONS[p].area as keyof typeof n.areas] ?? ADMIN_PERMISSIONS[p].area;
+  /** Item nav layanan satu jenis; `afterFirst` (mis. Peran & Tim Admin) disisipkan setelah layanan pertama jenis itu. */
+  const serviceNav = (type: ServiceType, afterFirst: AdminNavItem[] = []): AdminNavItem[] => {
+    const items: AdminNavItem[] = RAVE_SERVICES.filter((s) => s.type === type && s.nav !== false).map((s, i) => ({
+      to: serviceHref(s),
+      label: svc.items[s.id as keyof typeof svc.items].name,
+      icon: s.icon,
+      section: i === 0 ? n.serviceTypes[type] : undefined,
+      badge: s.status === 'soon' ? svc.soonBadge : undefined,
+      superOnly: true,
+    }));
+    return [...items.slice(0, 1), ...afterFirst, ...items.slice(1)];
+  };
   const NAV: AdminNavItem[] = [
     { to: '/admin', label: n.dashboard, icon: LayoutDashboard, end: true, section: n.overviewSection },
     // Seksi Konten
@@ -77,20 +89,14 @@ export function AdminLayout() {
     // Platform — tata kelola (khusus Super Admin, tidak dapat didelegasikan).
     { to: '/admin/platform', label: n.platformDashboard, icon: Gauge, end: true, section: n.platformSection, superOnly: true },
     { to: '/admin/platform/settings', label: n.settings, icon: SlidersHorizontal, superOnly: true },
-    { to: '/admin/platform/roles', label: n.roles, icon: KeyRound, superOnly: true },
-    { to: '/admin/platform/admins', label: n.admins, icon: ShieldCheck, superOnly: true },
     { to: '/admin/platform/landing', label: cmsTitle, icon: PanelsTopLeft, superOnly: true },
     // Pengaturan layanan per jenis: siap → grup pengaturannya; belum siap → halaman "Dalam pengembangan" (badge Segera).
-    ...SERVICE_TYPES.flatMap((type) =>
-      RAVE_SERVICES.filter((s) => s.type === type && s.nav !== false).map((s, i) => ({
-        to: serviceHref(s),
-        label: svc.items[s.id as keyof typeof svc.items].name,
-        icon: s.icon,
-        section: i === 0 ? n.serviceTypes[type] : undefined,
-        badge: s.status === 'soon' ? svc.soonBadge : undefined,
-        superOnly: true,
-      })),
-    ),
+    ...(['music', 'event', 'money'] as const).flatMap((type) => serviceNav(type)),
+    // Akun & komunikasi: keamanan/KYC + login sosial, peran, tim admin, dan kanal email/WhatsApp.
+    ...serviceNav('system', [
+      { to: '/admin/platform/roles', label: n.roles, icon: KeyRound, superOnly: true },
+      { to: '/admin/platform/admins', label: n.admins, icon: ShieldCheck, superOnly: true },
+    ]),
     { to: '/admin/platform/storage', label: n.storage, icon: HardDrive, section: n.infraSection, superOnly: true },
     { to: '/admin/platform/backups', label: n.backups, icon: DatabaseBackup, superOnly: true },
     { to: '/admin/platform/integrations', label: n.integrations, icon: PlugZap, superOnly: true },

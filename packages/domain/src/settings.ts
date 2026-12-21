@@ -52,6 +52,7 @@ export const SETTING_GROUPS = {
   general: { label: 'Umum', description: 'Identitas platform, pengumuman, dan registrasi.' },
   branding: { label: 'Branding & Tema', description: 'Logo, ikon/favicon, font primer, dan tema terang/gelap dasbor (Studio, Promotor Hub, Back Office).' },
   content: { label: 'Konten Landing', description: 'Konten halaman publik yang dikelola tanpa deploy lewat Editor Landing (Platform → Editor Landing): section, slogan & logo partner pita kuning.' },
+  feed: { label: 'Feed Aktivitas', description: 'Tab Feed aplikasi (GET /v1/feed): lama cache dan berapa lama siaran selesai tetap muncul.' },
   maintenance: { label: 'Pemeliharaan', description: 'Mode pemeliharaan ditegakkan di API Gateway.' },
   modules: { label: 'Modul & Fitur', description: 'Nyalakan/matikan modul tanpa deploy (feature flag).' },
   podcast: { label: 'Podcaster', description: 'Siapa yang boleh menerbitkan podcast & audio fiksi, moderasi episode, batas, episode Premium, dan embed iframe dari platform lain.' },
@@ -82,7 +83,7 @@ export const SETTING_GROUPS = {
   streaming: { label: 'Streaming', description: 'Pratinjau, kualitas audio, dan anti-fraud (§6.3, REQ-ADM-03).' },
   security: { label: 'Keamanan', description: 'OTP, rate limit, dan MFA (§11.5).' },
   observability: { label: 'Observabilitas', description: 'Telemetri dari browser (web-vitals & error) yang masuk ke metrik internal dan pelapor error. Mati bawaan; tanpa data pribadi (rute berpola, tanpa query/token/email).' },
-  storage: { label: 'Storage & Retensi', description: 'Upload, kuota, retensi data, dan backup (§9 durabilitas).' },
+  storage: { label: 'Storage & Retensi', description: 'Ambang disk, kuota, dan retensi data (event bus, idempotency) — §9 durabilitas. Batas & tipe file unggahan diatur di layanan Upload; jadwal & retensi cadangan di Infrastruktur → Backup.' },
   access: { label: 'Peran & Akses', description: 'Izin back office per peran admin. Platform (pengaturan, storage, backup, event bus, tim admin) selalu khusus Super Admin.' },
 } as const;
 export type SettingGroup = keyof typeof SETTING_GROUPS;
@@ -165,8 +166,8 @@ export const SETTINGS: SettingDef[] = [
   },
 
   // ---- Feed aktivitas (GET /v1/feed, docs/adr/0007) ----
-  { key: 'feed.cache_seconds', group: 'content', label: 'Cache feed', description: 'Lama hasil feed aktivitas (tab Feed aplikasi) disimpan di server sebelum dihitung ulang. 0 = tanpa cache. Berlaku tanpa restart.', type: 'number', default: 30, min: 0, max: 300, unit: 'detik', consumers: ['platform'] },
-  { key: 'feed.live_recent_days', group: 'content', label: 'Siaran selesai di feed', description: 'Siaran publik yang sudah berakhir tetap muncul di feed selama ini. 0 = hanya siaran yang sedang mengudara.', type: 'number', default: 7, min: 0, max: 60, unit: 'hari', consumers: ['live'] },
+  { key: 'feed.cache_seconds', group: 'feed', label: 'Cache feed', description: 'Lama hasil feed aktivitas (tab Feed aplikasi) disimpan di server sebelum dihitung ulang. 0 = tanpa cache. Berlaku tanpa restart.', type: 'number', default: 30, min: 0, max: 300, unit: 'detik', consumers: ['platform'] },
+  { key: 'feed.live_recent_days', group: 'feed', label: 'Siaran selesai di feed', description: 'Siaran publik yang sudah berakhir tetap muncul di feed selama ini. 0 = hanya siaran yang sedang mengudara.', type: 'number', default: 7, min: 0, max: 60, unit: 'hari', consumers: ['live'] },
 
   // ---- Branding & Tema ----
   {

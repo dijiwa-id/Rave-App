@@ -8,7 +8,7 @@ import { fmtSize, useAppDownloads } from '@/lib/appDownloads';
 import { useDict } from '@/lib/i18n';
 import { hasRole, isSuperAdmin, useAuth } from '@/stores/auth';
 import { RaveLogo } from '@/components/ui/RaveLogo';
-import { cx } from '@/components/ui';
+import { cx, TooltipHost } from '@/components/ui';
 import { usePlayer } from '@/stores/player';
 import { usePrefs } from '@/stores/prefs';
 import { PlatformBanner } from '@/components/PlatformBanner';
@@ -566,6 +566,8 @@ export function FanLayout() {
             </div>
           </main>
           {/* Jeda iklan tier Gratis — menutupi kanvas, pemutar tetap terlihat (docs/API.md §11) */}
+          {/* Tooltip ikon hanya di halaman akun/pengaturan fan (bukan pemutar/penjelajahan). */}
+          <TooltipHost enabled={/^\/app\/(settings|notifications|tickets)/.test(loc.pathname)} />
           <AdBreakOverlay />
           {showRight && !docked && (
             <>

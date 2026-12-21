@@ -6,7 +6,7 @@ import { useDict } from '@/lib/i18n';
 import type { Me, VerificationState } from '@/lib/types';
 import { IMAGE_ACCEPT, uploadFile } from '@/lib/upload';
 import { useAuth } from '@/stores/auth';
-import { Button, cx, toast } from '@/components/ui';
+import { Button, cx, InfoTip, toast } from '@/components/ui';
 import { VerifiedBadge, VerifiedStamp } from '@/components/ui/VerifiedBadge';
 
 const CITIES = ['Jakarta', 'Bandung', 'Yogyakarta', 'Surabaya', 'Malang', 'Bali', 'Medan', 'Semarang', 'Makassar', 'Solo', 'Palembang', 'Lainnya'];
@@ -284,8 +284,12 @@ function AvatarField({ onChange }: { onChange: (me: Me) => void }) {
         {user?.verified && <VerifiedBadge size={24} className="absolute right-0 bottom-0" />}
       </span>
       <div>
-        <p className="font-bold text-white">{s.avatar}</p>
-        <p className="text-xs text-rave-muted">{s.avatarHint}</p>
+        <p className="flex items-center gap-1.5 font-bold text-white">
+          {s.avatar}
+          <InfoTip label={s.avatar} theme="dark">
+            {s.avatarHint}
+          </InfoTip>
+        </p>
         <div className="mt-2 flex gap-2">
           <Button size="sm" variant="white" loading={busy} onClick={() => input.current?.click()}>
             <ImagePlus /> {busy ? s.uploading : s.upload}

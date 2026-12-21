@@ -6,7 +6,7 @@ import { api, fmt } from '@/lib/api';
 import { uploadFile } from '@/lib/upload';
 import { useDict } from '@/lib/i18n';
 import type { EpisodeEmbed, OrgClaim } from '@/lib/types';
-import { Badge, Button, confirmDialog, cx, Field, Input, Modal, PageHeader, Select, Textarea, toast } from '@/components/ui';
+import { Badge, Button, confirmDialog, cx, Field, InfoTip, Input, Modal, PageHeader, Select, Textarea, toast } from '@/components/ui';
 import { Empty, QueryState, useCurrentArtist } from '@/components/b2b/common';
 import { EmbedPlayer, EMBED_LABEL } from '@/components/podcast/EmbedPlayer';
 
@@ -240,7 +240,7 @@ function ShowModal({ org, policy, show, onClose, onSaved }: { org: OrgClaim; pol
               }}
             />
           </label>
-          <p className="mt-1 text-xs text-b2b-muted">{t.coverHint(policy.cover_min_px)}</p>
+          <InfoTip label={t.uploadCover} className="mt-1">{t.coverHint(policy.cover_min_px)}</InfoTip>
         </div>
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">

@@ -5,7 +5,10 @@ import { dict, useDict } from '@/lib/i18n';
 import { create } from 'zustand';
 
 import { cx } from './cx';
+import { InfoTip } from './InfoTip';
 export { cx };
+export { InfoTip } from './InfoTip';
+export { TooltipHost } from './Tooltip';
 export { Tabs, useTabParam, type TabChangeOpts, type TabDef } from './Tabs';
 
 // ---------- Button ----------
@@ -70,11 +73,23 @@ const fieldBase = (theme: 'dark' | 'light' = 'light') =>
     ? 'w-full rounded-none border border-[#727272] bg-[#181818] px-3.5 py-3 text-white placeholder:text-rave-subtle focus:border-white focus:outline-none'
     : 'w-full rounded-none border-2 border-b2b-ink/50 bg-b2b-card px-3.5 py-2.5 text-b2b-ink transition hover:border-b2b-ink/75 placeholder:text-b2b-muted focus:border-b2b-ink focus:shadow-[3px_3px_0_var(--color-rave-mustard)] focus:outline-none';
 
-export function Label({ children, hint, theme = 'light' }: { children: ReactNode; hint?: string } & Theme) {
+/** `hintMode="auto"` (bawaan): keterangan panjang jadi popup ⓘ di samping label, yang pendek tetap inline; `"tip"`/`"inline"` memaksa. */
+type HintMode = 'auto' | 'tip' | 'inline';
+/** Keterangan pendek ("opsional", "WIB", "12/80") tetap teks biasa — ikon ⓘ hanya untuk keterangan yang benar-benar menjelaskan. */
+const TIP_MIN_LEN = 18;
+const asTip = (hint: string | undefined, mode: HintMode) => !!hint && (mode === 'tip' || (mode === 'auto' && hint.length >= TIP_MIN_LEN));
+export function Label({ children, hint, theme = 'light', hintMode = 'auto', hintId }: { children: ReactNode; hint?: string; hintMode?: HintMode; hintId?: string } & Theme) {
+  const text = typeof children === 'string' ? children : '';
+  const autoId = useId();
   return (
     <span className={cx('mb-1.5 block text-sm font-bold', theme === 'dark' ? 'text-white' : 'text-b2b-ink')}>
       {children}
-      {hint && <span className={cx('ml-2 font-normal', theme === 'dark' ? 'text-rave-muted' : 'text-b2b-muted')}>{hint}</span>}
+      {hint && !asTip(hint, hintMode) && <span className={cx('ml-2 font-normal', theme === 'dark' ? 'text-rave-muted' : 'text-b2b-muted')}>{hint}</span>}
+      {hint && asTip(hint, hintMode) && (
+        <InfoTip label={text} descId={hintId ?? autoId} theme={theme} className="ml-1.5">
+          {hint}
+        </InfoTip>
+      )}
     </span>
   );
 }
@@ -92,8 +107,9 @@ function isFormControl(el: ReactElement): boolean {
   return el.type === 'input' || el.type === 'select' || el.type === 'textarea' || el.type === Input || el.type === Select || el.type === Textarea;
 }
 
-export function Field({ label, hint, error, name, children, theme = 'light' }: { label: string; hint?: string; error?: string; name?: string; children: ReactNode } & Theme) {
+export function Field({ label, hint, hintMode = 'auto', error, name, children, theme = 'light' }: { label: string; hint?: string; hintMode?: HintMode; error?: string; name?: string; children: ReactNode } & Theme) {
   const errId = useId();
+  const hintId = useId();
   const autoId = useId();
   // Tautan eksplisit label↔kontrol (htmlFor/id) + name untuk autofill & teknologi bantu. Hanya untuk kontrol tunggal yang
   // pasti meneruskan id ke DOM; selain itu label tetap membungkus kontrolnya (asosiasi implisit) tanpa htmlFor yatim.
@@ -108,23 +124,55 @@ export function Field({ label, hint, error, name, children, theme = 'light' }: {
       if (name && single.props.name === undefined) extra.name = name;
     }
     // Galat ditautkan ke kontrol (aria-invalid + aria-describedby) agar dibacakan pembaca layar, bukan hanya berwarna merah.
-    if (error) {
-      extra['aria-invalid'] = true;
-      extra['aria-describedby'] = [single.props['aria-describedby'], errId].filter(Boolean).join(' ');
+    const tip = asTip(hint, hintMode);
+    if (error || tip) {
+      if (error) extra['aria-invalid'] = true;
+      extra['aria-describedby'] = [single.props['aria-describedby'], tip ? hintId : null, error ? errId : null].filter(Boolean).join(' ');
     }
     if (Object.keys(extra).length) control = cloneElement(single, extra);
   }
+  const errNode = error && (
+    <span id={errId} className={cx('mt-1 block text-xs font-semibold', theme === 'dark' ? 'text-red-400' : 'text-red-700')}>
+      {error}
+    </span>
+  );
+  // Kontrol tunggal + keterangan popup: label & ⓘ bersebelahan (ⓘ di luar <label> agar tidak mencemari nama kontrol).
+  if (asTip(hint, hintMode) && isControl) {
+    return (
+      <div className="block">
+        <div className={cx('mb-1.5 flex items-center gap-1.5 text-sm font-bold', theme === 'dark' ? 'text-white' : 'text-b2b-ink')}>
+          <label htmlFor={controlId}>{label}</label>
+          <InfoTip label={label} descId={hintId} theme={theme}>
+            {hint}
+          </InfoTip>
+        </div>
+        {control}
+        {errNode}
+      </div>
+    );
+  }
+  // Beberapa kontrol + keterangan popup: grup berlabel; ⓘ tetap di luar <label> (tidak mencemari nama kontrol).
+  if (asTip(hint, hintMode)) {
+    return (
+      <div className="block" role="group" aria-labelledby={`${hintId}-lbl`} aria-describedby={hintId}>
+        <div className={cx('mb-1.5 flex items-center gap-1.5 text-sm font-bold', theme === 'dark' ? 'text-white' : 'text-b2b-ink')}>
+          <span id={`${hintId}-lbl`}>{label}</span>
+          <InfoTip label={label} descId={hintId} theme={theme}>
+            {hint}
+          </InfoTip>
+        </div>
+        {control}
+        {errNode}
+      </div>
+    );
+  }
   return (
     <label className="block" htmlFor={controlId}>
-      <Label hint={hint} theme={theme}>
+      <Label hint={hint} hintMode={hintMode} hintId={hintId} theme={theme}>
         {label}
       </Label>
       {control}
-      {error && (
-        <span id={errId} className={cx('mt-1 block text-xs font-semibold', theme === 'dark' ? 'text-red-400' : 'text-red-700')}>
-          {error}
-        </span>
-      )}
+      {errNode}
     </label>
   );
 }

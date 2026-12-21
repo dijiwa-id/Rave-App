@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
-import { AudioWaveform, BadgeCheck, CalendarCheck, Coins, Crown, Download, FileSignature, Headphones, Megaphone, Mic, Radio, Scale, Share2, Ticket, UploadCloud, Wallet } from 'lucide-react';
+import { AudioWaveform, BadgeCheck, CalendarCheck, Coins, Crown, Download, FileSignature, Headphones, Megaphone, Mic, Radio, Scale, Share2, ShieldCheck, Ticket, UploadCloud, Wallet, BellRing } from 'lucide-react';
 import type { SettingGroup } from '@rave/domain/settings';
+import type { IntegrationKind } from '@rave/domain/integrations';
 
 /**
  * Layanan RAVE di menu Super Admin ("Pengaturan Layanan"). `ready` → membuka grup pengaturannya di Platform → Pengaturan;
@@ -9,8 +10,8 @@ import type { SettingGroup } from '@rave/domain/settings';
  */
 export type ServiceStatus = 'ready' | 'soon';
 /** Jenis layanan — pengelompokan di sidebar Super Admin. */
-export type ServiceType = 'music' | 'event' | 'money';
-export const SERVICE_TYPES: ServiceType[] = ['music', 'event', 'money'];
+export type ServiceType = 'music' | 'event' | 'money' | 'system';
+export const SERVICE_TYPES: ServiceType[] = ['music', 'event', 'money', 'system'];
 export interface RaveService {
   id: string;
   icon: ComponentType<{ className?: string }>;
@@ -18,6 +19,8 @@ export interface RaveService {
   type: ServiceType;
   /** Grup pengaturan registri (@rave/domain/settings) yang diedit di halaman layanan ini — tiap grup hanya di satu layanan. */
   groups: SettingGroup[];
+  /** Integrasi pihak ketiga yang dikelola di tab "Integrasi" halaman layanan ini — tiap jenis hanya di satu layanan. */
+  integrations?: IntegrationKind[];
   /** Batasi kunci dalam grup (mis. RAVE Pro & unduhan offline berbagi grup subscription). */
   keys?: (key: string) => boolean;
   /**
@@ -52,11 +55,14 @@ export const RAVE_SERVICES: RaveService[] = [
   { id: 'ticketing', report: true, type: 'event', icon: Ticket, status: 'ready', groups: ['refund', 'ticketing'] },
   // Monetisasi — pengaturan Iklan dibuka dari Iklan → Kebijakan (tidak diduplikasi di sidebar).
   { id: 'ads', type: 'money', icon: Megaphone, status: 'ready', groups: ['ads'], nav: false },
-  { id: 'finance', type: 'money', icon: Scale, status: 'ready', groups: ['finance'] },
+  { id: 'finance', type: 'money', icon: Scale, status: 'ready', groups: ['finance'], integrations: ['payment'] },
   { id: 'payout', report: true, type: 'money', icon: Wallet, status: 'ready', groups: ['payout'] },
   // Premium fan (docs/API.md §6c): laporan dari finance (MRR, pelanggan per paket, konversi masa coba, churn, antrean pelajar).
   { id: 'subscription', report: true, reportId: 'premium', type: 'money', icon: Crown, status: 'ready', groups: ['subscription'], keys: (k) => !isPro(k) && !isDownload(k) },
   { id: 'pro', report: true, type: 'money', icon: BadgeCheck, status: 'ready', groups: ['subscription'], keys: isPro },
+  // Akun & komunikasi — keamanan/KYC + login sosial, dan kanal pesan (email & WhatsApp).
+  { id: 'security', type: 'system', icon: ShieldCheck, status: 'ready', groups: ['security', 'kyc'], integrations: ['social'] },
+  { id: 'notifications', type: 'system', icon: BellRing, status: 'ready', groups: [], integrations: ['email', 'whatsapp'] },
 ];
 
 export const serviceHref = (s: RaveService | string) => `/admin/platform/services/${typeof s === 'string' ? s : s.id}`;

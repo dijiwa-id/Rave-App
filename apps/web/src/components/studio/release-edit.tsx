@@ -86,7 +86,7 @@ export function ChangeRequestEditor({ r, onDone }: { r: Release; onDone: () => v
           <Field label={t.labelOptional}>
             <Input maxLength={120} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
           </Field>
-          <Field label={t.releaseDate} hint={scheduled ? undefined : t.dateLocked}>
+          <Field label={t.releaseDate} hint={scheduled ? undefined : t.dateLocked} hintMode="inline">
             <Input type="date" disabled={!scheduled} min={scheduled ? todayWib() : undefined} value={f.release_date} onChange={(e) => setF({ ...f, release_date: e.target.value })} />
           </Field>
           <label className="flex items-center gap-2 self-end pb-2 text-sm font-bold">
