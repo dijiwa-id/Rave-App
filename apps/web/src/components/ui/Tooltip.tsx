@@ -49,6 +49,8 @@ export function TooltipHost({ enabled = true, theme = 'light' }: { enabled?: boo
       const hit = target instanceof Element ? tooltipText(target) : null;
       if (!hit) return hide();
       if (current.current === hit.anchor) return;
+      // Hindari dobel dengan tooltip bawaan browser: nama aksesibel sudah dari aria-label.
+      if (hit.anchor.hasAttribute('title') && hit.anchor.hasAttribute('aria-label')) hit.anchor.removeAttribute('title');
       hide();
       current.current = hit.anchor;
       timer.current = setTimeout(() => setTip({ text: hit.text, rect: hit.anchor.getBoundingClientRect() }), delay);
