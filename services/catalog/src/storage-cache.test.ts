@@ -172,4 +172,51 @@ describe('eviction cache lokal', () => {
     expect(r.evicted).toBe(0);
     expect(existsSync(join(d, 'x.bin'))).toBe(true);
   });
+  it('nama aneh (titik di depan, spasi, unicode, tanpa ekstensi) & berkas sudah ≤ batas: tidak pernah dievict', async () => {
+    const { d, f } = setup();
+    for (const n of ['.hidden', 'spasi file.bin', 'lagu é.bin', 'a+b.bin']) f(n, 1024, 300);
+    f('ok.bin', 1024, 300);
+    const r = await evictLocalCache({ dir: d, maxBytes: 1, minAgeMs: 60_000 });
+    // hanya nama sah (SAFE_NAME) yang boleh jadi kandidat
+    expect(readdirSync(d).sort()).toEqual(['.hidden', 'a+b.bin', 'lagu é.bin', 'spasi file.bin']);
+    expect(r.evicted).toBe(1);
+    const r2 = await evictLocalCache({ dir: d, maxBytes: 1024 * 1024, minAgeMs: 60_000 });
+    expect(r2.evicted).toBe(0); // di bawah batas → no-op
+  });
+
+  it('HEAD null (tidak ada di bucket) & tanpa store (driver local) → tidak ada yang dihapus; berkas persis di batas minAge ikut aman', async () => {
+    const { d, f } = setup();
+    f('solo.bin', 1024, 300, false);
+    expect((await evictLocalCache({ dir: d, maxBytes: 1, minAgeMs: 60_000, store: { head: async () => null } })).evicted).toBe(0);
+    expect((await evictLocalCache({ dir: d, maxBytes: 1, minAgeMs: 60_000, store: null })).evicted).toBe(0);
+    const now = Date.now();
+    f('edge.bin', 1024, 5);
+    expect((await evictLocalCache({ dir: d, maxBytes: 1, minAgeMs: 10 * 60_000, now })).evicted).toBe(0); // 5 mnt < 10 mnt
+    expect(existsSync(join(d, 'edge.bin'))).toBe(true);
+  });
+
+  it('flag menyala + driver s3: job benar-benar menghapus berkas lama yang terkonfirmasi; ensureLocal mengunduh ulang sesudahnya', async () => {
+    process.env.UPLOAD_CACHE_EVICT = '1';
+    process.env.UPLOAD_CACHE_MAX_MB = '64';
+    process.env.UPLOAD_CACHE_MIN_AGE_MIN = '1';
+    try {
+      expect(cacheEvictionEnabled()).toBe(true);
+      const MB = 1024 * 1024;
+      put('big1.bin', Buffer.alloc(40 * MB, 1));
+      put('big2.bin', Buffer.alloc(40 * MB, 2));
+      expect(await ensureLocal('big1.bin')).toBe(true);
+      expect(await ensureLocal('big2.bin')).toBe(true);
+      age('big1.bin', 600);
+      age('big2.bin', 300);
+      await cacheEvictionJob.run({ log } as any);
+      expect(existsSync(join(DIR, 'big1.bin'))).toBe(false);
+      expect(existsSync(join(DIR, 'big2.bin'))).toBe(true);
+      expect(await ensureLocal('big1.bin')).toBe(true); // unduh ulang
+      expect(existsSync(join(DIR, 'big1.bin'))).toBe(true);
+    } finally {
+      delete process.env.UPLOAD_CACHE_EVICT;
+      delete process.env.UPLOAD_CACHE_MAX_MB;
+      delete process.env.UPLOAD_CACHE_MIN_AGE_MIN;
+    }
+  });
 });
