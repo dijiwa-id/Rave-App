@@ -9,7 +9,7 @@ import { callService } from './helpers.js';
  * gateway) dengan cache singkat. Bila belum diatur di dasbor → `null` → pemanggil memakai env (perilaku lama).
  */
 
-export type IntegrationKind = 'email' | 'whatsapp' | 'payment' | 'social';
+export type IntegrationKind = 'email' | 'whatsapp' | 'payment' | 'social' | 'storage';
 
 export interface IntegrationConfig {
   kind: IntegrationKind;
@@ -59,6 +59,12 @@ export function setIntegrationLoader(fn: typeof localLoader) {
 export function invalidateIntegration(kind?: IntegrationKind) {
   if (kind) cache.delete(kind);
   else cache.clear();
+}
+
+/** Seperti `getIntegration` tetapi melempar bila platform tak terjangkau (dipakai resolver storage saat start untuk membedakan "belum diatur" dari "tak terjangkau"). Tanpa cache. */
+export async function fetchIntegrationStrict(kind: IntegrationKind): Promise<IntegrationConfig | null> {
+  if (localLoader) return localLoader(kind);
+  return (await callService<{ integration: IntegrationConfig | null }>(callerName, 'platform', `/internal/integrations/${kind}`)).integration ?? null;
 }
 
 /**

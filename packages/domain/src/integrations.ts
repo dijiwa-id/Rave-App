@@ -4,8 +4,8 @@
  * (EMAIL_FROM, RESEND_API_KEY, MIDTRANS_SERVER_KEY, …) sehingga konfigurasi dasbor dan env saling menggantikan.
  */
 
-export type IntegrationKind = 'email' | 'whatsapp' | 'payment' | 'social';
-export const INTEGRATION_KINDS: IntegrationKind[] = ['email', 'whatsapp', 'payment', 'social'];
+export type IntegrationKind = 'email' | 'whatsapp' | 'payment' | 'social' | 'storage';
+export const INTEGRATION_KINDS: IntegrationKind[] = ['email', 'whatsapp', 'payment', 'social', 'storage'];
 
 export interface IntegrationField {
   key: string;
@@ -139,6 +139,34 @@ export const INTEGRATION_PROVIDERS: Record<IntegrationKind, Record<string, Integ
       ],
     },
   },
+  storage: {
+    local: { label: 'Disk server (bawaan)', description: 'Berkas disimpan di volume server (UPLOAD_DIR / INVOICE_DIR). Tanpa bucket.', fields: [], inert: true },
+    s3: {
+      label: 'S3-compatible (R2, AWS S3, MinIO, Dahono, dll.)',
+      description:
+        'Bucket object storage berprotokol S3 (SigV4). Netral vendor: cukup endpoint + kunci. Bucket harus privat. Perubahan baru berlaku setelah catalog & finance di-restart; berkas lama TIDAK dipindah otomatis (ikuti daftar langkah migrasi).',
+      fields: [
+        { key: 'S3_ENDPOINT', label: 'Endpoint', type: 'url', required: true, placeholder: 'https://s3.example.id', hint: 'Alamat API S3 vendor (bukan alamat konsol). Produksi wajib https dan host publik.' },
+        { key: 'S3_BUCKET', label: 'Bucket', type: 'text', required: true, placeholder: 'rave-media', hint: 'Bucket PRIVAT. Huruf kecil, angka, titik, strip (3-63 karakter).' },
+        { key: 'S3_REGION', label: 'Region', type: 'text', default: 'auto', placeholder: 'auto', hint: 'R2/Dahono: auto; AWS: region sebenarnya (mis. ap-southeast-3). Ikut ditandatangani — harus cocok dengan vendor.' },
+        { key: 'S3_ACCESS_KEY_ID', label: 'Access key ID', type: 'text', required: true, hint: 'Kunci khusus aplikasi: hanya Get/Put/Delete/Head pada bucket ini.' },
+        { key: 'S3_SECRET_ACCESS_KEY', label: 'Secret access key', type: 'secret', required: true },
+        { key: 'S3_PUBLIC_ENDPOINT', label: 'Endpoint publik (opsional)', type: 'url', placeholder: 'https://s3.example.id', hint: 'Hanya bila alamat yang dijangkau peramban (untuk unggah langsung) berbeda dari endpoint server.' },
+        {
+          key: 'S3_PATH_STYLE',
+          label: 'Gaya alamat',
+          type: 'select',
+          default: '1',
+          options: [
+            { value: '1', label: 'Path-style (host/bucket/objek) — bawaan, wajib untuk MinIO' },
+            { value: '0', label: 'Virtual-hosted (bucket.host/objek)' },
+          ],
+          hint: 'Bila uji gagal dengan SignatureDoesNotMatch/NoSuchBucket, coba gaya satunya.',
+        },
+        { key: 'S3_PRESIGN_TTL_S', label: 'Umur URL unggah (detik)', type: 'text', default: '900', placeholder: '900', hint: '60-3600.' },
+      ],
+    },
+  },
   payment: {
     sandbox: { label: 'Sandbox (simulasi)', description: 'Tidak ada uang yang berpindah. Simulasi bayar hanya tersedia di development.', fields: [], inert: true },
     midtrans: {
@@ -165,7 +193,7 @@ export const INTEGRATION_PROVIDERS: Record<IntegrationKind, Record<string, Integ
   },
 };
 
-export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { email: 'Email (OTP & notifikasi)', whatsapp: 'WhatsApp (OTP & notifikasi)', payment: 'Payment gateway', social: 'Login sosial (Google, Facebook, Apple)' };
+export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { email: 'Email (OTP & notifikasi)', whatsapp: 'WhatsApp (OTP & notifikasi)', payment: 'Payment gateway', social: 'Login sosial (Google, Facebook, Apple)', storage: 'Penyimpanan berkas (S3 bucket)' };
 
 /** Provider login sosial & field kredensial wajibnya (provider aktif bila semua field ini terisi). */
 export type SocialProvider = 'google' | 'facebook' | 'apple';
@@ -219,6 +247,17 @@ export function validateIntegration(kind: IntegrationKind, provider: string, con
     for (const k of ['WA_OTP_TEMPLATE', 'WA_NOTIFY_TEMPLATE'])
       if (config[k] && !/^[a-z0-9_]{1,512}$/.test(config[k]!)) errors.push({ path: k, message: 'Nama templat: huruf kecil, angka, dan garis bawah saja' });
     if (config.WA_TEMPLATE_LANG_EN && !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(config.WA_TEMPLATE_LANG_EN)) errors.push({ path: 'WA_TEMPLATE_LANG_EN', message: 'Kode bahasa Meta, mis. en atau en_US' });
+  }
+  if (kind === 'storage' && provider === 's3') {
+    if (config.S3_BUCKET && !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.S3_BUCKET)) errors.push({ path: 'S3_BUCKET', message: 'Nama bucket tidak valid (3-63 karakter: huruf kecil, angka, titik, strip)' });
+    if (config.S3_REGION && !/^[A-Za-z0-9-]{2,40}$/.test(config.S3_REGION)) errors.push({ path: 'S3_REGION', message: 'Region tidak valid (mis. auto, ap-southeast-3)' });
+    if (config.S3_ACCESS_KEY_ID && !/^[\x21-\x7e]{3,128}$/.test(config.S3_ACCESS_KEY_ID)) errors.push({ path: 'S3_ACCESS_KEY_ID', message: 'Access key ID tidak valid' });
+    if (config.S3_PRESIGN_TTL_S) {
+      const n = Number(config.S3_PRESIGN_TTL_S);
+      if (!/^\d+$/.test(config.S3_PRESIGN_TTL_S) || n < 60 || n > 3600) errors.push({ path: 'S3_PRESIGN_TTL_S', message: 'Umur URL unggah harus 60-3600 detik' });
+    }
+    for (const k of ['S3_ENDPOINT', 'S3_PUBLIC_ENDPOINT'])
+      if (config[k] && /^https?:\/\/[^/]*@/i.test(config[k]!)) errors.push({ path: k, message: 'URL tidak boleh memuat user:password' });
   }
   if (kind === 'email' && config.EMAIL_FROM && !/[^\s@<]+@[^\s@>]+\.[^\s@>]+/.test(config.EMAIL_FROM)) errors.push({ path: 'EMAIL_FROM', message: 'Alamat pengirim harus memuat email, mis. RAVE <no-reply@rave.id>' });
   return errors;

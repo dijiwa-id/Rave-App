@@ -18,6 +18,9 @@
   (+ `S3_REGION`, `S3_PUBLIC_ENDPOINT`, `S3_PATH_STYLE`, `S3_PRESIGN_TTL_S`). Salah konfigurasi → service gagal start (gagal-tertutup);
   produksi wajib `https://`.
 
+### Konfigurasi via dasbor (2026-12-21)
+Kind integrasi `storage` (Platform → Integrasi; provider `local` | `s3`) menggantikan env bila diatur; field = nama env `S3_*`. catalog & finance membaca SEKALI saat start (dasbor > env; platform tak terjangkau → env + peringatan) — **tidak ada hot-swap driver** karena berisiko memecah data (berkas terbelah antara disk dan bucket); perubahan berlaku setelah restart, dan pergantian driver menampilkan daftar langkah migrasi (`storage:migrate` / `storage:hydrate`) tanpa menjalankannya otomatis. Platform tak terjangkau saat start dibedakan per lingkungan: dev → fallback env + peringatan; produksi → retry ±60 dtk (backoff) lalu gagal start (restart policy mengulang) karena driver tebakan dapat memecah data, dengan pengecualian darurat `STORAGE_ALLOW_ENV_FALLBACK=1` (peringatan keras, `fallback_reason` tetap terisi). Uji koneksi = probe PUT/HEAD/GET/DELETE di `_rave-probe/` + cek presign. Vendor tetap tidak dikunci: pemilik berencana memakai Dahono (region Jakarta, `auto` diterima) — data di Jakarta tetap di Indonesia sehingga tidak memicu transfer lintas negara UU PDP Pasal 56; path-style dan kecocokan `content-length` bertanda tangan tetap diverifikasi lewat uji koneksi dan satu uji bucket nyata sebelum aktivasi.
+
 ### Alur upload (driver s3)
 1. `POST /v1/studio/uploads` (validasi kebijakan/kuota tidak berubah) → respons tetap berisi `upload_url` (PUT lewat server, kompatibel
    dengan klien lama) **ditambah** `direct { method, url, headers, expires_in, complete_url }`: presigned PUT ke kunci
@@ -92,6 +95,9 @@ lokal/Indonesia. Kode saat ini belum memisahkan avatar; pemisahan per-purpose ja
 5. Backup: salinan bucket ke vendor/akun kedua (versioning + object lock); `backup-offsite` tidak lagi menyalin volume `storage` untuk berkas
    yang sudah di bucket; update `backup-drill` dan RPO/RTO.
 6. CORS bucket untuk origin web (PUT dari peramban), alert kuota/biaya, `prod-preflight` memeriksa S3 (HEAD bucket + uji tulis/hapus).
+
+
+**Kemajuan (2026-12-21, #38 — konfigurasi lewat dasbor, vendor Dahono):** driver dan kredensial S3 kini dapat diatur Super Admin di Platform → Integrasi → Penyimpanan (dasbor > env, berlaku setelah restart, tanpa hot-swap), lengkap dengan uji koneksi nyata dan checklist migrasi; pemilik memilih Dahono (region Jakarta/`auto`). Menambah butir 6 sebagian (uji tulis/hapus dari dasbor); butir 4 (CDN) dan 5 (backup bucket) belum.
 
 ## Konsekuensi
 - (+) Upload besar tidak lagi terkena batas Cloudflare; RAM/bandwidth catalog bebas dari upload besar; disk tidak lagi satu-satunya salinan.

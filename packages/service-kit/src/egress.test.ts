@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertPublicRelay, isPrivateIp, relayUrlProblem } from './egress.js';
+import { assertPublicRelay, guardedLookup, isPrivateIp, relayUrlProblem } from './egress.js';
 import { maskSecret } from './integrations.js';
 
 describe('pagar SSRF relay', () => {
@@ -31,5 +31,19 @@ describe('maskSecret', () => {
     expect(maskSecret('123456')).toBe('••••');
     expect(maskSecret('')).toBeNull();
     expect(maskSecret(undefined)).toBeNull();
+  });
+});
+
+describe('pagar SSRF: bentuk IPv6 alternatif & resolusi saat connect (Refs #38)', () => {
+  it('IPv4 tersemat dalam IPv6 (hex-mapped, SIIT, NAT64, 6to4, compatible) dikenali privat', () => {
+    // URL WHATWG menormalkan [::ffff:169.254.169.254] → [::ffff:a9fe:a9fe]; bentuk ini sebelumnya lolos.
+    for (const ip of ['::ffff:a9fe:a9fe', '::ffff:7f00:1', '::7f00:1', '::127.0.0.1', '::ffff:0:a00:1', '64:ff9b::a9fe:a9fe', '2002:7f00:1::', '2001::1', 'fec0::1', '0:0:0:0:0:0:0:1'])
+      expect(isPrivateIp(ip), ip).toBe(true);
+    for (const ip of ['::ffff:808:808', '64:ff9b::808:808', '2002:808:808::1', '2606:4700::1111', '2a00:1450::1']) expect(isPrivateIp(ip), ip).toBe(false);
+    expect(relayUrlProblem('https://[::ffff:169.254.169.254]/latest', true)).not.toBeNull();
+  });
+  it('guardedLookup menolak nama yang me-resolve ke loopback (cek & koneksi memakai resolusi yang sama)', async () => {
+    const r = await new Promise<any>((res) => guardedLookup('localhost', { all: true }, (err: any, addrs: any) => res({ err, addrs })));
+    expect(r.err?.code).toBe('EPRIVATEADDR');
   });
 });

@@ -1,10 +1,12 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { constants as fsConst, createReadStream, createWriteStream } from 'node:fs';
 import { open, rename, rm, stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import type { Readable } from 'node:stream';
 import { bumpCounter } from './metrics.js';
+import { isIP } from 'node:net';
+import { guardedLookup, isPrivateIp } from './egress.js';
 import { pipeline } from 'node:stream/promises';
 
 /**
@@ -24,6 +26,10 @@ export interface S3Config {
   /** path-style (`host/bucket/key`, bawaan; wajib utk MinIO) atau virtual-hosted (`bucket.host/key`). */
   pathStyle?: boolean;
   presignTtlS?: number;
+  /** Batas waktu tiap request ke bucket (ms). Bawaan 60 dtk (aliran besar); probe uji memakai batas pendek. */
+  requestTimeoutMs?: number;
+  /** Resolver DNS untuk koneksi ke bucket (mis. `guardedLookup` → tolak alamat privat pada koneksi yang sama, anti DNS rebinding). */
+  lookup?: (hostname: string, options: any, callback: (...a: any[]) => void) => void;
 }
 
 const sha256hex = (d: string | Buffer) => createHash('sha256').update(d).digest('hex');
@@ -181,7 +187,7 @@ export class ObjectStore {
     send.authorization = `AWS4-HMAC-SHA256 Credential=${this.cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
     const mod = this.base.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
-      const req = mod.request({ method, host: this.cfg.pathStyle !== false ? this.base.hostname : `${this.cfg.bucket}.${this.base.hostname}`, port: this.base.port || undefined, path: t.path, headers: { ...send, host: t.host }, timeout: 60_000 }, resolve);
+      const req = mod.request({ method, host: this.cfg.pathStyle !== false ? this.base.hostname : `${this.cfg.bucket}.${this.base.hostname}`, port: this.base.port || undefined, path: t.path, headers: { ...send, host: t.host }, timeout: this.cfg.requestTimeoutMs ?? 60_000, ...(this.cfg.lookup ? { lookup: this.cfg.lookup } : {}) }, resolve);
       req.on('timeout', () => req.destroy(new Error('object storage timeout')));
       req.on('error', reject);
       const b = opts.body;
@@ -198,7 +204,14 @@ export class ObjectStore {
   private static async errCode(res: http.IncomingMessage): Promise<string> {
     const parts: Buffer[] = [];
     let n = 0;
-    for await (const c of res) if (n < 4096) (parts.push(c as Buffer), (n += (c as Buffer).length));
+    for await (const c of res) {
+      parts.push(c as Buffer);
+      // Endpoint tak tepercaya bisa mengirim badan galat tanpa akhir: cukup 4 KiB pertama, lalu putus.
+      if ((n += (c as Buffer).length) >= 4096) {
+        res.destroy();
+        break;
+      }
+    }
     const m = /<Code>([A-Za-z0-9_.-]{1,64})<\/Code>/.exec(Buffer.concat(parts).toString('utf8'));
     return m ? m[1]! : 'unknown';
   }
@@ -284,29 +297,250 @@ export class ObjectStore {
   }
 }
 
+/** Pembaca nilai konfigurasi (env atau integrasi dasbor). */
+export type StorageGetter = (key: string) => string | undefined;
+
+/** Bangun ObjectStore dari pembaca nilai. Salah konfigurasi → lempar (gagal-tertutup). */
+export function buildS3Store(get: StorageGetter, prod: boolean, requestTimeoutMs?: number, opts: { guardEgress?: boolean } = {}): ObjectStore {
+  const need = (n: string) => {
+    const v = get(n)?.trim();
+    if (!v) throw new Error(`STORAGE_DRIVER=s3 membutuhkan ${n}`);
+    return v;
+  };
+  const endpoint = need('S3_ENDPOINT');
+  if (prod && !endpoint.startsWith('https://')) throw new Error('S3_ENDPOINT wajib https:// di produksi');
+  if (opts.guardEgress) {
+    // IP literal tidak melewati `lookup` saat connect → periksa di sini (pasangan guardedLookup untuk nama host).
+    let h = '';
+    try {
+      h = new URL(endpoint).hostname.replace(/^\[|\]$/g, '');
+    } catch {
+      throw new Error('S3_ENDPOINT bukan URL yang valid');
+    }
+    if (isIP(h) && isPrivateIp(h)) throw Object.assign(new Error('S3_ENDPOINT mengarah ke alamat internal/privat'), { code: 'EPRIVATEADDR' });
+  }
+  const pubEp = get('S3_PUBLIC_ENDPOINT')?.trim();
+  if (prod && pubEp && !pubEp.startsWith('https://')) throw new Error('S3_PUBLIC_ENDPOINT wajib https:// di produksi');
+  return new ObjectStore({
+    endpoint,
+    publicEndpoint: pubEp || undefined,
+    region: get('S3_REGION')?.trim() || 'auto',
+    bucket: need('S3_BUCKET'),
+    accessKeyId: need('S3_ACCESS_KEY_ID'),
+    secretAccessKey: need('S3_SECRET_ACCESS_KEY'),
+    pathStyle: (get('S3_PATH_STYLE') ?? '1').trim() !== '0',
+    presignTtlS: Math.min(3600, Math.max(60, Number(get('S3_PRESIGN_TTL_S')) || 900)),
+    requestTimeoutMs,
+    ...(opts.guardEgress ? { lookup: guardedLookup } : {}),
+  });
+}
+const isProdEnv = (env: NodeJS.ProcessEnv) => !['', 'development', 'dev', 'test'].includes((env.NODE_ENV ?? '').trim().toLowerCase());
+
 /** Driver dari env: `STORAGE_DRIVER=local` (bawaan) → null; `s3` → ObjectStore. Salah konfigurasi → lempar saat start (gagal-tertutup). */
 export function createObjectStore(env: NodeJS.ProcessEnv = process.env): ObjectStore | null {
   const driver = (env.STORAGE_DRIVER ?? 'local').trim().toLowerCase();
   if (driver === 'local' || driver === '') return null;
   if (driver !== 's3') throw new Error(`STORAGE_DRIVER tidak dikenal: ${driver} (local|s3)`);
-  const need = (n: string) => {
-    const v = env[n]?.trim();
-    if (!v) throw new Error(`STORAGE_DRIVER=s3 membutuhkan env ${n}`);
-    return v;
+  return buildS3Store((k) => env[k], isProdEnv(env));
+}
+
+/** Kebijakan percobaan baca dasbor saat start: dev cepat (6× / 2 dtk); produksi ±60 dtk dengan backoff (1,2,4,8,15,15,15 dtk); uji 1×. */
+export function storageStartPolicy(env: NodeJS.ProcessEnv = process.env): { attempts: number; delaysMs: number[] } {
+  if (env.VITEST || (env.NODE_ENV ?? '').trim().toLowerCase() === 'test') return { attempts: 1, delaysMs: [0] };
+  if (isProdEnv(env)) return { attempts: 8, delaysMs: [1000, 2000, 4000, 8000, 15000, 15000, 15000] };
+  return { attempts: 6, delaysMs: [2000] };
+}
+
+/** Keadaan penyimpanan yang AKTIF di proses ini (tidak berubah sampai restart). Tanpa rahasia. */
+export interface StorageRuntime {
+  store: ObjectStore | null;
+  driver: 'local' | 's3';
+  /** dashboard = konfigurasi Platform → Integrasi; env = STORAGE_DRIVER/S3_*. */
+  source: 'dashboard' | 'env';
+  /** Terisi bila dasbor tidak bisa dibaca saat start sehingga env dipakai. */
+  fallback_reason?: 'platform_unreachable';
+  bucket?: string;
+  /** Hanya host (tanpa path/kredensial). */
+  endpoint_host?: string;
+  region?: string;
+  path_style?: boolean;
+  started_at: string;
+}
+
+export interface ResolveOptions {
+  service: string;
+  env?: NodeJS.ProcessEnv;
+  /** Pembaca integrasi `storage` yang MELEMPAR bila platform tak terjangkau. */
+  fetchConfig: () => Promise<{ provider: string; config: Record<string, string>; secrets: Record<string, string> } | null>;
+  attempts?: number;
+  delayMs?: number;
+  /** Jeda per percobaan (ms), menggantikan `delayMs` bila diisi (backoff). */
+  delaysMs?: number[];
+  /**
+   * true = platform tak terjangkau setelah semua percobaan → LEMPAR (service gagal start; restart policy mengulang).
+   * Bawaan: otomatis true di produksi kecuali `STORAGE_ALLOW_ENV_FALLBACK=1`; false di dev (fallback env + peringatan).
+   */
+  strict?: boolean;
+  warn?: (msg: string) => void;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Tentukan driver SEKALI saat start (tidak ada hot-swap — berisiko memecah data). Prioritas: dasbor > env.
+ * Platform tak terjangkau setelah beberapa percobaan → env + peringatan (service tidak boleh gagal start karena platform mati).
+ */
+export async function resolveObjectStore(o: ResolveOptions): Promise<StorageRuntime> {
+  const env = o.env ?? process.env;
+  const warn = o.warn ?? ((m: string) => console.warn(m));
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const attempts = Math.max(1, o.attempts ?? 1);
+  let cfg: Awaited<ReturnType<ResolveOptions['fetchConfig']>> = null;
+  let unreachable = false;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      cfg = await o.fetchConfig();
+      unreachable = false;
+      break;
+    } catch {
+      unreachable = true;
+      if (i < attempts - 1) await sleep(o.delaysMs?.[i] ?? o.delaysMs?.[o.delaysMs.length - 1] ?? o.delayMs ?? 2000);
+    }
+  }
+  const startedAt = new Date().toISOString();
+  const describe = (store: ObjectStore | null, source: 'dashboard' | 'env', get: StorageGetter): StorageRuntime => {
+    if (!store) return { store, driver: 'local', source, started_at: startedAt };
+    let host: string | undefined;
+    try {
+      host = new URL(get('S3_ENDPOINT')!.trim()).host;
+    } catch {
+      host = undefined;
+    }
+    return { store, driver: 's3', source, bucket: store.bucket, endpoint_host: host, region: get('S3_REGION')?.trim() || 'auto', path_style: (get('S3_PATH_STYLE') ?? '1').trim() !== '0', started_at: startedAt };
   };
-  const endpoint = need('S3_ENDPOINT');
-  const prod = !['', 'development', 'dev', 'test'].includes((env.NODE_ENV ?? '').trim().toLowerCase());
-  if (prod && !endpoint.startsWith('https://')) throw new Error('S3_ENDPOINT wajib https:// di produksi');
-  const pubEp = env.S3_PUBLIC_ENDPOINT?.trim();
-  if (prod && pubEp && !pubEp.startsWith('https://')) throw new Error('S3_PUBLIC_ENDPOINT wajib https:// di produksi');
-  return new ObjectStore({
-    endpoint,
-    publicEndpoint: env.S3_PUBLIC_ENDPOINT?.trim() || undefined,
-    region: env.S3_REGION?.trim() || 'auto',
-    bucket: need('S3_BUCKET'),
-    accessKeyId: need('S3_ACCESS_KEY_ID'),
-    secretAccessKey: need('S3_SECRET_ACCESS_KEY'),
-    pathStyle: (env.S3_PATH_STYLE ?? '1') !== '0',
-    presignTtlS: Math.min(3600, Math.max(60, Number(env.S3_PRESIGN_TTL_S) || 900)),
-  });
+  if (cfg) {
+    const get: StorageGetter = (k) => cfg!.secrets[k] || cfg!.config[k] || undefined;
+    if (cfg.provider === 'local') return describe(null, 'dashboard', get);
+    // Endpoint dari dasbor (bukan env operator): di produksi koneksi ke alamat privat ditolak pada saat connect (SSRF/DNS rebinding).
+    if (cfg.provider === 's3') return describe(buildS3Store(get, isProdEnv(env), undefined, { guardEgress: isProdEnv(env) }), 'dashboard', get);
+    throw new Error(`Integrasi storage: provider tidak dikenal (${cfg.provider})`);
+  }
+  const prod = isProdEnv(env);
+  const emergency = env.STORAGE_ALLOW_ENV_FALLBACK === '1';
+  if (unreachable && (o.strict ?? (prod && !emergency)))
+    throw new Error(`[${o.service}] platform tidak terjangkau: konfigurasi storage dasbor tidak dapat dibaca dan fallback ke env dilarang di produksi (driver bisa salah → data terbelah). Pastikan service platform berjalan; service akan dimulai ulang. Darurat: STORAGE_ALLOW_ENV_FALLBACK=1.`);
+  if (unreachable && prod)
+    warn(`[${o.service}] PERINGATAN KERAS: platform tidak terjangkau dan STORAGE_ALLOW_ENV_FALLBACK=1 — memakai env (STORAGE_DRIVER) TANPA membaca konfigurasi dasbor. Bila dasbor memakai bucket berbeda, berkas bisa terbelah. Hapus env darurat dan restart ${o.service} setelah platform pulih.`);
+  else if (unreachable) warn(`[${o.service}] platform tidak terjangkau saat start — konfigurasi storage dasbor tidak terbaca, memakai env (STORAGE_DRIVER). Restart ${o.service} bila dasbor sudah mengatur storage.`);
+  const store = createObjectStore(env);
+  const rt = describe(store, 'env', (k) => env[k]);
+  if (unreachable) rt.fallback_reason = 'platform_unreachable';
+  return rt;
+}
+
+export interface ProbeStep {
+  step: 'put' | 'head' | 'get' | 'delete' | 'presign';
+  ok: boolean;
+  ms: number;
+  message: string;
+  message_en: string;
+}
+export interface ProbeResult {
+  ok: boolean;
+  failed_step: ProbeStep['step'] | null;
+  steps: ProbeStep[];
+  message: string;
+  message_en: string;
+}
+
+const NET_HINTS: Record<string, [string, string]> = {
+  ENOTFOUND: ['host endpoint tidak ditemukan (periksa alamat endpoint)', 'endpoint host not found (check the endpoint address)'],
+  ECONNREFUSED: ['koneksi ditolak (periksa endpoint/port)', 'connection refused (check endpoint/port)'],
+  ETIMEDOUT: ['waktu habis menghubungi endpoint', 'timed out reaching the endpoint'],
+  ECONNRESET: ['koneksi diputus endpoint', 'connection reset by endpoint'],
+  CERT_HAS_EXPIRED: ['sertifikat TLS endpoint kedaluwarsa', 'endpoint TLS certificate expired'],
+  DEPTH_ZERO_SELF_SIGNED_CERT: ['sertifikat TLS endpoint tidak tepercaya (self-signed)', 'endpoint TLS certificate not trusted (self-signed)'],
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: ['sertifikat TLS endpoint tidak tepercaya', 'endpoint TLS certificate not trusted'],
+  ERR_TLS_CERT_ALTNAME_INVALID: ['nama sertifikat TLS tidak cocok dengan host endpoint', 'TLS certificate name does not match the endpoint host'],
+  EPRIVATEADDR: ['endpoint me-resolve ke alamat internal/privat — ditolak', 'endpoint resolves to an internal/private address — refused'],
+  EPROTO: ['kegagalan protokol TLS (http/https tertukar?)', 'TLS protocol failure (http/https mixed up?)'],
+};
+/** Terjemah galat probe ke pesan ID/EN yang aman: tanpa host, kunci, atau isi respons mentah. */
+export function describeStorageError(e: unknown): [string, string] {
+  const status = e instanceof ObjectStoreError ? e.status : undefined;
+  const msg = e instanceof Error ? e.message : '';
+  const code = (e as { code?: string } | null)?.code ?? '';
+  if (status === 403 || /\b(SignatureDoesNotMatch|InvalidAccessKeyId|AccessDenied)\b/.test(msg)) {
+    if (/SignatureDoesNotMatch/.test(msg)) return ['tanda tangan ditolak: secret key atau region salah (atau gaya alamat path/virtual keliru)', 'signature rejected: wrong secret key or region (or path/virtual-host style mismatch)'];
+    if (/InvalidAccessKeyId/.test(msg)) return ['Access key ID tidak dikenal oleh vendor', 'access key ID not recognised by the vendor'];
+    return ['akses ditolak (403): kunci tidak berizin pada bucket ini', 'access denied (403): the key lacks permission on this bucket'];
+  }
+  if (/NoSuchBucket/.test(msg) || status === 404) return ['bucket tidak ditemukan (periksa nama bucket / gaya alamat)', 'bucket not found (check bucket name / addressing style)'];
+  if (/timeout/i.test(msg)) return NET_HINTS.ETIMEDOUT!;
+  if (NET_HINTS[code]) return NET_HINTS[code]!;
+  if (status) return [`vendor membalas status ${status}${/^[A-Za-z]+$/.test(msg.split(' ')[1] ?? '') ? ` (${msg.split(' ')[1]})` : ''}`, `vendor replied with status ${status}`];
+  return ['gagal menghubungi endpoint', 'failed to reach the endpoint'];
+}
+
+/**
+ * Probe nyata ke bucket: PUT objek kecil di `_rave-probe/`, HEAD, GET (isi dicocokkan), DELETE, lalu cek presigned PUT bisa dibuat.
+ * Berhenti pada langkah pertama yang gagal; objek probe dibersihkan best-effort. Tidak pernah menyentuh prefiks data nyata.
+ */
+export async function probeObjectStore(store: ObjectStore, opts: { now?: () => number; nonce?: string } = {}): Promise<ProbeResult> {
+  const now = opts.now ?? Date.now;
+  const key = `_rave-probe/${opts.nonce ?? `${now().toString(36)}-${randomUUID()}`}.txt`;
+  const body = Buffer.from(`rave-probe ${new Date().toISOString()}`);
+  const steps: ProbeStep[] = [];
+  const run = async (step: ProbeStep['step'], okMsg: [string, string], fn: () => Promise<string | null>): Promise<boolean> => {
+    const t0 = now();
+    try {
+      const problem = await fn();
+      if (problem) {
+        steps.push({ step, ok: false, ms: now() - t0, message: problem, message_en: problem });
+        return false;
+      }
+      steps.push({ step, ok: true, ms: now() - t0, message: okMsg[0], message_en: okMsg[1] });
+      return true;
+    } catch (e) {
+      const [id, en] = describeStorageError(e);
+      steps.push({ step, ok: false, ms: now() - t0, message: id, message_en: en });
+      return false;
+    }
+  };
+  const ok =
+    (await run('put', ['PUT objek uji berhasil', 'PUT test object succeeded'], async () => (await store.put(key, body, body.length, 'text/plain'), null))) &&
+    (await run('head', ['HEAD berhasil', 'HEAD succeeded'], async () => {
+      const i = await store.head(key);
+      return i ? (i.size === body.length ? null : 'ukuran objek tidak cocok') : 'HEAD tidak menemukan objek yang baru ditulis (izin Head/List kurang?)';
+    })) &&
+    (await run('get', ['GET berhasil, isi cocok', 'GET succeeded, content matches'], async () => {
+      const o = await store.get(key);
+      if (!o) return 'GET tidak menemukan objek yang baru ditulis (izin Get kurang?)';
+      const parts: Buffer[] = [];
+      let n = 0;
+      for await (const c of o.stream) {
+        parts.push(c as Buffer);
+        // Endpoint tak tepercaya bisa mengirim isi tanpa akhir: berhenti begitu melewati ukuran objek uji.
+        if ((n += (c as Buffer).length) > body.length) {
+          o.stream.destroy();
+          break;
+        }
+      }
+      return Buffer.concat(parts).equals(body) ? null : 'isi objek berbeda dari yang ditulis';
+    })) &&
+    (await run('delete', ['DELETE berhasil', 'DELETE succeeded'], async () => (await store.delete(key), null))) &&
+    (await run('presign', ['URL presigned PUT dapat dibuat', 'presigned PUT URL can be generated'], async () => {
+      const p = store.presignPut(`_rave-probe/presign.txt`, 'text/plain', 1);
+      return /^https?:\/\/\S+X-Amz-Signature=[0-9a-f]{64}$/.test(p.url) ? null : 'URL presigned tidak valid';
+    }));
+  // Gagal sebelum langkah DELETE: jangan tinggalkan objek uji. Termasuk PUT yang gagal di sisi klien (timeout/putus) — objeknya
+  // bisa saja sudah tersimpan di bucket. DELETE objek yang tidak ada aman (204/404).
+  if (!ok && !steps.some((s) => s.step === 'delete')) await store.delete(key).catch(() => undefined);
+  const failed = steps.find((s) => !s.ok) ?? null;
+  return {
+    ok,
+    failed_step: failed?.step ?? null,
+    steps,
+    message: ok ? 'Bucket dapat dipakai: PUT, HEAD, GET, DELETE, dan presigned PUT lolos.' : `Gagal pada langkah ${failed!.step.toUpperCase()}: ${failed!.message}.`,
+    message_en: ok ? 'Bucket is usable: PUT, HEAD, GET, DELETE and presigned PUT all passed.' : `Failed at step ${failed!.step.toUpperCase()}: ${failed!.message_en}.`,
+  };
 }

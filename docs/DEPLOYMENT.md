@@ -274,6 +274,7 @@ sampai migrasi, rute media tetap menemukannya di cache lokal sehingga tidak putu
 | `S3_PUBLIC_ENDPOINT` | = endpoint | host yang dijangkau PERAMBAN untuk presigned PUT, bila berbeda dari endpoint internal |
 | `S3_PATH_STYLE` | `1` | `0` = virtual-hosted (`bucket.host`) |
 | `S3_PRESIGN_TTL_S` | `900` | umur URL presigned PUT (60–3600) |
+| `STORAGE_ALLOW_ENV_FALLBACK` | — | `1` = DARURAT, hanya produksi: bila platform tak terjangkau saat start, catalog/finance boleh memakai env (log PERINGATAN KERAS, `fallback_reason` terisi). Tanpa ini produksi gagal start (lihat bagian dasbor). Hapus setelah platform pulih |
 
 #### Eviction cache lokal (tahap 2 butir 3) — MATI secara bawaan
 
@@ -329,6 +330,20 @@ Persiapan bucket: (1) privat, tanpa ACL/kebijakan publik; (2) aturan lifecycle k
 (3) CORS: izinkan `PUT` dari origin web (header `Content-Type`), `ETag` exposed; (4) versioning bila vendor mendukung.
 Tidak ada port baru di host dan tidak ada server S3 lokal: uji otomatis memakai S3 tiruan dalam proses; kecocokan nyata diuji sekali ke bucket uji vendor terpilih sebelum aktivasi.
 RAM: tidak ada dependensi baru, tidak ada service baru di produksi. Rollback: `STORAGE_DRIVER=local` + restart catalog.
+
+#### Konfigurasi lewat dasbor (Platform → Integrasi → Penyimpanan)
+
+Super Admin dapat mengatur driver (`local` / `s3`) dan kredensial S3-compatible (R2, AWS S3, MinIO, Dahono, dll. — netral vendor) di dasbor sebagai ganti env; nama field = nama env di tabel di atas. Secret key terenkripsi di DB (seperti integrasi lain) dan tidak pernah dikirim balik ke browser. Region `auto` diterima banyak vendor (R2/Dahono); AWS memakai region sebenarnya (mis. `ap-southeast-3`). Gaya alamat (path/virtual-hosted) dipilih di dasbor.
+- **Prioritas:** konfigurasi dasbor menang atas env. Belum diatur / dihapus (Reset) → env (`STORAGE_DRIVER`, `S3_*`) seperti sebelumnya.
+- **Berlaku setelah restart.** catalog dan finance membaca konfigurasi SEKALI saat start; tidak ada pergantian driver saat berjalan (berisiko memecah data). Dasbor menampilkan driver yang sedang aktif di tiap service dan penanda "tersimpan, belum aktif". Platform tak terjangkau saat start: **dev/non-produksi** → dicoba 6× (±10 dtk) lalu env + peringatan log. **Produksi (`NODE_ENV=production`)** → retry ±60 dtk dengan backoff (1,2,4,8,15,15,15 dtk), bila tetap gagal catalog dan finance **gagal start** dengan pesan jelas (driver tebakan bisa memecah data); `restart: always` di `docker-compose.prod.yml` mengulang start otomatis, jadi pulih sendiri begitu platform naik (catalog/finance tidak menunggu platform lewat `depends_on`, hanya postgres — retry menutup selisih itu). **Darurat:** `STORAGE_ALLOW_ENV_FALLBACK=1` mengizinkan fallback env di produksi (log PERINGATAN KERAS); cabut setelah platform pulih.
+- **Uji koneksi** (tombol di dasbor / `POST …/integrations/storage/test`): PUT objek kecil di `_rave-probe/`, HEAD, GET, DELETE, dan pembuatan presigned PUT; menyebut langkah yang gagal tanpa membocorkan kunci/host. Jalankan sebelum restart.
+- **Pergantian driver** (local→s3, s3→local, atau ganti bucket/endpoint) wajib alasan dan menampilkan daftar langkah migrasi; migrasi TIDAK dijalankan otomatis: `npm run storage:migrate` sebelum local→s3; `npm run storage:hydrate` + `UPLOAD_CACHE_EVICT=0` sebelum s3→local (bagian di bawah).
+- **Keamanan:** produksi wajib `https://` dan host publik (alamat privat/loopback/link-local/metadata, termasuk bentuk IPv6 yang menyematkan IPv4, ditolak saat simpan, saat uji, dan pada setiap koneksi catalog/finance ke endpoint dasbor — pengecekan dilakukan pada hasil DNS yang sama dengan yang dihubungi, sehingga DNS rebinding tertutup); `http://` hanya di development. Bucket di jaringan privat (mis. MinIO internal) hanya lewat env operator, bukan dasbor. Uji koneksi: satu probe sekaligus (429 bila sedang berjalan). Hanya Super Admin.
+- Mengganti `INTEGRATIONS_KEY`/`KYC_KEY` membuat secret tersimpan tak terbaca → isi ulang di dasbor sebelum restart berikutnya, atau catalog/finance gagal start (gagal-tertutup).
+
+**Yang TIDAK ikut bucket (tetap di disk lokal), apa pun driver-nya:** kontrak PDF booking (`CONTRACT_DIR`), branding (`BRANDING_DIR`), live HLS (`LIVE_DIR`, sementara), varian gambar/spektrum/artefak offline (cache), dan backup (dump DB, cermin off-site). Volume yang **wajib dibackup**: `storage` (memuat kontrak dan branding — tidak ada salinan lain di bucket) dan `invoices` (bila `STORAGE_DRIVER=local`; dengan `s3` invoice ada di prefiks `invoices/` bucket, backup bucket menjadi wajib). Berganti ke `s3` TIDAK berarti volume `storage` boleh dibuang.
+**Avatar** (foto profil, data pribadi UU PDP Pasal 56) tidak ikut migrasi secara bawaan. Untuk bucket Dahono Jakarta (data tetap di Indonesia) dianjurkan menyertakannya: `npm run storage:migrate -- --include-avatars --pdp-basis-recorded` (setelah dasar lokasi data dicatat).
+**CORS bucket (pengingat wajib):** unggah langsung dari peramban memakai presigned `PUT` — atur CORS di sisi vendor: izinkan origin web RAVE, metode `PUT` (dan `GET`/`HEAD`), header `Content-Type`, expose `ETag`. Tanpa ini unggah langsung gagal dan klien jatuh ke jalur lewat server (`upload_url`). "Uji koneksi" dasbor TIDAK menguji CORS.
 
 #### Migrasi berkas lama ke bucket (tahap 2a) — `npm run storage:migrate`
 
