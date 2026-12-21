@@ -4,7 +4,7 @@ import { Search } from 'lucide-react';
 import { SETTING_GROUPS } from '@rave/domain/settings';
 import { findSettings, settingHome, type Home } from '@/lib/adminHomes';
 import { useDict } from '@/lib/i18n';
-import { Badge, Input } from '@/components/ui';
+import { Badge, InfoTip, Input } from '@/components/ui';
 
 /** Nama tampilan sebuah "rumah" (layanan atau halaman nav) di bahasa aktif. */
 export function useHomeLabel() {
@@ -28,13 +28,14 @@ export function SettingsFinder() {
   const results = findSettings(q);
   return (
     <section aria-label={t.title} className="b2b-surface mb-6 border border-b2b-line p-4">
-      <label className="block">
-        <span className="mb-1.5 flex items-center gap-2 text-sm font-bold text-b2b-ink">
-          <Search className="size-4" aria-hidden /> {t.title}
-        </span>
-        <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.placeholder} maxLength={80} />
-      </label>
-      <p className="mt-2 text-xs text-b2b-muted">{t.hint}</p>
+      <div className="mb-1.5 flex items-center gap-2 text-sm font-bold text-b2b-ink">
+        <Search className="size-4" aria-hidden />
+        <label htmlFor="settings-finder">{t.title}</label>
+        <InfoTip label={t.title} descId="settings-finder-desc">
+          {t.hint}
+        </InfoTip>
+      </div>
+      <Input id="settings-finder" aria-describedby="settings-finder-desc" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.placeholder} maxLength={80} />
       {q.trim().length >= 2 && (
         <div className="mt-3" aria-live="polite">
           {results.length === 0 ? (

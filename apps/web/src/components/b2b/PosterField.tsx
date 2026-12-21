@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ImagePlus, Trash2 } from 'lucide-react';
-import { Button, Input, toast } from '@/components/ui';
+import { Button, InfoTip, Input, toast } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
 import { IMAGE_ACCEPT, uploadWithProgress } from '@/lib/upload';
 import { posterDimsCheck, posterFileIssue } from '@/lib/eventForm';
@@ -93,9 +93,9 @@ export function PosterField({ value, onChange, orgId, error, onBusyChange }: { v
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-3">
-          <p id={`${id}-hint`} className="text-xs text-b2b-muted">
+          <InfoTip label={value ? t.change : t.pick} descId={`${id}-hint`}>
             {t.hint}
-          </p>
+          </InfoTip>
           <div className="flex flex-wrap gap-2">
             <input ref={input} type="file" accept={IMAGE_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => pick(e.target.files?.[0])} />
             <Button type="button" variant="outline-ink" className="min-h-11" icon={<ImagePlus />} disabled={!!local} onClick={() => input.current?.click()} aria-describedby={`${id}-hint`}>

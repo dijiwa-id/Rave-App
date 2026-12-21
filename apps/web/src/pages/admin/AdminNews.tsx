@@ -476,15 +476,15 @@ function Editor({ id, onChanged, onDeleted }: { id: string; onChanged: () => voi
                   </div>
                 </Field>
               </div>
-              <label className="flex cursor-pointer items-start gap-2.5 sm:col-span-2">
-                <input type="checkbox" name="featured" className="mt-0.5 size-4 accent-current" checked={form.featured} onChange={(e) => set({ featured: e.target.checked })} />
-                <span>
+              <div className="flex items-start gap-1.5 sm:col-span-2">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input type="checkbox" name="featured" className="mt-0.5 size-4 accent-current" checked={form.featured} onChange={(e) => set({ featured: e.target.checked })} />
                   <span className="flex items-center gap-1.5 text-sm font-bold">
                     <Star className="size-3.5" /> {t.featured}
                   </span>
-                  <span className="block text-xs text-b2b-muted">{t.featuredHint}</span>
-                </span>
-              </label>
+                </label>
+                <InfoTip label={t.featured}>{t.featuredHint}</InfoTip>
+              </div>
             </div>
           </div>
 

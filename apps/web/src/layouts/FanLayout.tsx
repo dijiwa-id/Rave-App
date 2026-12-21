@@ -567,7 +567,7 @@ export function FanLayout() {
           </main>
           {/* Jeda iklan tier Gratis — menutupi kanvas, pemutar tetap terlihat (docs/API.md §11) */}
           {/* Tooltip ikon hanya di halaman akun/pengaturan fan (bukan pemutar/penjelajahan). */}
-          <TooltipHost enabled={/^\/app\/(settings|notifications)/.test(loc.pathname)} />
+          <TooltipHost enabled={/^\/app\/(settings|notifications|tickets)/.test(loc.pathname)} />
           <AdBreakOverlay />
           {showRight && !docked && (
             <>
