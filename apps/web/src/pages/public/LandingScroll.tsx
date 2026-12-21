@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, useMotionTemplate, useMotionValue, useMotionValueEvent, useReducedMotion, useScroll, useSpring, useTime, useTransform, type MotionValue } from 'motion/react';
+import { motion, useMotionTemplate, useMotionValue, useMotionValueEvent, useReducedMotion, useInView, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react';
 import { ArrowRight, FileSignature, Headphones, Landmark, MapPin } from 'lucide-react';
 import CountUp from '@/components/reactbits/CountUp';
 import { LOCKUP_RATIO, RaveLockup } from '@/components/ui/RaveLogo';
@@ -56,16 +56,19 @@ const INK_BOX = 'border-2 border-rave-ink shadow-[2px_2px_0_#0b0a0c]';
 /** Equalizer sablon: kolom blok tajam mustard/paper/ungu yang memantul. */
 function MiniEqualizer() {
   const reduce = useReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  // Animasi tak berujung hanya berjalan selagi terlihat (JS per-frame di luar layar = CPU terbuang).
+  const inView = useInView(ref);
   const cols = [0.45, 0.85, 0.6, 1, 0.7, 0.92, 0.5, 0.8, 0.55];
   const tone = ['bg-rave-mustard', 'bg-rave-paper', 'bg-rave-purple'];
   return (
-    <div className="flex h-16 items-end justify-center gap-1.5" aria-hidden>
+    <div ref={ref} className="flex h-16 items-end justify-center gap-1.5" aria-hidden>
       {cols.map((h, k) => (
         <motion.span
           key={k}
           className={cx('w-3 origin-bottom', INK_BOX, tone[k % 3])}
           style={{ height: `${h * 100}%` }}
-          animate={reduce ? undefined : { scaleY: [0.35, 1, 0.55, 0.9, 0.35] }}
+          animate={reduce || !inView ? undefined : { scaleY: [0.35, 1, 0.55, 0.9, 0.35] }}
           transition={{ duration: 1.1 + (k % 4) * 0.2, repeat: Infinity, ease: 'easeInOut' }}
         />
       ))}
@@ -274,8 +277,60 @@ function SideCard({ p, from, range, item }: { p: MotionValue<number>; from: numb
 const DOCK_W = 270; // px — lebar wordmark saat ditempel di sampul
 const FLY: [number, number] = [0.08, 0.34]; // rentang progres scroll: judul → sampul
 
+/** Jam bebas-henti (ms) yang hanya berdetak selagi `target` terlihat — `useTime()` bawaan terus berputar di luar layar. */
+function useVisibleTime(target: RefObject<Element | null>) {
+  const t = useMotionValue(0);
+  useEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      t.set(now - t0);
+      raf = requestAnimationFrame(tick);
+    };
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting && !raf) raf = requestAnimationFrame(tick);
+      else if (!e.isIntersecting && raf) (cancelAnimationFrame(raf), (raf = 0));
+    });
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [target, t]);
+  return t;
+}
+
+/** Layar < 1024 px / gerak dikurangi: tanpa pipeline scroll (useScroll, pegas, loop waktu) — hanya tata letak statis. */
+function WhyRaveStatic() {
+  const WHY = useWhy();
+  return (
+    <section id="kenapa" className="scroll-mt-20 px-4 py-20 md:py-24">
+      <div className="mx-auto max-w-[82.5rem]">
+        <WhyHeading />
+        <div className="rave-tilt mt-24 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="relative sm:col-span-2 lg:col-span-1 lg:row-span-2">
+            <Vinyl shadow={false} className="absolute top-0 left-1/2 w-[62%] -translate-x-1/2 -translate-y-[48%]" discClassName="animate-[rave-spin_9s_linear_infinite] motion-reduce:animate-none" />
+            <div className="rave-glass-strong relative px-8 pt-10 pb-8 text-center text-lg font-semibold">
+              <Wordmark className="mx-auto mt-10 mb-8 w-64 -rotate-[5deg] drop-shadow-[4px_4px_0_#0b0a0c]" />
+              <WhyCopy />
+            </div>
+          </div>
+          {WHY.map((w) => (
+            <WhyCard key={w.t} item={w} />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function WhyRave() {
-  const fx = useScrollFx();
+  return useScrollFx() ? <WhyRaveScroll /> : <WhyRaveStatic />;
+}
+
+function WhyRaveScroll() {
   const WHY = useWhy();
   const ref = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -293,7 +348,7 @@ export function WhyRave() {
   // Piringan keluar dari balik sampul; putaran = idle konstan (±33 rpm visual diperlambat) + dorongan dari scroll.
   const vinylY = useTransform(p, [0.28, 0.54], ['10%', '-52%'], { ease: smooth });
   const vinylOpacity = useTransform(p, [0.26, 0.34], [0, 1]);
-  const time = useTime();
+  const time = useVisibleTime(ref);
   const vinylSpin = useTransform([time, p] as MotionValue<number>[], ([t, v]: number[]) => (t / 1000) * 40 + v * 540);
 
   // Wordmark terbang dari judul ke sampul: posisi diukur relatif panggung sticky, diinterpolasi dari progres scroll,
@@ -316,7 +371,6 @@ export function WhyRave() {
   };
   useMotionValueEvent(p, 'change', place);
   useLayoutEffect(() => {
-    if (!fx) return;
     const measure = () => {
       if (!stage.current || !slot.current || !dock.current) return;
       const o = stage.current.getBoundingClientRect();
@@ -331,28 +385,7 @@ export function WhyRave() {
     void document.fonts?.ready.then(measure);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fx]);
-
-  if (!fx)
-    return (
-      <section id="kenapa" ref={ref} className="scroll-mt-20 px-4 py-20 md:py-24">
-        <div className="mx-auto max-w-[82.5rem]">
-          <WhyHeading />
-          <div className="rave-tilt mt-24 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="relative sm:col-span-2 lg:col-span-1 lg:row-span-2">
-              <Vinyl shadow={false} className="absolute top-0 left-1/2 w-[62%] -translate-x-1/2 -translate-y-[48%]" discClassName="animate-[rave-spin_9s_linear_infinite] motion-reduce:animate-none" />
-              <div className="rave-glass-strong relative px-8 pt-10 pb-8 text-center text-lg font-semibold">
-                <Wordmark className="mx-auto mt-10 mb-8 w-64 -rotate-[5deg] drop-shadow-[4px_4px_0_#0b0a0c]" />
-                <WhyCopy />
-              </div>
-            </div>
-            {WHY.map((w) => (
-              <WhyCard key={w.t} item={w} />
-            ))}
-          </div>
-        </div>
-      </section>
-    );
+  }, []);
 
   return (
     <section id="kenapa" ref={ref} className="relative h-[280vh] scroll-mt-20">

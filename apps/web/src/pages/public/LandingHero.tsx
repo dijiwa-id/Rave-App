@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
+import { AnimatePresence, motion, useInView, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
 import { ArrowRight, Headphones, Radio } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
 import type { LiveStream } from '@/lib/types';
@@ -57,11 +57,15 @@ function RotatingWord({ words }: { words: string[] }) {
 
 function FloatCard({ className, delay = 0, drift = 8, still = false, children }: { className?: string; delay?: number; drift?: number; still?: boolean; children: React.ReactNode }) {
   const reduce = useReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  // Melayang hanya selagi terlihat — loop tak berujung di luar layar membebani main thread.
+  const inView = useInView(ref, { initial: true });
   return (
     <motion.div
+      ref={ref}
       className={cx('absolute z-20 rounded-none border-2 border-rave-ink bg-[#1e1c1f] p-3 shadow-[5px_5px_0_#0b0a0c]', className)}
       initial={still ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.96 }}
-      animate={still ? { opacity: 1 } : reduce ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: [0, -drift, 0], scale: 1 }}
+      animate={still ? { opacity: 1 } : reduce ? { opacity: 1, y: 0, scale: 1 } : inView ? { opacity: 1, y: [0, -drift, 0], scale: 1 } : { opacity: 1, scale: 1 }}
       transition={{
         opacity: { duration: 0.6, delay },
         scale: { duration: 0.6, delay },
