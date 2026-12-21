@@ -31,9 +31,13 @@
 #   BACKUP_STORAGE_BWLIMIT      rclone --bwlimit, mis. 2M atau "08:00,512k 23:00,off" (default kosong = tanpa batas)
 #   BACKUP_STORAGE_MAX_DELETE   batas berkas yang boleh dihapus/dipindah ke _trash per sinkron (default 500; -1 = tanpa batas)
 #   BACKUP_STORAGE_SRC_DIR      akar volume storage di container (default /data)
+#   BACKUP_INVOICES_SRC_DIR     akar volume invoice PDF di container (default /invoices; dipasang :ro TERPISAH dari /data —
+#                               bukan mount bersarang). Dicerminkan ke <tujuan>/storage/current/invoices. Tidak ada = dilewati.
 #
 # Sinkron storage (BACKUP_OFFSITE_STORAGE=1):
 #   <tujuan>/storage/current/…         cermin volume storage (tanpa backups/ — sudah ada sebagai dump — dan live/ — HLS sementara)
+#   <tujuan>/storage/current/invoices/ cermin volume `invoices` (sumber /invoices) — disinkron TERPISAH; folder invoices/ di volume
+#                                      storage (sisa mountpoint lama) diabaikan agar tidak bentrok. Versi lama/terhapus → _trash/<stempel>/invoices/.
 #   <tujuan>/storage/_trash/<stempel>/ berkas yang DIHAPUS atau DITIMPA di sumber dipindah ke sini (rclone --backup-dir),
 #                                      bukan dibuang; dibersihkan setelah BACKUP_OFFSITE_KEEP_DAYS hari (0 = selamanya).
 #   Penjaga: sumber kosong padahal tujuan berisi → ditolak (volume belum terpasang?), tidak menghapus apa pun.
@@ -51,6 +55,7 @@ MAX_AGE_H="${BACKUP_MAX_AGE_HOURS:-30}"
 WORK="${TMPDIR:-/tmp}/rave-offsite"
 STORAGE_ON="${BACKUP_OFFSITE_STORAGE:-0}"
 STORAGE_SRC="${BACKUP_STORAGE_SRC_DIR:-/data}"
+INVOICES_SRC="${BACKUP_INVOICES_SRC_DIR:-/invoices}"
 TRANSFERS="${BACKUP_STORAGE_TRANSFERS:-2}"
 CHECKERS="${BACKUP_STORAGE_CHECKERS:-4}"
 BWLIMIT="${BACKUP_STORAGE_BWLIMIT:-}"
@@ -160,9 +165,19 @@ st_trash() { echo "$(dest)/storage/_trash"; }
 
 # rclone dengan batas sumber daya + berkas yang tidak ikut (dump sudah dikirim terpisah; live/ = HLS sementara).
 # Argumen disusun lewat "$@" (tanpa word-splitting) agar pola glob tidak ter-expand shell.
+# /invoices/** dikecualikan di kedua sisi: current/invoices dikelola sync_invoices (sumber terpisah) dan TIDAK dihapus oleh sync ini.
 st_rclone() {
   cmd=$1; shift
-  set -- "$cmd" "$@" --exclude '/backups/**' --exclude '/live/**' --exclude '/.demo-*' --exclude '*.part' --exclude '*.tmp' \
+  set -- "$cmd" "$@" --exclude '/backups/**' --exclude '/live/**' --exclude '/invoices/**' --exclude '/.demo-*' --exclude '*.part' --exclude '*.tmp' \
+    --min-age 2m --transfers "$TRANSFERS" --checkers "$CHECKERS" --retries 3 --low-level-retries 10
+  [ -z "$BWLIMIT" ] || set -- "$@" --bwlimit "$BWLIMIT"
+  rclone "$@"
+}
+
+# Sama seperti st_rclone, untuk volume invoices (akar sumber = isi invoices/ di cermin; tanpa pengecualian direktori).
+inv_rclone() {
+  cmd=$1; shift
+  set -- "$cmd" "$@" --exclude '*.part' --exclude '*.tmp' \
     --min-age 2m --transfers "$TRANSFERS" --checkers "$CHECKERS" --retries 3 --low-level-retries 10
   [ -z "$BWLIMIT" ] || set -- "$@" --bwlimit "$BWLIMIT"
   rclone "$@"
@@ -179,6 +194,31 @@ prune_trash() {
     if [ "$(echo "$d" | tr -d TZ)" -lt "$(echo "$cutoff" | tr -d TZ)" ] 2>/dev/null; then rclone purge "$(st_trash)/$d" || return 1; removed=$((removed + 1)); fi
   done
   log "retensi _trash: $removed batch > $KEEP_DAYS hari dihapus"
+}
+
+# Invoice PDF (volume `invoices`, dipasang di /invoices) → <tujuan>/storage/current/invoices. Penjaga sama dengan storage:
+# sumber kosong padahal tujuan berisi = ditolak; --max-delete; berkas terhapus/tertimpa → _trash/<stempel>/invoices.
+sync_invoices() { # $1 = stempel batch
+  if [ ! -d "$INVOICES_SRC" ]; then
+    log "PERINGATAN: $INVOICES_SRC tidak terpasang — invoice tidak dicerminkan (current/invoices dibiarkan)"
+    return 0
+  fi
+  isrc_n=$(inv_rclone lsf "$INVOICES_SRC" -R --files-only 2>/dev/null | head -1 | wc -l)
+  idst_n=$(rclone lsf "$(st_current)/invoices" -R --files-only 2>/dev/null | head -1 | wc -l)
+  if [ "$isrc_n" -eq 0 ] && [ "$idst_n" -gt 0 ]; then
+    log "GAGAL: invoices sumber kosong tetapi salinan off-site berisi — ditolak (volume salah pasang?), tidak ada yang dihapus"
+    return 1
+  fi
+  if ! inv_rclone sync "$INVOICES_SRC" "$(st_current)/invoices" --backup-dir "$(st_trash)/$1/invoices" --max-delete "$MAX_DELETE" --stats-one-line --stats 0 -v 2>"$WORK/invoices.log"; then
+    tail -n 5 "$WORK/invoices.log" | sed 's/^/    /'
+    log "GAGAL: rclone sync invoices ke $MODE"
+    return 1
+  fi
+  if ! inv_rclone check "$INVOICES_SRC" "$(st_current)/invoices" --one-way --size-only 2>"$WORK/invoices-check.log"; then
+    tail -n 5 "$WORK/invoices-check.log" | sed 's/^/    /'
+    log "GAGAL: verifikasi invoices off-site (ukuran) tidak cocok"
+    return 1
+  fi
 }
 
 sync_storage() {
@@ -201,6 +241,7 @@ sync_storage() {
     log "GAGAL: rclone sync storage ke $MODE"
     return 1
   fi
+  sync_invoices "$stamp" || return 1
   # Verifikasi: setiap berkas sumber ada di tujuan dengan ukuran sama (hash penuh = mahal untuk audio besar tiap interval).
   if ! st_rclone check "$STORAGE_SRC" "$(st_current)" --one-way --size-only 2>"$WORK/storage-check.log"; then
     tail -n 5 "$WORK/storage-check.log" | sed 's/^/    /'

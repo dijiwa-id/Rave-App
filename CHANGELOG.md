@@ -7,6 +7,7 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ### Chore
 
+- **Backup off-site: volume `invoices` dipasang di `/invoices` (bukan mount bersarang di `/data/invoices`):** mount bersarang di dalam volume `storage` `:ro` butuh folder mountpoint manual (rapuh di instalasi baru). `offsite.sh` kini menyinkronkan `/invoices` ke `storage/current/invoices` (tujuan, `_trash/<stempel>/invoices/`, penjaga sumber-kosong, `--max-delete` dan pemulihan tidak berubah); sinkron storage mengecualikan `/invoices/**`. `backup-drill.sh` ikut menguji invoice. Folder kosong `invoices/` di volume storage aman dibiarkan/dihapus.
 - **Domain final `rave.dijiwa.web.id`:** sisa rujukan domain lama `rave.danantrex.my.id` di docs (GO-LIVE-VPS, DEPLOY-NEXT, DEPLOYMENT), contoh `RAVE_STATUS_URL` di workflow uptime, dan komentar HSTS nginx diganti ke domain final (hanya teks/komentar; tanpa perubahan perilaku). HSTS tetap 30 hari tanpa `includeSubDomains`/`preload`. Nilai nyata produksi tetap lewat env.
 
 ### Fitur
