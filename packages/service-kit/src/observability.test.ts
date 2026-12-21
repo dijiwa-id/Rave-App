@@ -20,8 +20,10 @@ function capture(): Promise<{ server: Server; port: number; got: { headers: any;
   });
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, port: (server.address() as AddressInfo).port, got })));
 }
-const wait = async (f: () => boolean) => {
-  for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20));
+// Batas berbasis waktu (bukan jumlah putaran): di mesin berbeban kirim error-report bisa lambat; kegagalan tetap tertangkap
+// oleh expect sesudahnya. Timeout tes dinaikkan ke 30 dtk agar menunggu ini tidak dipotong timeout bawaan 5 dtk.
+const wait = async (f: () => boolean, ms = 15_000) => {
+  for (const end = Date.now() + ms; !f() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20));
 };
 
 describe('scrub', () => {
@@ -87,7 +89,7 @@ describe('pelapor error', () => {
     expect(ev.request.query_string).toContain('page=2');
     expect(ev.release).toBeTruthy();
     expect(ev.request.data).toBeUndefined(); // body tidak dikirim secara bawaan
-  });
+  }, 30_000);
 
   it('tanpa DSN: no-op', async () => {
     cap = await capture();

@@ -12,6 +12,7 @@ describe.skipIf(!PG_URL)('settings listener: retry refresh sampai berhasil (Post
   let calls = 0;
   const FAILS = 3; // kode lama menyerah setelah 3 percobaan
 
+  // Hook bawaan 10 dtk terlalu ketat: resetModules + import settings.js + Pool di suite paralel berbeban bisa lebih lama.
   beforeAll(async () => {
     process.env.DATABASE_URL = PG_URL;
     vi.resetModules();
@@ -22,7 +23,7 @@ describe.skipIf(!PG_URL)('settings listener: retry refresh sampai berhasil (Post
       if (calls <= FAILS) throw new TypeError('fetch failed (tes: platform lambat)');
       return new Response(JSON.stringify({ version: 7, values: { 'maintenance.enabled': true } }), { status: 200, headers: { 'content-type': 'application/json' } });
     });
-  });
+  }, 60_000);
   afterAll(async () => {
     vi.unstubAllGlobals();
     await pool?.end();
@@ -32,11 +33,14 @@ describe.skipIf(!PG_URL)('settings listener: retry refresh sampai berhasil (Post
     expect(mod.settings.bool('maintenance.enabled')).toBe(false);
     const l = mod.startSettingsListener('test', { debounceMs: 10 });
     try {
-      // Tunggu LISTEN aktif (start memicu satu refresh; hitung ulang dari NOTIFY eksplisit sesudahnya).
-      await new Promise((r) => setTimeout(r, 500));
-      await pool.query(`SELECT pg_notify($1, '7')`, [mod.SETTINGS_CHANNEL]);
-      const end = Date.now() + 15_000;
-      while (!mod.settings.bool('maintenance.enabled') && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+      // LISTEN diaktifkan async oleh start(); NOTIFY yang terkirim sebelum itu hilang (tidak diantrekan). Alih-alih tidur
+      // 500 ms tetap (race di mesin berbeban), kirim NOTIFY berulang sampai nilai diterapkan — tiap NOTIFY yang sampai memicu
+      // refresh dengan retry, jadi perilaku yang diuji (pulih dari 3 kegagalan tanpa polling) tetap sama.
+      const end = Date.now() + 25_000;
+      while (!mod.settings.bool('maintenance.enabled') && Date.now() < end) {
+        await pool.query(`SELECT pg_notify($1, '7')`, [mod.SETTINGS_CHANNEL]);
+        await new Promise((r) => setTimeout(r, 250));
+      }
       expect(mod.settings.bool('maintenance.enabled')).toBe(true);
       expect(calls).toBeGreaterThan(FAILS);
     } finally {
