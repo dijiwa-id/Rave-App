@@ -897,7 +897,7 @@ Pengaturan (grup `live`): `modules.live`, `live.max_concurrent` (stream LIVE ber
 Transcoder HLS: video RTMP disalin (`-c:v copy`); audio RTMP **disalin** bila header audio FLV publisher = AAC (OBS/Larix/kanal demo), selain itu (Opus browser, MP3, tak diketahui ≤ 1,5 dtk setelah publish) di-encode ke AAC 128k. Salin yang gagal cepat (< 15 dtk) → restart berikutnya otomatis encode.
 Seed: "Senja Kolektif — Live Session dari Studio" (PUBLIC, LIVE lewat kanal demo), "Pulang ke Utara Tour — Bandung (Live)" (TICKET, SCHEDULED, event ticketing #1), satu stream ENDED.
 
-### Feed aktivitas (tab Feed aplikasi mobile; ADR-0007)
+### Feed aktivitas (tab Feed aplikasi mobile; ADR-0008)
 
 Agregator di service platform: aktivitas terbaru RAVE dalam satu daftar seragam, bisa difilter per kategori. **Publik** (tamu boleh; konten yang sudah publik saja), tanpa personalisasi.
 

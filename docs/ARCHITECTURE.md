@@ -63,7 +63,7 @@ Web (`apps/web`) disajikan nginx di image `rave-web` yang juga mem-proxy `/v1/*`
 
 Komunikasi sinkron antar-service dibatasi (`callService`, token role `service`, endpoint `/internal/*` yang diblokir gateway): katalog → playback (entitlement), library → katalog (hidrasi), booking → playback (statistik EPK), ticketing → finance (invoice), playback → iam & catalog (lisensi unduhan offline: member/perangkat, artefak & CEK terbungkus).
 
-Feed aktivitas (tab Feed mobile, `GET /v1/feed`): agregator di platform memanggil `/internal/feed` library/ticketing/live/catalog (+ berita lokal) secara paralel, kursor keyset per jenis, campuran adil, cache 30 dtk; tamu boleh. Detail & alasan lokasi: `docs/adr/0007-feed-aktivitas.md`.
+Feed aktivitas (tab Feed mobile, `GET /v1/feed`): agregator di platform memanggil `/internal/feed` library/ticketing/live/catalog (+ berita lokal) secara paralel, kursor keyset per jenis, campuran adil, cache 30 dtk; tamu boleh. Detail & alasan lokasi: `docs/adr/0008-feed-aktivitas.md`.
 
 Unduhan offline Premium (P-7): perangkat di iam, artefak terenkripsi `RAVEOFL1` di catalog (job `offline-artifacts`, konkurensi 1), lisensi Ed25519 di playback; pencabutan lewat `iam.user.member_changed` (termasuk masa Premium berakhir alami — job iam `member-expiry`), `iam.user.suspended`, `iam.user.deleted`, `iam.device.revoked`, `catalog.offline.revoked` (+ watermark `offline_revocations` agar pencabutan bersamaan dengan penerbitan tidak lolos) + recheck. Detail & batas keamanan: `docs/adr/0004-unduhan-offline.md`.
 

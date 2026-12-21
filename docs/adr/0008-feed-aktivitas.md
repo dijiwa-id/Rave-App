@@ -1,4 +1,4 @@
-# ADR-0007: Feed aktivitas — agregator di service platform, sumber lewat `/internal/feed`
+# ADR-0008: Feed aktivitas — agregator di service platform, sumber lewat `/internal/feed`
 
 - Status: Diterima — 2026-12-21
 - Konteks: tab bawah mobile "Premium" diganti **Feed** (keputusan pemilik 12-21): aktivitas terbaru RAVE — playlist publik buatan
