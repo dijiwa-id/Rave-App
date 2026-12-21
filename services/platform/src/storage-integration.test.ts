@@ -38,6 +38,13 @@ describe('buildStorageMeta: tersimpan tapi belum aktif', () => {
     expect(m).toMatchObject({ applies: 'after_restart', configured_driver: 's3', pending_restart: true, transition: 'local_to_s3' });
     expect(m.checklist.length).toBeGreaterThan(0);
   });
+  it('transisi eksplisit null (PUT diulang) tetap dihitung dari driver aktif catalog selama pending', () => {
+    const m = buildStorageMeta(cfg('s3'), { catalog: st(), finance: st({ service: 'finance' }) }, null);
+    expect(m).toMatchObject({ pending_restart: true, transition: 'local_to_s3' });
+    expect(m.checklist.map((c) => c.id)).toContain('migrate');
+    // eksplisit non-null menang
+    expect(buildStorageMeta(cfg('s3'), { catalog: st(), finance: null }, 's3_to_local').transition).toBe('s3_to_local');
+  });
   it('service sudah start setelah disimpan dengan driver sama → tidak pending', () => {
     const s = st({ driver: 's3', source: 'dashboard', started_at: '2026-12-21T11:00:00.000Z' });
     const m = buildStorageMeta(cfg('s3'), { catalog: s, finance: { ...s, service: 'finance' } });

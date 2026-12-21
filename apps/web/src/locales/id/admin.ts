@@ -565,7 +565,7 @@ const admin = {
   },
   integrations: {
     title: 'Integrasi',
-    subtitle: 'Hubungkan pengirim email dan WhatsApp (OTP login & notifikasi), payment gateway, dan login sosial. API key disimpan terenkripsi dan tidak pernah ditampilkan ulang.',
+    subtitle: 'Hubungkan pengirim email dan WhatsApp (OTP login & notifikasi), payment gateway, login sosial, dan penyimpanan berkas (S3). API key disimpan terenkripsi dan tidak pernah ditampilkan ulang.',
     kind: { email: 'Email — OTP & notifikasi', whatsapp: 'WhatsApp — OTP & notifikasi', payment: 'Payment gateway', social: 'Login sosial — Google, Facebook, Apple', storage: 'Penyimpanan berkas — S3 bucket' },
     sourceDashboard: 'Diatur di dasbor',
     sourceEnv: (p: string) => `Dari env: ${p}`,
@@ -575,6 +575,7 @@ const admin = {
     lastTestFail: 'Uji terakhir gagal',
     provider: 'Provider',
     active: 'Aktif',
+    savedBadge: 'Tersimpan',
     replace: 'Ganti',
     remove: 'Hapus',
     willRemove: 'Akan dihapus saat disimpan',

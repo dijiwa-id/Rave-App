@@ -683,7 +683,7 @@ Status disimpan di `notify.wa_message_status` (satu baris per `wamid`, pembaruan
 
 ### 8.2 Integrasi Penyimpanan S3 (Super Admin → Integrasi → Penyimpanan)
 
-Kind `storage` memakai `/v1/admin/platform/integrations/:kind` (§9). Provider `local` (disk server, bawaan) dan `s3` (S3-compatible). Field `s3` (kunci = nama env): `S3_ENDPOINT` (url, wajib), `S3_BUCKET` (wajib), `S3_REGION` (bawaan `auto`), `S3_ACCESS_KEY_ID` (wajib), `S3_SECRET_ACCESS_KEY` (secret, wajib; hanya `••••1234` yang kembali), `S3_PUBLIC_ENDPOINT`, `S3_PATH_STYLE` (`1`|`0`, bawaan `1`), `S3_PRESIGN_TTL_S` (60–3600, bawaan 900). `PUT`/`DELETE` wajib `reason` (≥ 5 karakter). Produksi: https + host publik, selain itu 400.
+Kind `storage` memakai `/v1/admin/platform/integrations/:kind` (§9). Provider `local` (disk server, bawaan) dan `s3` (S3-compatible). Field `s3` (kunci = nama env): `S3_ENDPOINT` (url, wajib), `S3_BUCKET` (wajib), `S3_REGION` (bawaan `auto`), `S3_ACCESS_KEY_ID` (wajib), `S3_SECRET_ACCESS_KEY` (secret, wajib; respons hanya menampilkan 4 karakter terakhir `••••1234` bila panjangnya ≥ 16, selain itu `••••` saja), `S3_PUBLIC_ENDPOINT`, `S3_PATH_STYLE` (`1`|`0`, bawaan `1`), `S3_PRESIGN_TTL_S` (60–3600, bawaan 900). `PUT`/`DELETE` wajib `reason` (≥ 5 karakter). Produksi: https + host publik, selain itu 400.
 
 Elemen `data[]` (GET) dan respons PUT/DELETE untuk `kind: "storage"` menambah (aditif) objek `storage`:
 `{ applies: "after_restart", services: ["catalog","finance"], configured_driver: "local"|"s3", active: { catalog: S|null, finance: S|null }, pending_restart: boolean|null, transition: "local_to_s3"|"s3_to_local"|"s3_changed"|null, checklist: [{ id, text, text_en }] }`

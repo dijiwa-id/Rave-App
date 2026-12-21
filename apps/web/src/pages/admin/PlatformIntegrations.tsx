@@ -375,7 +375,7 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
               >
                 <span className="flex w-full items-center gap-2 text-sm font-bold">
                   {d.label}
-                  {view.source === 'dashboard' && view.provider === id && <span className={cx('ml-auto text-xs font-bold tracking-wider uppercase', on ? 'text-rave-primary' : 'text-emerald-700')}>{t.active}</span>}
+                  {view.source === 'dashboard' && view.provider === id && <span className={cx('ml-auto text-xs font-bold tracking-wider uppercase', on ? 'text-rave-primary' : 'text-emerald-700')}>{view.storage && !(view.storage.pending_restart === false && view.storage.active.catalog?.driver === id) ? t.savedBadge : t.active}</span>}
                 </span>
                 <span className={cx('text-xs leading-snug', on ? 'text-b2b-on-ink/75' : 'text-b2b-muted')}>{d.description}</span>
               </button>

@@ -97,8 +97,11 @@ export function buildStorageMeta(cfg: IntegrationConfig | null, active: StorageM
     const stale = cfg ? !!s.started_at && Date.parse(s.started_at) < Date.parse(cfg.updated_at) : s.source === 'dashboard';
     if (stale || s.driver !== configured) pending = true;
   }
-  // transisi: dari driver yang AKTIF di catalog ke yang tersimpan (bila tak diberikan eksplisit).
-  const t = transition !== undefined ? transition : active.catalog && pending ? transitionOf(active.catalog.driver, configured, !!cfg && active.catalog.bucket === cfg.config.S3_BUCKET) : null;
+  // Transisi eksplisit (perubahan yang baru disimpan) menang; bila tidak ada (mis. PUT diulang saat penerapan masih pending) hitung dari
+  // driver yang AKTIF di catalog ke yang tersimpan — sama seperti GET, sehingga checklist tidak hilang.
+  const wantBucket = cfg ? cfg.config.S3_BUCKET : process.env.S3_BUCKET;
+  const derived = active.catalog && pending ? transitionOf(active.catalog.driver, configured, active.catalog.bucket === wantBucket) : null;
+  const t = transition ?? derived;
   return { applies: 'after_restart', services: ['catalog', 'finance'], configured_driver: configured, active, pending_restart: pending, transition: t, checklist: checklistFor(t) };
 }
 

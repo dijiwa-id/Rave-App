@@ -563,7 +563,7 @@ const admin: Shape<typeof id> = {
   },
   integrations: {
     title: 'Integrations',
-    subtitle: 'Connect the email and WhatsApp senders (login OTP & notifications), the payment gateway and social login. API keys are stored encrypted and never shown again.',
+    subtitle: 'Connect the email and WhatsApp senders (login OTP & notifications), the payment gateway, social login and file storage (S3). API keys are stored encrypted and never shown again.',
     kind: { email: 'Email — OTP & notifications', whatsapp: 'WhatsApp — OTP & notifications', payment: 'Payment gateway', social: 'Social login — Google, Facebook, Apple', storage: 'File storage — S3 bucket' },
     sourceDashboard: 'Set in dashboard',
     sourceEnv: (p) => `From env: ${p}`,
@@ -573,6 +573,7 @@ const admin: Shape<typeof id> = {
     lastTestFail: 'Last test failed',
     provider: 'Provider',
     active: 'Active',
+    savedBadge: 'Saved',
     replace: 'Replace',
     remove: 'Remove',
     willRemove: 'Will be removed on save',
