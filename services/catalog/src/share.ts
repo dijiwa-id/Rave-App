@@ -5,15 +5,16 @@ import { notFound, publicWebUrl, requireSuperAdmin, settings, uuidv7, z, type Se
 import { isUuid } from './queries.js';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { UPLOAD_DIR } from './storage.js';
+import { ensureLocal, UPLOAD_DIR } from './storage.js';
 import { demoArtFile } from './demo-art.js';
 import { shareOgImage } from './image-variants.js';
 
 /** Path lokal sampul (upload / demo-art) untuk komposit gambar pratinjau; sampul eksternal → null (kartu logo saja). */
-async function localCover(cover: string | null): Promise<string | null> {
+export async function localCover(cover: string | null): Promise<string | null> {
   const m = cover ? /^\/v1\/catalog\/(media|demo-art)\/([\w.-]+)$/.exec(cover.split('?')[0]) : null;
   if (!m) return null;
   if (m[1] === 'demo-art') return demoArtFile(m[2]);
+  if (!(await ensureLocal(m[2]).catch(() => false))) return null;
   const p = join(UPLOAD_DIR, m[2]);
   return existsSync(p) && statSync(p).isFile() ? p : null;
 }

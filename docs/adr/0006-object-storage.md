@@ -81,6 +81,8 @@ lokal/Indonesia. Kode saat ini belum memisahkan avatar; pemisahan per-purpose ja
    bertanda tangan, butir tahap 1) tetap menunggu keputusan vendor. Prosedur: docs/DEPLOYMENT.md §Migrasi berkas lama.
 3. Konsumen lokal lain (`offline.ts` artefak, `spectrum.ts`, `share.ts`, `admin.ts` pembacaan header gambar) memakai `ensureLocal`;
    eviction cache lokal (LRU/ukuran) agar disk VPS benar-benar berkurang.
+   **Kemajuan (2026-12-21):** konsumen memakai `ensureLocal`; eviction LRU di balik `UPLOAD_CACHE_EVICT=1` (bawaan mati; hanya menghapus berkas yang
+   salinan bucket-nya terkonfirmasi HEAD + ukuran sama; `ofl-*`/`.part`/subfolder aman). Lihat docs/DEPLOYMENT.md §Eviction cache lokal.
 4. CDN di depan media publik (gambar, rendisi gratis) dengan domain sendiri; master/Premium tetap lewat catalog bertanda tangan.
 5. Backup: salinan bucket ke vendor/akun kedua (versioning + object lock); `backup-offsite` tidak lagi menyalin volume `storage` untuk berkas
    yang sudah di bucket; update `backup-drill` dan RPO/RTO.

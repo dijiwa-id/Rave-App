@@ -12,6 +12,7 @@ import { studioRoutes } from './studio.js';
 import { podcastRoutes } from './podcasts.js';
 import { partCleanupJob, qcBackfillJob, transcodeJob } from './audio.js';
 import { spectrumJob, spectrumRoutes } from './spectrum.js';
+import { cacheEvictionJob } from './storage.js';
 import { offlineArtifactJob, offlineRoutes } from './offline.js';
 
 async function routes(app: FastifyInstance, ctx: ServiceContext) {
@@ -34,7 +35,7 @@ const svc = createService({
   migrationsDir: new URL('../migrations/', import.meta.url),
   routes,
   consumers,
-  jobs: [scheduledReleaseJob, listenersDecayJob, transcodeJob, qcBackfillJob, partCleanupJob, spectrumJob, offlineArtifactJob],
+  jobs: [scheduledReleaseJob, listenersDecayJob, transcodeJob, qcBackfillJob, partCleanupJob, spectrumJob, offlineArtifactJob, cacheEvictionJob],
   stats: async ({ db }) =>
     (await db.one(
       `SELECT (SELECT count(*) FROM artists)::int AS artists,

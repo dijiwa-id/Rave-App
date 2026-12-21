@@ -267,6 +267,23 @@ sampai migrasi, rute media tetap menemukannya di cache lokal sehingga tidak putu
 | `S3_PATH_STYLE` | `1` | `0` = virtual-hosted (`bucket.host`) |
 | `S3_PRESIGN_TTL_S` | `900` | umur URL presigned PUT (60–3600) |
 
+#### Eviction cache lokal (tahap 2 butir 3) — MATI secara bawaan
+
+Pada driver `s3`, `UPLOAD_DIR` hanya cache kerja. Konsumen lokal (rute media gambar, varian gambar, artefak offline `offline.ts`, spektrum `spectrum.ts`,
+pratinjau share `share.ts`, header artwork admin `admin.ts`) memanggil `ensureLocal()` → berkas yang tak ada di cache diunduh dari `uploads/` di bucket.
+Eviction menghapus berkas cache lama agar disk VPS berkurang; **aktifkan hanya setelah migrasi berkas lama selesai & drill rollback** (ADR-0006).
+
+| Variabel | Bawaan | Keterangan |
+|---|---|---|
+| `UPLOAD_CACHE_EVICT` | `0` | `1` = nyalakan job `upload-cache-evict` (tiap 10 mnt). Tanpa efek pada `STORAGE_DRIVER=local` |
+| `UPLOAD_CACHE_MAX_MB` | `2048` | batas total berkas langsung di `UPLOAD_DIR` (min 64). Terlampaui → hapus yang paling lama tak dipakai (LRU, `max(atime, mtime)`) |
+| `UPLOAD_CACHE_MIN_AGE_MIN` | `30` | berkas yang dipakai dalam N menit terakhir tak pernah dihapus |
+
+Pengaman: berkas dihapus hanya bila `HEAD uploads/<nama>` mengonfirmasi salinan bucket **dengan ukuran sama** (galat bucket → dilewati); `ofl-*` (artefak offline,
+turunan lokal), `*.part`, dan subfolder (`variants/`, `spectrum/`) tidak pernah dievict. Berkas yang dievict diunduh ulang otomatis pada permintaan berikutnya (latensi pertama naik).
+Log `cache upload lokal dievict` memuat jumlah & byte. Rollback: hapus `UPLOAD_CACHE_EVICT` + restart; berkas yang sudah dievict tetap bisa diambil selama `STORAGE_DRIVER=s3`
+— bila kembali ke `local`, jalankan dulu unduh balik dari bucket.
+
 Pemantauan & izin: kunci aplikasi sebaiknya punya `ListBucket` (agar kunci hilang = 404, bukan 403). Setiap 403 dari bucket menaikkan
 `rave_objectstore_denied_total` di `/metrics` catalog — **alert bila naik terus** (kredensial salah/kedaluwarsa, izin dicabut, bucket salah).
 Self-check manual sebelum aktivasi: dengan kredensial aplikasi, PUT lalu HEAD lalu DELETE satu objek `incoming/_selfcheck` (prefiks
