@@ -164,6 +164,10 @@ export const SETTINGS: SettingDef[] = [
     consumers: ['web'],
   },
 
+  // ---- Feed aktivitas (GET /v1/feed, docs/adr/0007) ----
+  { key: 'feed.cache_seconds', group: 'content', label: 'Cache feed', description: 'Lama hasil feed aktivitas (tab Feed aplikasi) disimpan di server sebelum dihitung ulang. 0 = tanpa cache. Berlaku tanpa restart.', type: 'number', default: 30, min: 0, max: 300, unit: 'detik', consumers: ['platform'] },
+  { key: 'feed.live_recent_days', group: 'content', label: 'Siaran selesai di feed', description: 'Siaran publik yang sudah berakhir tetap muncul di feed selama ini. 0 = hanya siaran yang sedang mengudara.', type: 'number', default: 7, min: 0, max: 60, unit: 'hari', consumers: ['live'] },
+
   // ---- Branding & Tema ----
   {
     key: 'branding.logo_url',
