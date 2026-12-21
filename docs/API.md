@@ -681,6 +681,16 @@ Status disimpan di `notify.wa_message_status` (satu baris per `wamid`, pembaruan
 
 **Perilaku pengirim.** Nomor dinormalisasi E.164 (`08xx` → `+628xx`; panjang di luar 8–15 digit = galat permanen tanpa panggilan jaringan). Galat Graph `429`, `5xx`, dan kode laju (`4`, `17`, `80007`, `130429`, `131056`) = sementara (worker notifikasi mengulang dengan backoff, maks. 5×); `131026` (nomor tak punya WhatsApp), `401/403`, dan 4xx lain = permanen. OTP tidak diulang otomatis (pengguna meminta ulang; batas `security.otp_*` tetap) dan **tidak ada fallback email baru** — gagal kirim = `502/503` seperti sebelumnya. Preferensi kanal & jam tenang notifikasi (#24) tetap berlaku; kategori `system` dan OTP langsung.
 
+### 8.2 Integrasi Penyimpanan S3 (Super Admin → Integrasi → Penyimpanan)
+
+Kind `storage` memakai `/v1/admin/platform/integrations/:kind` (§9). Provider `local` (disk server, bawaan) dan `s3` (S3-compatible). Field `s3` (kunci = nama env): `S3_ENDPOINT` (url, wajib), `S3_BUCKET` (wajib), `S3_REGION` (bawaan `auto`), `S3_ACCESS_KEY_ID` (wajib), `S3_SECRET_ACCESS_KEY` (secret, wajib; hanya `••••1234` yang kembali), `S3_PUBLIC_ENDPOINT`, `S3_PATH_STYLE` (`1`|`0`, bawaan `1`), `S3_PRESIGN_TTL_S` (60–3600, bawaan 900). `PUT`/`DELETE` wajib `reason` (≥ 5 karakter). Produksi: https + host publik, selain itu 400.
+
+Elemen `data[]` (GET) dan respons PUT/DELETE untuk `kind: "storage"` menambah (aditif) objek `storage`:
+`{ applies: "after_restart", services: ["catalog","finance"], configured_driver: "local"|"s3", active: { catalog: S|null, finance: S|null }, pending_restart: boolean|null, transition: "local_to_s3"|"s3_to_local"|"s3_changed"|null, checklist: [{ id, text, text_en }] }`
+dengan `S = { service, driver, source: "dashboard"|"env", fallback_reason?: "platform_unreachable", bucket?, endpoint_host?, region?, path_style?, started_at }`. `pending_restart: true` = tersimpan tapi belum aktif; `null` = tak bisa dipastikan (service tak terjangkau). Perubahan berlaku setelah restart catalog + finance; migrasi berkas tidak otomatis (lihat `checklist`).
+
+`POST /v1/admin/platform/integrations/storage/test` (konfigurasi harus tersimpan) → `{ ok, failed_step: "put"|"head"|"get"|"delete"|"presign"|null, steps: [{ step, ok, ms, message, message_en }], message, message_en }`. Pesan tidak memuat kunci/host.
+
 ## Akun demo (seed, NODE_ENV=development)
 
 | Email | Peran | Catatan |
@@ -1312,6 +1322,7 @@ Daftar lengkap rute yang sebelumnya belum tercatat di bagian di atas, dihasilkan
 | `PUT /v1/admin/platform/integrations/:kind` | login / publik (lihat kode) | — |
 | `DELETE /v1/admin/platform/integrations/:kind` | login / publik (lihat kode) | — |
 | `POST /v1/admin/platform/integrations/:kind/test` | Super Admin | Email: kirim uji; payment: cek kredensial; whatsapp: uji koneksi / pesan uji — §8.1 |
+| `POST /v1/admin/platform/integrations/storage/test` | Super Admin | Probe bucket (PUT/HEAD/GET/DELETE + presign) — §8.2 |
 | `GET /v1/admin/platform/integrations/whatsapp/delivery` | Super Admin | Ringkasan status pengiriman 24 jam — §8.1 |
 
 ### 13.ticketing

@@ -13,10 +13,11 @@ import { podcastRoutes } from './podcasts.js';
 import { feedRoutes } from './feed.js';
 import { partCleanupJob, qcBackfillJob, transcodeJob } from './audio.js';
 import { spectrumJob, spectrumRoutes } from './spectrum.js';
-import { cacheEvictionJob } from './storage.js';
+import { cacheEvictionJob, storageStatusRoutes } from './storage.js';
 import { offlineArtifactJob, offlineRoutes } from './offline.js';
 
 async function routes(app: FastifyInstance, ctx: ServiceContext) {
+  storageStatusRoutes(app);
   await syncGenres(ctx);
   await publicRoutes(app, ctx);
   await spectrumRoutes(app, ctx);

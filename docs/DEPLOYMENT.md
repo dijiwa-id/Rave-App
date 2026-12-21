@@ -330,6 +330,16 @@ Persiapan bucket: (1) privat, tanpa ACL/kebijakan publik; (2) aturan lifecycle k
 Tidak ada port baru di host dan tidak ada server S3 lokal: uji otomatis memakai S3 tiruan dalam proses; kecocokan nyata diuji sekali ke bucket uji vendor terpilih sebelum aktivasi.
 RAM: tidak ada dependensi baru, tidak ada service baru di produksi. Rollback: `STORAGE_DRIVER=local` + restart catalog.
 
+#### Konfigurasi lewat dasbor (Platform → Integrasi → Penyimpanan)
+
+Super Admin dapat mengatur driver (`local` / `s3`) dan kredensial S3-compatible (R2, AWS S3, MinIO, Dahono, dll. — netral vendor) di dasbor sebagai ganti env; nama field = nama env di tabel di atas. Secret key terenkripsi di DB (seperti integrasi lain) dan tidak pernah dikirim balik ke browser. Region `auto` diterima banyak vendor (R2/Dahono); AWS memakai region sebenarnya (mis. `ap-southeast-3`). Gaya alamat (path/virtual-hosted) dipilih di dasbor.
+- **Prioritas:** konfigurasi dasbor menang atas env. Belum diatur / dihapus (Reset) → env (`STORAGE_DRIVER`, `S3_*`) seperti sebelumnya.
+- **Berlaku setelah restart.** catalog dan finance membaca konfigurasi SEKALI saat start; tidak ada pergantian driver saat berjalan (berisiko memecah data). Dasbor menampilkan driver yang sedang aktif di tiap service dan penanda "tersimpan, belum aktif". Platform tak terjangkau saat start → dicoba ulang ±10 dtk, lalu memakai env + peringatan di log (service tidak gagal start). Restart ulang bila dasbor sudah mengatur storage.
+- **Uji koneksi** (tombol di dasbor / `POST …/integrations/storage/test`): PUT objek kecil di `_rave-probe/`, HEAD, GET, DELETE, dan pembuatan presigned PUT; menyebut langkah yang gagal tanpa membocorkan kunci/host. Jalankan sebelum restart.
+- **Pergantian driver** (local→s3, s3→local, atau ganti bucket/endpoint) wajib alasan dan menampilkan daftar langkah migrasi; migrasi TIDAK dijalankan otomatis: `npm run storage:migrate` sebelum local→s3; `npm run storage:hydrate` + `UPLOAD_CACHE_EVICT=0` sebelum s3→local (bagian di bawah).
+- **Keamanan:** produksi wajib `https://` dan host publik (alamat privat/loopback/link-local/metadata ditolak saat simpan dan saat uji, termasuk hasil DNS); `http://` hanya di development. Hanya Super Admin.
+- Mengganti `INTEGRATIONS_KEY`/`KYC_KEY` membuat secret tersimpan tak terbaca → isi ulang di dasbor sebelum restart berikutnya, atau catalog/finance gagal start (gagal-tertutup).
+
 #### Migrasi berkas lama ke bucket (tahap 2a) — `npm run storage:migrate`
 
 Skrip `scripts/storage-migrate.ts` menyalin berkas upload lama dari `UPLOAD_DIR` ke `uploads/<nama>` di bucket lewat adapter yang sama dengan catalog

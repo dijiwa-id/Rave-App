@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createObjectStore, HttpError, type Db, type ObjectStore } from '@rave/service-kit';
+import { createObjectStore, fetchIntegrationStrict, HttpError, requireService, resolveObjectStore, setIntegrationCaller, type Db, type ObjectStore, type StorageRuntime } from '@rave/service-kit';
+import type { FastifyInstance } from 'fastify';
 import type { InvoiceLocale } from './invoice-doc.js';
 
 export interface BlobStore {
@@ -91,6 +92,23 @@ export function s3BlobStore(s: ObjectStore): BlobStore {
 }
 
 let current: BlobStore | null = null;
+let runtime: Omit<StorageRuntime, 'store'> | null = null;
+
+/**
+ * Tentukan backend invoice SEKALI saat start (dasbor > env; platform tak terjangkau → env + peringatan). Tidak ada hot-swap.
+ * Dipanggil index.ts sebelum service menerima trafik; tes boleh melewatinya (invoiceStore() jatuh ke env).
+ */
+export async function initInvoiceStorage(attempts = 6): Promise<void> {
+  setIntegrationCaller('finance');
+  const { store: s3, ...rest } = await resolveObjectStore({ service: 'finance', fetchConfig: () => fetchIntegrationStrict('storage'), attempts });
+  runtime = rest;
+  current = s3 ? s3BlobStore(s3) : localBlobStore();
+}
+/** Driver yang SEDANG aktif di proses finance (tanpa rahasia). */
+export const invoiceStorageStatus = () => ({ service: 'finance', ...(runtime ?? { driver: process.env.STORAGE_DRIVER === 's3' ? 's3' : 'local', source: 'env', started_at: null }) });
+export function storageStatusRoutes(app: FastifyInstance) {
+  app.get('/internal/storage/status', { preHandler: requireService }, async () => invoiceStorageStatus());
+}
 export function invoiceStore(): BlobStore {
   if (!current) {
     const s3 = createObjectStore();

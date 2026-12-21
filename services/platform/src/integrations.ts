@@ -1,4 +1,5 @@
 import { claimWaTest } from './wa-test-limit.js';
+import { runStorageTest, storageMeta, transitionBetween } from './storage-integration.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { enabledSocialProviders, INTEGRATION_KINDS, INTEGRATION_PROVIDERS, SOCIAL_PROVIDERS, validateIntegration, type IntegrationKind } from '@rave/domain/integrations';
 import {
@@ -37,7 +38,7 @@ import {
  * - Tanpa baris di DB → service memakai env (perilaku lama); sumber aktif ditampilkan di dasbor.
  */
 
-const kindParam = z.object({ kind: z.enum(['email', 'whatsapp', 'payment', 'social']) });
+const kindParam = z.object({ kind: z.enum(['email', 'whatsapp', 'payment', 'social', 'storage']) });
 const actorName = (req: FastifyRequest) => req.user?.name ?? req.user?.email ?? req.user?.sub ?? null;
 
 /** Batas jumlah baris riwayat (default 20 = perilaku lama). */
@@ -84,6 +85,7 @@ function envSummary(kind: IntegrationKind) {
     const on = enabledSocialProviders((k) => process.env[k]);
     return { provider: on.length ? 'oauth' : 'off', providers: on.join(', ') || null };
   }
+  if (kind === 'storage') return { provider: (process.env.STORAGE_DRIVER ?? 'local').trim().toLowerCase() === 's3' ? 's3' : 'local', bucket: process.env.S3_BUCKET ?? null };
   return { provider: (process.env.PAYMENT_PROVIDER ?? 'sandbox').toLowerCase(), mode: process.env.MIDTRANS_MODE ?? null };
 }
 
@@ -135,7 +137,8 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
             ok = false;
           }
         }
-        out.push(view(kind, row, await load(db, kind), ok));
+        const cfg = await load(db, kind);
+        out.push({ ...view(kind, row, cfg, ok), ...(kind === 'storage' ? { storage: await storageMeta(cfg) } : {}) });
       }
       const history = await queryHistory(db, parseIntegrationHistoryQuery(req.query as any));
       return { data: out, history, webhook_url: `${publicWebUrl()}/v1/webhooks/pg/midtrans`, whatsapp_webhook_url: `${publicWebUrl()}/v1/webhooks/whatsapp`, oauth_redirects: Object.fromEntries(SOCIAL_PROVIDERS.map((p) => [p, `${publicWebUrl()}/v1/auth/oauth/${p}/callback`])) };
@@ -203,13 +206,15 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
       });
       invalidateIntegration(kind);
       const row = await db.one(`SELECT * FROM integrations WHERE kind = $1`, [kind]);
-      return view(kind, row, await load(db, kind), true);
+      const saved = await load(db, kind);
+      return { ...view(kind, row, saved, true), ...(kind === 'storage' ? { storage: await storageMeta(saved, transitionBetween(prev, saved)) } : {}) };
     });
 
     /** Kembali ke env (hapus konfigurasi dasbor). */
     a.delete('/v1/admin/platform/integrations/:kind', async (req) => {
       const { kind } = kindParam.parse(req.params);
       const { reason } = z.object({ reason: z.string().trim().min(5).max(500) }).parse(req.body ?? {});
+      const prevCfg = kind === 'storage' ? await load(db, kind) : null;
       await db.tx(async (c) => {
         const r = await c.query(`DELETE FROM integrations WHERE kind = $1 RETURNING provider`, [kind]);
         if (r.rowCount) {
@@ -218,7 +223,7 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
         }
       });
       invalidateIntegration(kind);
-      return view(kind, null, null, true);
+      return { ...view(kind, null, null, true), ...(kind === 'storage' ? { storage: await storageMeta(null, transitionBetween(prevCfg, null)) } : {}) };
     });
 
     /** Ringkasan status pengiriman WhatsApp 24 jam terakhir (webhook Meta, dicatat service notification). */
@@ -277,6 +282,12 @@ export async function integrationRoutes(app: FastifyInstance, { db }: ServiceCon
             result = { ok: false, message: e?.message ?? String(e) };
           }
         }
+      } else if (kind === 'storage') {
+        // Probe nyata PUT/HEAD/GET/DELETE + presign di prefiks _rave-probe/; pesan ID/EN tanpa host/kunci.
+        const probe = await runStorageTest(cfg);
+        await db.query(`UPDATE integrations SET last_test_at = now(), last_test_ok = $2, last_test_message = $3 WHERE kind = $1`, [kind, probe.ok, probe.message.slice(0, 1200)]);
+        await audit(db, { actorId: req.user!.sub, action: 'integration.test', entity: 'integration', entityId: kind, data: { provider: cfg.provider, ok: probe.ok, failed_step: probe.failed_step }, ip: req.ip });
+        return probe;
       } else if (kind === 'social') {
         // Tidak ada API "cek kredensial" lintas provider — tampilkan provider aktif & Redirect URI yang harus didaftarkan.
         const on = cfg.provider === 'oauth' ? enabledSocialProviders((k) => cfg.secrets[k] || cfg.config[k] || undefined) : [];
