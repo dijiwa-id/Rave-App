@@ -63,6 +63,7 @@ const FORBIDDEN_HEADERS = new Set(['content-length', 'host']);
 /** PUT biner lewat XHR (fetch belum punya progres unggah). Token kedaluwarsa → refresh sekali lalu ulangi. */
 function putWithProgress(url: string, file: File, onProgress: (p: UploadProgress) => void, signal?: AbortSignal, retried = false, direct?: DirectTarget): Promise<any> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
     const xhr = new XMLHttpRequest();
     xhr.open(direct?.method ?? 'PUT', url);
     if (direct) {
@@ -136,11 +137,15 @@ export async function uploadWithProgress(
     signal: o.signal,
   });
   let sent = false;
+  let sentNotified = false; // onSent sekali saja walau jatuh ke fallback setelah PUT direct 100%
   const progress = (p: UploadProgress) => {
     o.onProgress?.(p);
     if (!sent && p.loaded >= p.total) {
       sent = true;
-      o.onSent?.();
+      if (!sentNotified) {
+        sentNotified = true;
+        o.onSent?.();
+      }
     }
   };
   let r: any;
@@ -156,7 +161,7 @@ export async function uploadWithProgress(
       sent = false;
       o.onProgress?.({ loaded: 0, total: file.size });
     }
-    if (viaDirect) r = await completeDirect(u.direct.complete_url, o.signal);
+    if (viaDirect) r = await completeDirect(u.direct.complete_url, u.upload_id, o.signal);
   }
   if (!viaDirect) r = await putWithProgress(u.upload_url, file, progress, o.signal);
   return {
@@ -170,13 +175,79 @@ export async function uploadWithProgress(
 
 const isAbort = (e: unknown) => (e as { name?: string } | null)?.name === 'AbortError';
 
-/** Konfirmasi unggahan langsung; galat jaringan diulang sekali (server idempoten via klaim atomik), galat validasi langsung dilempar. */
-async function completeDirect(path: string, signal?: AbortSignal) {
-  try {
-    return await api<any>(path, { method: 'POST', body: {}, signal });
-  } catch (e) {
-    if (e instanceof TypeError) return api<any>(path, { method: 'POST', body: {}, signal });
-    throw e;
+/** Selaras nginx `proxy_read_timeout 300s` + klaim basi server 10 mnt: complete master besar (GET bucket + ffprobe + putFile) bisa lama. */
+const COMPLETE_TIMEOUT_MS = 10 * 60_000;
+/** Batas total polling status setelah complete yang hasilnya tidak pasti. */
+const POLL_DEADLINE_MS = 10 * 60_000;
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+
+/** Hasil complete tidak pasti: jaringan putus (TypeError), 409 (sudah/sedang diproses), atau gateway 502/503/504 (server bisa saja tetap selesai). */
+const isAmbiguous = (e: unknown) => e instanceof TypeError || (e instanceof ApiError && [409, 502, 503, 504].includes(e.status));
+
+interface StatusResp {
+  completed_at: string | null;
+  processing?: boolean;
+  public_url?: string | null;
+  meta?: UploadResult['meta'];
+  warnings?: string[];
+  transcode_status?: TranscodeStatus;
+}
+
+/**
+ * Polling GET /v1/studio/uploads/:id (milik sendiri) sampai `completed_at` terisi → hasil berbentuk sama dengan complete.
+ * `null` = tidak selesai & tidak ada yang memproses (dua kali berturut-turut) → server tidak pernah/ gagal memproses.
+ * Melewati batas waktu → ApiError 504 yang jelas.
+ */
+async function pollCompleted(uploadId: string, signal?: AbortSignal): Promise<StatusResp | null> {
+  const t0 = Date.now();
+  let idle = 0;
+  for (let i = 0; ; i++) {
+    if (Date.now() - t0 > POLL_DEADLINE_MS) throw new ApiError(504, { title: 'Gateway Timeout', detail: 'Upload belum selesai diproses server; periksa lagi sebentar atau unggah ulang.' });
+    await sleep(Math.min(1000 + i * 500, 5000), signal);
+    let st: StatusResp;
+    try {
+      st = await api<StatusResp>(`/v1/studio/uploads/${uploadId}`, { signal });
+    } catch (e) {
+      if (e instanceof TypeError || (e instanceof ApiError && e.status >= 500)) continue; // sementara; coba lagi
+      throw e;
+    }
+    if (st.completed_at) return st;
+    idle = st.processing ? 0 : idle + 1;
+    if (idle >= 2) return null;
+  }
+}
+
+/**
+ * Konfirmasi unggahan langsung. Server memprosesnya dengan klaim atomik, jadi complete kedua tidak memproses ulang:
+ * bila respons hilang/lambat (TypeError, 409, 502-504) kita polling status sampai selesai dan memakai hasilnya,
+ * alih-alih melaporkan gagal padahal server sukses. Galat validasi (4xx lain) langsung dilempar.
+ */
+async function completeDirect(path: string, uploadId: string, signal?: AbortSignal) {
+  let reissued = false;
+  for (;;) {
+    try {
+      return await api<any>(path, { method: 'POST', body: {}, signal: signal ?? AbortSignal.timeout(COMPLETE_TIMEOUT_MS) });
+    } catch (e) {
+      if (isAbort(e) || !isAmbiguous(e)) throw e;
+      const st = await pollCompleted(uploadId, signal);
+      if (st) return st;
+      // Tak ada yang memproses & belum selesai: permintaan tidak pernah sampai/ gagal → ulangi complete sekali (bukan untuk 409).
+      if (reissued || e instanceof ApiError) throw e;
+      reissued = true;
+    }
   }
 }
 

@@ -22,6 +22,7 @@ import {
   type ServiceContext,
   isSuperAdmin,
   hasPermission,
+  metricInc,
   signMediaUrl,
   MEDIA_PREFIX,
   wakeJob,
@@ -882,7 +883,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       const { id } = req.params as { id: string };
       const st = store;
       if (!st) throw notFound('Upload');
-      return finalizeUpload(
+      const done = await finalizeUpload(
         req.user!.sub,
         id,
         async (part, u) => {
@@ -915,6 +916,9 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         },
         true,
       );
+      metricInc('rave_upload_direct_complete_total', 'Unggahan Studio langsung ke bucket yang selesai dikonfirmasi.', { kind: done.kind });
+      const { kind: _k, ...out } = done;
+      return out;
     });
 
     // Status pengolahan audio (format master, rendisi, transcoding) — dipolling Studio setelah upload.
@@ -922,13 +926,44 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       const { id } = req.params as { id: string };
       if (!isUuid(id)) throw notFound('Upload');
       const u = await db.one(
-        `SELECT id, kind, filename, size, completed_at, audio_meta, renditions, transcode_status, transcode_error, transcoded_at
+        `SELECT id, kind, filename, size, completed_at, audio_meta, renditions, transcode_status, transcode_error, transcoded_at, stored_name, (completing_at IS NOT NULL AND completed_at IS NULL) AS processing
            FROM uploads WHERE id = $1 AND user_id = $2`,
         [id, req.user!.sub],
       );
       if (!u) throw notFound('Upload');
+      const { stored_name: storedName, ...rest } = u;
       const r = (u.renditions ?? {}) as Record<string, { codec_label: string; bytes?: number }>;
-      return { ...u, renditions: Object.fromEntries(Object.entries(r).map(([q, x]) => [q, { codec_label: x.codec_label, bytes: x.bytes ?? null }])) };
+      // Setelah selesai, kembalikan hasil final seperti respons complete/PUT (idempoten untuk klien yang kehilangan respons):
+      // `public_url` dari stored_name final (poster non-release sudah menjadi .webp), `meta` audio dari DB atau dimensi gambar dari berkas.
+      // `warnings` tidak dipersist → selalu kosong di sini (hanya dikirim sekali oleh complete/PUT).
+      let publicUrl: string | null = null;
+      let meta: Record<string, unknown> = {};
+      if (u.completed_at) {
+        publicUrl = `/v1/catalog/media/${storedName}`;
+        if (u.audio_meta) meta = { ...(u.audio_meta as object) };
+        else if (u.kind === 'artwork') {
+          const fh = await open(join(UPLOAD_DIR, storedName), 'r').catch(() => null);
+          if (fh) {
+            try {
+              const buf = Buffer.alloc(65536);
+              const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+              const dim = imageSize(buf.subarray(0, bytesRead));
+              if (dim) meta = { ...dim };
+            } catch {
+              /* tanpa dimensi: klien tetap mendapat URL final */
+            } finally {
+              await fh.close().catch(() => {});
+            }
+          }
+        }
+      }
+      return {
+        ...rest,
+        renditions: Object.fromEntries(Object.entries(r).map(([q, x]) => [q, { codec_label: x.codec_label, bytes: x.bytes ?? null }])),
+        public_url: publicUrl,
+        meta,
+        warnings: [] as string[],
+      };
     });
 
     /**
@@ -1016,7 +1051,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
         // salinan lokal tetap sebagai cache kerja (transcoding/varian gambar). Berkas karantina `incoming/` dihapus.
         if (store) {
           await store.putFile(`${UPLOADS_PREFIX}${storedName}`, join(UPLOAD_DIR, storedName), contentTypeOf(storedName));
-          if (direct) await store.delete(`${INCOMING_PREFIX}${u.stored_name}`).catch(() => {});
+          await store.delete(`${INCOMING_PREFIX}${u.stored_name}`).catch(() => {}); // idempoten; juga membersihkan sisa PUT direct yang jatuh ke jalur API
         }
       } catch (e) {
         await rm(part, { force: true }).catch(() => {});
@@ -1036,7 +1071,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
       forgetMissing(storedName);
       forgetMissing(u.stored_name);
       if (transcode === 'pending') await wakeJob(db, 'audio-transcode');
-      return { public_url: `/v1/catalog/media/${storedName}`, meta, warnings, transcode_status: transcode };
+      return { public_url: `/v1/catalog/media/${storedName}`, meta, warnings, transcode_status: transcode, kind: u.kind as string };
       } catch (e) {
         if (!finalized) {
           // Gagal sebelum selesai: lepas klaim (agar bisa dicoba lagi) dan buang berkas final lokal yang sempat di-rename (bukan milik upload lain: klaim eksklusif).
@@ -1069,7 +1104,13 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
           const src = req.body;
           try {
             const { id } = req.params as { id: string };
-            return await finalizeUpload(
+            // Klien ditawari unggah langsung (store aktif) tetapi memakai jalur API = fallback. Label `kind` saja (tanpa URL/galat).
+            // Alert: rasio fallback / (fallback + complete) — lihat docs/OPERATIONS.md.
+            if (store) {
+              const k = isUuid(id) ? ((await db.one(`SELECT kind FROM uploads WHERE id = $1 AND user_id = $2`, [id, req.user!.sub]))?.kind ?? 'unknown') : 'unknown';
+              metricInc('rave_upload_direct_fallback_total', 'Unggahan Studio lewat API padahal unggah langsung ke bucket tersedia (fallback klien).', { kind: k });
+            }
+            const { kind: _k, ...out } = await finalizeUpload(
               req.user!.sub,
               id,
               async (part, u) => {
@@ -1079,6 +1120,7 @@ export async function studioRoutes(app: FastifyInstance, ctx: ServiceContext) {
               },
               false,
             );
+            return out;
           } catch (e) {
             // Body belum habis dibaca (ditolak lebih awal) → tutup koneksi setelah respons, jangan menguras sisa upload.
             if (src instanceof Readable && !src.readableEnded) reply.header('connection', 'close');

@@ -75,6 +75,7 @@ beforeEach(() => {
   apiMock.mockReset();
   behaviour = () => ({ status: 200, body: {} });
   vi.stubGlobal('XMLHttpRequest', FakeXHR);
+  vi.useRealTimers();
 });
 
 describe('uploadWithProgress', () => {
@@ -126,11 +127,114 @@ describe('uploadWithProgress', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('complete: galat jaringan diulang sekali', async () => {
-    apiMock.mockResolvedValueOnce(reg()).mockRejectedValueOnce(new TypeError('fetch')).mockResolvedValueOnce({ meta: {} });
-    await uploadWithProgress(file, 'audio');
-    expect(apiMock).toHaveBeenCalledTimes(3);
+  it('complete: TypeError, status idle → complete diulang sekali', async () => {
+    vi.useFakeTimers();
+    apiMock
+      .mockResolvedValueOnce(reg())
+      .mockRejectedValueOnce(new TypeError('fetch'))
+      .mockResolvedValueOnce({ completed_at: null, processing: false })
+      .mockResolvedValueOnce({ completed_at: null, processing: false })
+      .mockResolvedValueOnce({ meta: {} });
+    const p = uploadWithProgress(file, 'audio');
+    await vi.runAllTimersAsync();
+    await p;
+    expect(apiMock).toHaveBeenCalledTimes(5);
     expect(calls).toHaveLength(1);
+  });
+
+  it('TypeError lalu 409 lalu polling sukses: hasil dari status, tanpa unggah ulang', async () => {
+    vi.useFakeTimers();
+    const { ApiError } = await import('@/lib/api');
+    apiMock
+      .mockResolvedValueOnce(reg())
+      .mockRejectedValueOnce(new TypeError('fetch'))
+      .mockResolvedValueOnce({ completed_at: null, processing: true })
+      .mockResolvedValueOnce({ completed_at: '2026-01-01', public_url: '/v1/catalog/media/u1.webp', meta: { width: 9 }, warnings: [], transcode_status: 'pending' });
+    const p = uploadWithProgress(file, 'audio');
+    await vi.runAllTimersAsync();
+    const r = await p;
+    expect(apiMock.mock.calls.map((c) => c[0])).toEqual(['/v1/studio/uploads', '/v1/studio/uploads/u1/complete', '/v1/studio/uploads/u1', '/v1/studio/uploads/u1']);
+    expect(r).toMatchObject({ url: '/v1/catalog/media/u1.webp', transcode_status: 'pending', meta: { width: 9 } });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('complete 409 (sedang/sudah diproses) lalu polling sukses', async () => {
+    vi.useFakeTimers();
+    const { ApiError } = await import('@/lib/api');
+    apiMock
+      .mockResolvedValueOnce(reg())
+      .mockRejectedValueOnce(new ApiError(409, { detail: 'sudah selesai' }))
+      .mockResolvedValueOnce({ completed_at: '2026-01-01', public_url: '/m/final.wav', meta: {}, transcode_status: 'done' });
+    const p = uploadWithProgress(file, 'audio');
+    await vi.runAllTimersAsync();
+    expect((await p).url).toBe('/m/final.wav');
+  });
+
+  it('complete 504 lalu polling sukses', async () => {
+    vi.useFakeTimers();
+    const { ApiError } = await import('@/lib/api');
+    apiMock
+      .mockResolvedValueOnce(reg())
+      .mockRejectedValueOnce(new ApiError(504, { title: 'Gateway Timeout' }))
+      .mockResolvedValueOnce({ completed_at: null, processing: true })
+      .mockResolvedValueOnce({ completed_at: '2026-01-01', public_url: '/m/ok.wav', meta: { duration_ms: 3 }, transcode_status: 'pending' });
+    const p = uploadWithProgress(file, 'audio');
+    await vi.runAllTimersAsync();
+    expect(await p).toMatchObject({ url: '/m/ok.wav', transcode_status: 'pending' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('complete 409 tetapi tak ada yang memproses & belum selesai → galat 409 dilempar', async () => {
+    vi.useFakeTimers();
+    const { ApiError } = await import('@/lib/api');
+    apiMock
+      .mockResolvedValueOnce(reg())
+      .mockRejectedValueOnce(new ApiError(409, { detail: 'x' }))
+      .mockResolvedValue({ completed_at: null, processing: false });
+    const p = uploadWithProgress(file, 'audio');
+    const assertion = expect(p).rejects.toMatchObject({ status: 409 });
+    await vi.runAllTimersAsync();
+    await assertion;
+  });
+
+  it('polling terus "sedang diproses" melewati batas → 504 jelas', async () => {
+    vi.useFakeTimers();
+    const { ApiError } = await import('@/lib/api');
+    apiMock
+      .mockResolvedValueOnce(reg())
+      .mockRejectedValueOnce(new ApiError(504, {}))
+      .mockResolvedValue({ completed_at: null, processing: true });
+    const p = uploadWithProgress(file, 'audio');
+    const assertion = expect(p).rejects.toMatchObject({ status: 504 });
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    await assertion;
+  });
+
+  it('complete memakai timeout 10 menit bila tanpa signal; signal pengguna dipakai apa adanya', async () => {
+    apiMock.mockResolvedValueOnce(reg()).mockResolvedValueOnce({ meta: {} });
+    await uploadWithProgress(file, 'audio');
+    expect(apiMock.mock.calls[1]![1].signal).toBeInstanceOf(AbortSignal);
+    const ac = new AbortController();
+    apiMock.mockReset();
+    apiMock.mockResolvedValueOnce(reg()).mockResolvedValueOnce({ meta: {} });
+    await uploadWithProgress(file, 'audio', { signal: ac.signal });
+    expect(apiMock.mock.calls[1]![1].signal).toBe(ac.signal);
+  });
+
+  it('signal sudah aborted sebelum PUT → AbortError segera, XHR tidak dikirim', async () => {
+    apiMock.mockResolvedValueOnce(reg());
+    const ac = new AbortController();
+    ac.abort();
+    await expect(uploadWithProgress(file, 'audio', { signal: ac.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('onSent hanya sekali bila PUT direct 100% lalu ditolak dan jatuh ke fallback', async () => {
+    apiMock.mockResolvedValueOnce(reg());
+    behaviour = (c) => (c.url.includes('bucket.example') ? { status: 403 } : { status: 200, body: { meta: {} } });
+    const onSent = vi.fn();
+    await uploadWithProgress(file, 'audio', { onSent });
+    expect(onSent).toHaveBeenCalledTimes(1);
   });
 
   it('dibatalkan pengguna saat PUT direct → AbortError, TIDAK fallback, tidak complete', async () => {
@@ -152,10 +256,17 @@ describe('uploadWithProgress', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('complete: dua galat jaringan berturut-turut → dilempar (tak ada unggah ulang)', async () => {
-    apiMock.mockResolvedValueOnce(reg()).mockRejectedValue(new TypeError('fetch'));
-    await expect(uploadWithProgress(file, 'audio')).rejects.toBeInstanceOf(TypeError);
-    expect(apiMock).toHaveBeenCalledTimes(3);
+  it('complete: jaringan putus terus-menerus → TypeError dilempar (tak ada unggah ulang)', async () => {
+    vi.useFakeTimers();
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/v1/studio/uploads') return reg();
+      if (path.endsWith('/complete')) throw new TypeError('fetch');
+      return { completed_at: null, processing: false };
+    });
+    const p = uploadWithProgress(file, 'audio');
+    const assertion = expect(p).rejects.toBeInstanceOf(TypeError);
+    await vi.runAllTimersAsync();
+    await assertion;
     expect(calls).toHaveLength(1);
   });
 

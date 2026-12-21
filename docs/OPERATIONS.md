@@ -589,6 +589,7 @@ Pagar server: body <= 16 KB, skema ketat (<= 10 event), label `route` hanya dari
 | `rave_web_errors_total{source}` | platform | `onerror`, `unhandledrejection`, `boundary` |
 | `rave_gateway_upstream_5xx_total{upstream,route,status}` + `rave_gateway_upstream_5xx_duration_seconds` | gateway | semua 5xx di rute proxy (termasuk 503/504 karena upstream mati/macet). 503/504 juga ke pelapor error dengan `extra`: upstream, route (pola), status, errno, duration_ms; tag `request_id` |
 | `rave_business_flow_total{flow,outcome}` | tiap service | `flow` = `ticket_checkout`, `premium_checkout`, `pro_checkout`, `invoice_checkout`, `payment_webhook`, `playback_start`; `outcome` = `ok` / `client_error` (4xx, mis. kuota habis) / `server_error` (5xx = kegagalan platform). Diturunkan dari pola rute di `service-kit/metrics.ts` (`BUSINESS_FLOWS`), tanpa menyentuh kode service |
+| `rave_upload_direct_fallback_total{kind}` / `rave_upload_direct_complete_total{kind}` | catalog | Unggah Studio langsung ke bucket (#38): `fallback` = klien ditawari presigned tetapi memakai PUT lewat API (CORS bucket/CSP `connect-src`/presigned salah); `complete` = konfirmasi direct berhasil |
 | `rave_metrics_custom_dropped_total` | semua | deret kustom yang dibuang karena batas kardinalitas; > 0 = ada label liar, selidiki |
 
 Biaya: tanpa `METRICS_ENABLED=1` semua pencatat adalah no-op (tidak ada alokasi). Dengan metrik aktif: <= 300 deret per metrik, beberapa KB RAM per service.
@@ -608,6 +609,7 @@ Disetel untuk trafik kecil VPS 2 GB: setiap alert rasio punya syarat volume mini
 | Latensi mulai putar | `histogram_quantile(0.95, sum by (le) (rate(rave_web_playback_start_ms_bucket[30m])))` | > 2 dtk warn; > 4 dtk page | cek `rave_http_request_duration_seconds` rute `/v1/playback/sessions`, lag event loop, DB pool |
 | LCP buruk | `histogram_quantile(0.75, sum by (le) (rate(rave_web_lcp_ms_bucket[1h])))` | p75 > 2500 ms 1 jam warn (min 100 sampel) | regresi aset/cache (header `immutable`), ukuran bundle, TTFB |
 | INP / CLS / TTFB buruk | sama dengan LCP untuk `rave_web_inp_ms` (200), `rave_web_cls` (0,1), `rave_web_ttfb_ms` (800) | p75 melewati ambang 1 jam | INP: tugas panjang di halaman terkait rute (`rave_web_vitals_total{rating="poor"}` per `route`); TTFB: gateway/nginx/tunnel |
+| Unggah direct sering fallback | `sum(increase(rave_upload_direct_fallback_total[1h])) / (sum(increase(rave_upload_direct_fallback_total[1h])) + sum(increase(rave_upload_direct_complete_total[1h])))` | > 20% 1 jam warn (min 10 unggahan) | cek CORS bucket (PUT, origin web, header `content-type`), CSP `connect-src` gateway, kedaluwarsa presigned & jam server; unggahan tetap berhasil lewat API tetapi membebani VPS |
 | Lonjakan error web | `sum(rate(rave_web_errors_total[15m]))` | > 3x rerata 24 jam dan > 0,05/dtk | rilis web baru? lihat event vendor (release = versi web) dan bandingkan `/v1/version`; rollback bila dimulai tepat setelah deploy |
 
 Antrean job & kegagalan background (outbox/webhook retry) belum punya metrik: perlu kueri DB per service, tidak murah -> issue lanjutan.
