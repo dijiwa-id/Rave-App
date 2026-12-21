@@ -3,6 +3,7 @@ import { api } from '@/lib/api';
 import type { AdBreakRequest, AdBreakResponse, AdCreative, AdImpressionEvent } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
 import type { Playable } from '@/stores/player';
+import { isFanAway, markAdStartedAway } from '@/stores/fanPresence';
 
 // Jeda iklan tier Gratis (docs/API.md §11). Pemutar memanggil `runAdBreak(next)` HANYA saat lagu/episode
 // selesai alami, sebelum item berikutnya mulai — tidak pernah memotong lagu, tidak pada klik next/prev.
@@ -146,7 +147,10 @@ function playAd(index: number) {
   const a = useAds.getState().active;
   const ad = a?.ads[index];
   if (!a || !ad) return endBreak();
-  useAds.setState({ active: { ...a, index, elapsedMs: 0, paused: false } });
+  // Jeda iklan yang mulai saat pengguna di luar FanLayout (#114): mulai dalam keadaan dijeda, dilanjutkan saat kembali.
+  const startPaused = isFanAway();
+  if (startPaused) markAdStartedAway();
+  useAds.setState({ active: { ...a, index, elapsedMs: 0, paused: startPaused } });
   sendEvent(ad.impression_id, 'start');
   if (ad.type === 'audio' && ad.audio_url) {
     const el = new Audio(ad.audio_url);
@@ -181,7 +185,7 @@ function playAd(index: number) {
         stuck = 0;
       }
     }, 1000);
-    el.play().catch(fallback);
+    if (!startPaused) el.play().catch(fallback);
   } else startTimer(ad);
 }
 

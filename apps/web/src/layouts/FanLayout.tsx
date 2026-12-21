@@ -16,6 +16,7 @@ import { setting, usePlatformConfig } from '@/lib/platform';
 import { useAnyLive } from '@/components/live/common';
 import { useModule } from '@/components/ModuleGate';
 import { useMediaSession, usePlayerShortcuts } from '@/lib/playerControls';
+import { pauseOnLeave, resumeOnReturn } from '@/lib/fanLeave';
 import { PlayerBar } from './PlayerBar';
 import { useApplyPlayerTheme, usePlayerTheme } from '@/lib/theme';
 import { setPlayerTheme } from '@/lib/playerTheme';
@@ -494,6 +495,11 @@ export function FanLayout() {
   useMediaSession();
   usePlayerShortcuts();
   usePanelShortcuts();
+  // #114: audio/iklan dijeda saat keluar dari area fan (tanpa kontrol di luar), lanjut saat kembali.
+  useEffect(() => {
+    resumeOnReturn();
+    return pauseOnLeave;
+  }, []);
   const mainRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const loc = useLocation();

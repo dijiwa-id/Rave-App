@@ -43,19 +43,51 @@ export interface Eligibility {
  * Kelayakan setiap kampanye aktif untuk konteks pendengar — dipakai penyajian dan simulator (dengan alasan pengecualian).
  * Urutan cek mengikuti praktik umum: status & masa tayang → kebijakan kategori/durasi → frequency cap → keamanan merek → penargetan.
  */
-export async function eligibility(db: Db, ctx: ServeContext): Promise<Eligibility[]> {
-  // Satu pass teragregasi: total impresi hanya untuk kampanye berkuota; frekuensi per pengguna hari ini via indeks (user_id, campaign_id, served_at).
-  const rows = await db.query(
-    `SELECT c.*, coalesce(t.n, 0)::int AS total_impressions, coalesce(u.n, 0)::int AS user_today
-       FROM campaigns c
-       LEFT JOIN (SELECT i.campaign_id, count(*) AS n FROM impressions i
-                   WHERE i.campaign_id IN (SELECT id FROM campaigns WHERE status = 'APPROVED' AND max_impressions IS NOT NULL)
-                   GROUP BY 1) t ON t.campaign_id = c.id
-       LEFT JOIN (SELECT i.campaign_id, count(*) AS n FROM impressions i
-                   WHERE i.user_id = $1::uuid AND i.served_at >= ${TODAY_START} GROUP BY 1) u ON u.campaign_id = c.id
-      WHERE c.status = 'APPROVED' ORDER BY c.is_house, c.priority DESC, c.created_at`,
-    [ctx.userId && isUuid(ctx.userId) ? ctx.userId : null],
+/**
+ * Total impresi kampanye berkuota di-cache {@link QUOTA_TOTALS_TTL_MS} per proses (keputusan pemilik #114, 2026-12-21):
+ * count(*) seluruh impresi kampanye berkuota di setiap ad break terlalu mahal saat data besar. Trade-off yang DITERIMA:
+ * kuota bisa terlewati sebanyak tayangan selama ±15 dtk per replika. Simulator admin memakai `fresh` (selalu akurat).
+ */
+export const QUOTA_TOTALS_TTL_MS = 15_000;
+let quotaTotals: { at: number; map: Map<string, number> } | null = null;
+let quotaTotalsInflight: Promise<Map<string, number>> | null = null;
+
+async function loadQuotaTotals(db: Db): Promise<Map<string, number>> {
+  const rows = await db.query<{ campaign_id: string; n: number }>(
+    `SELECT i.campaign_id, count(*)::int AS n FROM impressions i
+      WHERE i.campaign_id IN (SELECT id FROM campaigns WHERE status = 'APPROVED' AND max_impressions IS NOT NULL)
+      GROUP BY 1`,
   );
+  return new Map(rows.map((r) => [r.campaign_id, Number(r.n)]));
+}
+
+export async function quotaTotalsCached(db: Db, opts: { fresh?: boolean } = {}): Promise<Map<string, number>> {
+  if (opts.fresh) return loadQuotaTotals(db);
+  if (quotaTotals && Date.now() - quotaTotals.at < QUOTA_TOTALS_TTL_MS) return quotaTotals.map;
+  // Single-flight: banyak ad break bersamaan saat cache kedaluwarsa hanya memicu satu query.
+  quotaTotalsInflight ??= loadQuotaTotals(db)
+    .then((map) => { quotaTotals = { at: Date.now(), map }; return map; })
+    .finally(() => { quotaTotalsInflight = null; });
+  return quotaTotalsInflight;
+}
+
+/** Untuk tes. */
+export function resetQuotaTotalsCache() { quotaTotals = null; quotaTotalsInflight = null; }
+
+export async function eligibility(db: Db, ctx: ServeContext, opts: { freshQuota?: boolean } = {}): Promise<Eligibility[]> {
+  // Total impresi kampanye berkuota dari cache 15 dtk; frekuensi per pengguna hari ini tetap langsung via indeks (user_id, campaign_id, served_at).
+  const [rows, totals] = await Promise.all([
+    db.query(
+      `SELECT c.*, coalesce(u.n, 0)::int AS user_today
+         FROM campaigns c
+         LEFT JOIN (SELECT i.campaign_id, count(*) AS n FROM impressions i
+                     WHERE i.user_id = $1::uuid AND i.served_at >= ${TODAY_START} GROUP BY 1) u ON u.campaign_id = c.id
+        WHERE c.status = 'APPROVED' ORDER BY c.is_house, c.priority DESC, c.created_at`,
+      [ctx.userId && isUuid(ctx.userId) ? ctx.userId : null],
+    ),
+    quotaTotalsCached(db, { fresh: opts.freshQuota }),
+  ]);
+  for (const c of rows) c.total_impressions = totals.get(c.id) ?? 0;
   const blocked = settings.get<string[]>('ads.blocked_categories');
   const cap = settings.num('ads.frequency_cap_per_day');
   const now = Date.now();

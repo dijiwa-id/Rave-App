@@ -329,7 +329,7 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
         minutesSinceBreak: b.minutes_since_break,
         adsLastHour: b.ads_last_hour,
       });
-      const el = await eligibility(db, { userId: null, city: b.city ?? null, consent: b.consent, genres: b.genres, contentWarning: b.content_warning });
+      const el = await eligibility(db, { userId: null, city: b.city ?? null, consent: b.consent, genres: b.genres, contentWarning: b.content_warning }, { freshQuota: true });
       return {
         outcome: d.outcome,
         label: AD_OUTCOME_LABEL[d.outcome],
