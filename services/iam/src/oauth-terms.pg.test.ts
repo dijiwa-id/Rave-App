@@ -11,7 +11,8 @@ import type { FastifyInstance } from 'fastify';
 
 const PG_URL = process.env.RAVE_PG_TEST_URL;
 
-describe.skipIf(!PG_URL)('S&K wajib-setuju sebelum akun dibuat lewat login sosial (#115, Postgres asli)', () => {
+// Timeout 30 dtk per tes/hook: tiap tes menjalankan beberapa alur OAuth + query; 5 dtk bawaan terlalu ketat di suite paralel berbeban.
+describe.skipIf(!PG_URL)('S&K wajib-setuju sebelum akun dibuat lewat login sosial (#115, Postgres asli)', { timeout: 30_000 }, () => {
   const schema = `oauthterms_${process.pid}_${Date.now()}`;
   let pool: pg.Pool;
   let app: FastifyInstance;
