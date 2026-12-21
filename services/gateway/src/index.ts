@@ -94,6 +94,7 @@ export const ROUTES: [prefix: string, upstream: Upstream][] = [
   ['/v1/live', 'live'],
   ['/v1/admin/live', 'live'],
   ['/v1/platform', 'platform'],
+  ['/v1/feed', 'platform'], // feed aktivitas (agregator di platform, docs/adr/0007)
   ['/v1/admin/platform', 'platform'],
 ];
 

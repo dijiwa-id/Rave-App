@@ -24,7 +24,7 @@
 | `/v1/finance`, `/v1/webhooks/pg`, `/v1/admin/finance`, `/v1/pro`, `/v1/premium` (selain di atas), `/v1/admin/premium`, `/v1/admin/reports/premium` | finance | 4006 | `finance` |
 | `/v1/ticketing` | ticketing | 4007 | `ticketing` |
 | `/v1/notifications`, `/v1/webhooks/whatsapp` | notification | 4008 | `notify` |
-| `/v1/platform`, `/v1/admin/platform` | platform | 4009 | `platform` |
+| `/v1/platform`, `/v1/admin/platform`, `/v1/feed` | platform | 4009 | `platform` |
 | `/v1/live`, `/v1/admin/live` | live | 4010 | `live` |
 | `/v1/ads`, `/v1/admin/ads` | ads | 4011 | `ads` |
 
@@ -896,6 +896,42 @@ Pengaturan (grup `live`): `modules.live`, `live.max_concurrent` (stream LIVE ber
 
 Transcoder HLS: video RTMP disalin (`-c:v copy`); audio RTMP **disalin** bila header audio FLV publisher = AAC (OBS/Larix/kanal demo), selain itu (Opus browser, MP3, tak diketahui ≤ 1,5 dtk setelah publish) di-encode ke AAC 128k. Salin yang gagal cepat (< 15 dtk) → restart berikutnya otomatis encode.
 Seed: "Senja Kolektif — Live Session dari Studio" (PUBLIC, LIVE lewat kanal demo), "Pulang ke Utara Tour — Bandung (Live)" (TICKET, SCHEDULED, event ticketing #1), satu stream ENDED.
+
+### Feed aktivitas (tab Feed aplikasi mobile; ADR-0007)
+
+Agregator di service platform: aktivitas terbaru RAVE dalam satu daftar seragam, bisa difilter per kategori. **Publik** (tamu boleh; konten yang sudah publik saja), tanpa personalisasi.
+
+| Method & Path | Akses | Body / Query | Respons |
+|---|---|---|---|
+| `GET /v1/feed` | publik | `category? (all\|playlists\|events\|live\|podcasts\|news, default all), limit? (1–50, default 20), cursor?` | `{ data: FeedItem[], next_cursor: string \| null, degraded?: kind[] }` — `400` bila parameter/kursor tidak valid. `cache-control: public, max-age=≤30`, `vary: accept-language` (judul/ringkasan berita mengikuti bahasa) |
+
+```jsonc
+FeedItem = {
+  "id": "playlist:0193…",              // "<kind>:<id sumber>", stabil & unik
+  "kind": "playlist|event|live|podcast|news",
+  "occurred_at": "2026-12-21T04:05:06.123456Z",  // waktu aktivitas (µs); urutan menurun
+  "title": "…", "subtitle": "…|null", "image_url": "…|null",
+  "actor": { "id": "…", "name": "Raka", "avatar_url": "…|null" },   // hanya playlist & live (artis); tak ada email/username
+  "target": { "type": "playlist|event|stream|episode|article", "id": "…", "slug": "…"? },
+  "meta": { … },                       // per kind, lihat di bawah
+  "pinned": true                       // hanya siaran yang sedang mengudara
+}
+```
+
+| kind | occurred_at | subtitle | meta |
+|---|---|---|---|
+| `playlist` | playlist dibuat | deskripsi | `{ track_count, tags[] }` (playlist PUBLIC buatan pengguna, ≥ 1 lagu, pemilik aktif) |
+| `event` | event diterbitkan | nama venue | `{ starts_at, ends_at, city, venue_name, min_price|null }` (PUBLISHED & belum berakhir; `target.slug`) |
+| `live` | mulai (yang mengudara) / berakhir | artis atau org | `{ is_live, status, viewers, started_at, ended_at, event|null }` (hanya siaran publik, bukan demo) |
+| `podcast` | episode tayang | judul acara | `{ show: { id, title, publisher, category }, episode: { id, season, number, duration_ms, is_premium } }` (bukan audio fiksi) |
+| `news` | `published_at` | ringkasan | `{ category, author, read_min, featured }` (`target.slug`) |
+
+- **Siaran sedang mengudara** (maks. 3, penonton terbanyak dulu) disematkan di atas **halaman pertama** kategori `all`/`live` (`pinned: true`), dihitung dalam `limit`, dan tidak muncul lagi di halaman berikutnya. Siaran yang sudah selesai tampil `feed.live_recent_days` hari (default 7).
+- **Kategori `all` adil:** urut waktu menurun, tetapi satu jenis ≤ 40% halaman selama jenis lain masih punya item (dilonggarkan bila jenis lain habis). Jenis yang modulnya dimatikan Super Admin (`modules.ticketing|live|podcasts`) dilewati.
+- **Kursor** `next_cursor` buram (keyset per jenis; kirim apa adanya; `null` = habis). Tidak ada duplikat/item hilang antarhalaman walau waktu kembar.
+- **`degraded`** (hanya `all`): jenis yang sedang gagal dimuat; sisanya tetap tampil dan respons tidak di-cache. Kategori tunggal yang sumbernya gagal → `502/504`.
+- Hasil di-cache server `feed.cache_seconds` (default 30; Pengaturan → Konten). Rate limit umum gateway berlaku.
+- Internal (service token, tidak lewat gateway): `GET /internal/feed[?limit&before&before_id]` di library, ticketing, live, catalog; `GET /internal/feed/pinned` di live; `POST /internal/users/public-profiles` di iam (`{ids≤200}` → hanya `{id,name,avatar_url}` akun aktif).
 
 ### 10.x Saweran Saweria (#51)
 

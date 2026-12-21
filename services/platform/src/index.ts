@@ -4,6 +4,7 @@ import { backupJob, backupRoutes } from './backups.js';
 import { brandingRoutes } from './branding.js';
 import { insightRoutes } from './insights.js';
 import { integrationRoutes } from './integrations.js';
+import { feedRoutes } from './feed.js';
 import { newsRoutes } from './news.js';
 import { overviewRoutes } from './overview.js';
 import { settingsRoutes } from './settings.js';
@@ -20,6 +21,7 @@ async function routes(app: FastifyInstance, ctx: ServiceContext) {
   await brandingRoutes(app, ctx);
   await integrationRoutes(app, ctx);
   await newsRoutes(app, ctx);
+  await feedRoutes(app, ctx);
   await telemetryRoutes(app);
 }
 
