@@ -79,12 +79,13 @@ const TIP_MIN_LEN = 18;
 const asTip = (hint: string | undefined, mode: HintMode) => !!hint && (mode === 'tip' || (mode === 'auto' && hint.length >= TIP_MIN_LEN));
 export function Label({ children, hint, theme = 'light', hintMode = 'auto', hintId }: { children: ReactNode; hint?: string; hintMode?: HintMode; hintId?: string } & Theme) {
   const text = typeof children === 'string' ? children : '';
+  const autoId = useId();
   return (
     <span className={cx('mb-1.5 block text-sm font-bold', theme === 'dark' ? 'text-white' : 'text-b2b-ink')}>
       {children}
       {hint && !asTip(hint, hintMode) && <span className={cx('ml-2 font-normal', theme === 'dark' ? 'text-rave-muted' : 'text-b2b-muted')}>{hint}</span>}
       {hint && asTip(hint, hintMode) && (
-        <InfoTip label={text} descId={hintId} theme={theme} className="ml-1.5">
+        <InfoTip label={text} descId={hintId ?? autoId} theme={theme} className="ml-1.5">
           {hint}
         </InfoTip>
       )}
@@ -140,6 +141,21 @@ export function Field({ label, hint, hintMode = 'auto', error, name, children, t
       <div className="block">
         <div className={cx('mb-1.5 flex items-center gap-1.5 text-sm font-bold', theme === 'dark' ? 'text-white' : 'text-b2b-ink')}>
           <label htmlFor={controlId}>{label}</label>
+          <InfoTip label={label} descId={hintId} theme={theme}>
+            {hint}
+          </InfoTip>
+        </div>
+        {control}
+        {errNode}
+      </div>
+    );
+  }
+  // Beberapa kontrol + keterangan popup: grup berlabel; ⓘ tetap di luar <label> (tidak mencemari nama kontrol).
+  if (asTip(hint, hintMode)) {
+    return (
+      <div className="block" role="group" aria-labelledby={`${hintId}-lbl`} aria-describedby={hintId}>
+        <div className={cx('mb-1.5 flex items-center gap-1.5 text-sm font-bold', theme === 'dark' ? 'text-white' : 'text-b2b-ink')}>
+          <span id={`${hintId}-lbl`}>{label}</span>
           <InfoTip label={label} descId={hintId} theme={theme}>
             {hint}
           </InfoTip>

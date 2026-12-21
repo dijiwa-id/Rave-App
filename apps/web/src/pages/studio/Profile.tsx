@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, ChevronDown, CircleCheck, Circle, ExternalLink, ImagePlus, MapPin, Plus, Trash, Upload } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
 import type { Artist, ArtistLink, ArtistLinkPlatform } from '@/lib/types';
-import { Button, Field, Input, PageHeader, Select, Textarea, cx, toast } from '@/components/ui';
+import { Button, Field, InfoTip, Input, PageHeader, Select, Textarea, cx, toast } from '@/components/ui';
 import { CITIES, GENRES, QueryState, useCurrentArtist } from '@/components/b2b/common';
 import { uploadFile } from '@/lib/upload';
 import { useDict } from '@/lib/i18n';
@@ -87,8 +87,10 @@ function ImageField({
         {busy && <span className="absolute inset-0 grid place-items-center bg-b2b-card/70 text-xs font-bold">{t.uploading}</span>}
       </div>
       <div className="min-w-0">
-        <p className="text-sm font-bold text-b2b-ink">{label}</p>
-        <p className="mt-0.5 text-xs text-b2b-muted">{hint}</p>
+        <p className="flex items-center gap-1.5 text-sm font-bold text-b2b-ink">
+          {label}
+          <InfoTip label={label}>{hint}</InfoTip>
+        </p>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-none border-2 border-b2b-ink/80 bg-b2b-card px-3 font-label text-xs font-bold tracking-[0.08em] text-b2b-ink uppercase transition hover:border-rave-accent hover:text-rave-accent has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50">
             <Upload className="size-3.5" aria-hidden /> {url ? t.replace : t.upload}
@@ -426,9 +428,9 @@ export default function StudioProfile() {
                   aria-describedby="bio-tips"
                 />
                 <div className="mt-2 flex flex-wrap items-start justify-between gap-2 text-xs">
-                  <p id="bio-tips" className="max-w-prose text-b2b-muted">
+                  <InfoTip label={t.about} descId="bio-tips">
                     {t.bioTips}
-                  </p>
+                  </InfoTip>
                   <span className={cx('tabular-nums', f.bio.trim().length >= BIO_GOOD ? 'text-emerald-600' : 'text-b2b-muted')}>
                     {f.bio.length}/{BIO_MAX}
                   </span>

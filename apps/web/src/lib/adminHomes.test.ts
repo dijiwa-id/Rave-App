@@ -16,6 +16,17 @@ describe('adminHomes', () => {
       if (!owners.length) expect([...PLATFORM_GROUPS, 'storage', 'content', 'access'], s.key).toContain(s.group);
     }
   });
+  it('kunci yang dipetakan ke sebuah rumah benar-benar dirender di sana', () => {
+    // SettingsEditor tidak merender tipe landing/partners (punya Editor Landing sendiri).
+    const rendered = (s: { type: string }) => s.type !== 'landing' && s.type !== 'partners';
+    for (const s of SETTINGS) {
+      const h = settingHome(s);
+      if (h.to.startsWith('/admin/platform/landing')) expect(rendered(s), `${s.key} tak tampil di Editor Landing`).toBe(false);
+      else if (h.kind === 'service') expect(rendered(s), s.key).toBe(true);
+      else if (PLATFORM_GROUPS.includes(s.group)) expect(rendered(s), s.key).toBe(true);
+    }
+    expect(settingHome({ key: 'feed.cache_seconds', group: 'content' }).to).toContain('/services/feed');
+  });
   it('grup storage dipecah: backup ke Backup, sisanya ke Storage', () => {
     expect(settingHome({ key: 'storage.backup_keep', group: 'storage' }).to).toContain('/backups');
     expect(settingHome({ key: 'storage.quota_backups_gb', group: 'storage' }).to).toContain('/backups');

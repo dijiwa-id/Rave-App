@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, Plus, Search, Trash2, TriangleAlert } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
 import type { ArtistSummary, BookingSummary } from '@/lib/types';
-import { Button, Card, Field, Input, Select, Textarea, confirmDialog, cx } from '@/components/ui';
+import { Button, Card, InfoTip, Field, Input, Select, Textarea, confirmDialog, cx } from '@/components/ui';
 import { CITIES, QueryState } from '@/components/b2b/common';
 import { PosterField } from '@/components/b2b/PosterField';
 import { useDict } from '@/lib/i18n';
@@ -68,9 +68,10 @@ export function useConfirmDiscard() {
   return useCallback(() => confirmDialog({ title: c.title, body: c.body, confirmLabel: c.discard, cancelLabel: c.stay, danger: true }), [c]);
 }
 
-function Section({ title, children, hint }: { title: string; children: ReactNode; hint?: string }) {
+/** `hint` = catatan inline (mis. terkunci); `tip` = keterangan bagian sebagai popup ⓘ di samping judul. */
+function Section({ title, children, hint, tip }: { title: string; children: ReactNode; hint?: string; tip?: string }) {
   return (
-    <Card title={title}>
+    <Card title={tip ? <span className="inline-flex items-center gap-1.5">{title}<InfoTip label={title}>{tip}</InfoTip></span> : title}>
       {hint && <p className="mb-4 text-xs text-b2b-muted">{hint}</p>}
       {children}
     </Card>
@@ -304,7 +305,7 @@ export function EventForm({
           </div>
         </Section>
 
-        <Section title={t.sections.whenWhere} hint={t.tz}>
+        <Section title={t.sections.whenWhere} tip={t.tz}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={te.starts} error={err('starts_at')}>
               <Input id={id('starts_at')} type="datetime-local" required value={f.starts_at} onChange={(e) => setField('starts_at', e.target.value)} />
@@ -331,8 +332,8 @@ export function EventForm({
             <div className="sm:col-span-2">
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
-                  <Field label={t.mapsUrl} hint={t.mapsHint} error={err('maps_url')}>
-                    <Input id={id('maps_url')} type="url" inputMode="url" value={f.maps_url} onChange={(e) => setField('maps_url', e.target.value)} placeholder="https://maps.app.goo.gl/…" aria-describedby={id('maps-help')} />
+                  <Field label={t.mapsUrl} hint={`${t.mapsHint}. ${t.mapsHelp}`} error={err('maps_url')}>
+                    <Input id={id('maps_url')} type="url" inputMode="url" value={f.maps_url} onChange={(e) => setField('maps_url', e.target.value)} placeholder="https://maps.app.goo.gl/…" />
                   </Field>
                 </div>
                 {mapsOk && (
@@ -341,9 +342,6 @@ export function EventForm({
                   </a>
                 )}
               </div>
-              <p id={id('maps-help')} className="mt-1 text-xs text-b2b-muted">
-                {t.mapsHelp}
-              </p>
             </div>
           </div>
         </Section>
@@ -421,7 +419,7 @@ export function EventForm({
           )}
         </Section>
 
-        <Section title={t.sections.lineup} hint={tn.lineupHint}>
+        <Section title={t.sections.lineup} tip={tn.lineupHint}>
           <div className="mb-3 flex items-center justify-between gap-3">
             <label className="relative block min-w-0 flex-1">
               <span className="sr-only">{t.lineupSearch}</span>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
 import { api, fmt } from '@/lib/api';
-import { Button, Card, Field, Input, Stat, toast } from '@/components/ui';
+import { Button, Card, Field, InfoTip, Input, Stat, toast } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
 
 // Pengaturan saweran Saweria per organisasi (#51) + ringkasan saweran siaran & tautan overlay OBS. Dana tidak melewati RAVE.
@@ -42,7 +42,7 @@ function CopyRow({ label, value, hint }: { label: string; value: string; hint?: 
           <Copy className="size-4" />
         </button>
       </div>
-      {hint && <p className="mt-1 text-xs text-b2b-muted">{hint}</p>}
+      {hint && <InfoTip label={label} className="mt-1">{hint}</InfoTip>}
     </div>
   );
 }

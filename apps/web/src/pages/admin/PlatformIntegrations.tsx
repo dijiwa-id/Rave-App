@@ -150,7 +150,7 @@ function Overview({ data }: { data: IntegrationsResponse }) {
                     <dt className="text-b2b-muted">{t.provider}</dt>
                     <dd className="flex flex-wrap items-center gap-2 font-semibold">
                       {def?.label ?? providerId}
-                      {def?.inert && <Badge tone="amber">{t.overviewInert}</Badge>}
+                      {def?.inert && v.kind !== 'storage' && <Badge tone="amber">{t.overviewInert}</Badge>}
                     </dd>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -555,7 +555,7 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
           <p className="mt-1 text-xs text-b2b-muted">{t.redirectHint}</p>
         </div>
       )}
-      {def.inert && <p className="mt-4 flex items-start gap-2 text-sm text-amber-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {view.kind === 'email' ? t.inertEmail : view.kind === 'whatsapp' ? t.inertWhatsapp : view.kind === 'social' ? t.inertSocial : t.inertPayment}</p>}
+      {def.inert && <p className="mt-4 flex items-start gap-2 text-sm text-amber-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {view.kind === 'email' ? t.inertEmail : view.kind === 'whatsapp' ? t.inertWhatsapp : view.kind === 'social' ? t.inertSocial : view.kind === 'storage' ? t.inertStorage : t.inertPayment}</p>}
 
       {/* Simpan */}
       <div className="mt-6 grid gap-3 border-t border-b2b-line pt-5 md:grid-cols-[1fr_auto] md:items-end">

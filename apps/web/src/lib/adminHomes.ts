@@ -25,10 +25,10 @@ const platformHome = (group: SettingGroup): Home => ({ to: `/admin/platform/sett
 export function settingHome(def: Pick<SettingDef, 'key' | 'group'>): Home {
   const g = def.group;
   if (g === 'storage') return isBackupSetting(def.key) ? { to: '/admin/platform/backups?tab=settings', kind: 'nav', id: 'backups' } : { to: '/admin/platform/storage?tab=settings', kind: 'nav', id: 'storage' };
-  if (g === 'content') return { to: '/admin/platform/landing', kind: 'nav', id: 'landing' };
-  if (g === 'access') return { to: '/admin/platform/roles', kind: 'nav', id: 'roles' };
   const svc = RAVE_SERVICES.find((s) => s.groups.includes(g) && (!s.keys || s.keys(def.key)));
   if (svc) return { to: `${serviceHref(svc)}?tab=settings&group=${g}`, kind: 'service', id: svc.id };
+  if (g === 'content') return { to: '/admin/platform/landing', kind: 'nav', id: 'landing' };
+  if (g === 'access') return { to: '/admin/platform/roles', kind: 'nav', id: 'roles' };
   return platformHome(g);
 }
 
