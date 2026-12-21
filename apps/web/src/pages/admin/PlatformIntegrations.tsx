@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useState, type ComponentType } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { integrationHome } from '@/lib/adminHomes';
+import { useHomeLabel } from './SettingsFinder';
 import { AlertTriangle, CheckCircle2, Copy, CreditCard, Eye, EyeOff, ExternalLink, HardDrive, KeyRound, LayoutGrid, LogIn, Mail, MessageCircle, PlugZap, Wand2, RotateCcw, Send, XCircle } from 'lucide-react';
 import { INTEGRATION_PROVIDERS, type IntegrationField, type IntegrationKind } from '@rave/domain/integrations';
 import { api, ApiError, fmt } from '@/lib/api';
@@ -65,33 +67,59 @@ interface IntegrationsResponse {
 const ICON: Record<IntegrationKind, ComponentType<{ className?: string }>> = { email: Mail, whatsapp: MessageCircle, payment: CreditCard, social: LogIn, storage: HardDrive };
 
 const KINDS = ['email', 'whatsapp', 'payment', 'social', 'storage'] as const satisfies readonly IntegrationKind[];
-const TOP_TABS = ['overview', ...KINDS] as const;
-type TopTab = (typeof TOP_TABS)[number];
 const VIEWS = ['settings', 'test', 'history'] as const;
 type View = (typeof VIEWS)[number];
 type HistoryRow = IntegrationsResponse['history'][number];
 
+const useIntegrations = () => useQuery({ queryKey: ['platform-integrations'], queryFn: () => api<IntegrationsResponse>('/v1/admin/platform/integrations') });
+
+/**
+ * Panel satu integrasi (status, form, uji koneksi, riwayat) — di-embed di rumah kategorinya (Storage, Keuangan,
+ * Keamanan, Notifikasi). Satu implementasi untuk semua jenis; query sama dengan halaman ringkasan.
+ */
+export function IntegrationPanel({ kind }: { kind: IntegrationKind }) {
+  const q = useIntegrations();
+  const v = q.data?.data.find((x) => x.kind === kind);
+  return (
+    <QueryState q={q}>
+      {q.data && v && <IntegrationCard view={v} webhookUrl={q.data.webhook_url} waWebhookUrl={q.data.whatsapp_webhook_url ?? ''} oauthRedirects={q.data.oauth_redirects ?? {}} />}
+    </QueryState>
+  );
+}
+
+/** Isi tab "Integrasi" sebuah halaman layanan: satu jenis → panelnya; beberapa → sub-tab per jenis (`?kind=`). */
+export function IntegrationsTab({ kinds }: { kinds: readonly IntegrationKind[] }) {
+  const t = useDict('admin').integrations;
+  const [kind, setKind] = useTabParam<IntegrationKind>('kind', kinds, kinds[0]!);
+  if (kinds.length === 1) return <IntegrationPanel kind={kinds[0]!} />;
+  return (
+    <Tabs
+      label={t.tabsAria}
+      value={kind}
+      onChange={(id, o) => setKind(id as IntegrationKind, { view: null }, o)}
+      tabs={kinds.map<TabDef>((k) => ({ id: k, label: t.tabs[k], keepMounted: true, render: () => <IntegrationPanel kind={k} /> }))}
+    />
+  );
+}
+
+/**
+ * Platform → Integrasi (khusus Super Admin): RINGKASAN status semua integrasi. Pengaturannya ada di halaman kategori
+ * masing-masing (lihat lib/adminHomes.ts). Tautan lama `?tab=<jenis>` dialihkan ke rumah barunya.
+ */
 export function PlatformIntegrations() {
   const t = useDict('admin').integrations;
-  const q = useQuery({ queryKey: ['platform-integrations'], queryFn: () => api<IntegrationsResponse>('/v1/admin/platform/integrations') });
-  const [tab, setTab] = useTabParam<TopTab>('tab', TOP_TABS, 'overview');
-  const data = q.data;
-  const tabs: TabDef[] = [
-    { id: 'overview', label: t.tabs.overview, render: () => data && <Overview data={data} /> },
-    ...KINDS.map<TabDef>((kind) => ({
-      id: kind,
-      label: t.tabs[kind],
-      keepMounted: true, // draf form tidak hilang saat pindah tab
-      render: () => {
-        const v = data?.data.find((x) => x.kind === kind);
-        return v && data ? <IntegrationCard view={v} webhookUrl={data.webhook_url} waWebhookUrl={data.whatsapp_webhook_url ?? ''} oauthRedirects={data.oauth_redirects ?? {}} /> : null;
-      },
-    })),
-  ];
+  const [params] = useSearchParams();
+  const old = params.get('tab') as IntegrationKind | null;
+  const q = useIntegrations();
+  if (old && (KINDS as readonly string[]).includes(old)) {
+    const view = params.get('view');
+    const to = integrationHome(old).to;
+    return <Navigate to={view && view !== 'settings' ? `${to}${to.includes('?') ? '&' : '?'}view=${encodeURIComponent(view)}` : to} replace />;
+  }
   return (
     <div>
       <PageHeader title={t.title} subtitle={t.subtitle} />
-      <QueryState q={q}>{data && <Tabs label={t.tabsAria} value={tab} onChange={(id, o) => setTab(id as TopTab, { view: null }, o)} tabs={tabs} />}</QueryState>
+      <QueryState q={q}>{q.data && <Overview data={q.data} />}</QueryState>
     </div>
   );
 }
@@ -99,6 +127,7 @@ export function PlatformIntegrations() {
 /** Ringkasan: kartu status singkat tiap integrasi (provider, sumber konfigurasi, hasil uji terakhir) + tautan ke tabnya. */
 function Overview({ data }: { data: IntegrationsResponse }) {
   const t = useDict('admin').integrations;
+  const homeLabel = useHomeLabel();
   return (
     <div className="space-y-6">
       <ul className="grid gap-4 md:grid-cols-2">
@@ -144,8 +173,8 @@ function Overview({ data }: { data: IntegrationsResponse }) {
                 </dl>
                 {v.storage && <StorageSummary info={v.storage} />}
                 {v.secrets_unreadable && <p className="mt-3 text-sm text-red-700">{t.unreadable}</p>}
-                <Link to={`?tab=${v.kind}`} className="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-b2b-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-b2b-ink">
-                  {t.overviewOpen(t.tabs[v.kind])} <span aria-hidden>→</span>
+                <Link to={integrationHome(v.kind).to} className="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-b2b-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-b2b-ink">
+                  {t.overviewOpen(homeLabel(integrationHome(v.kind)))} <span aria-hidden>→</span>
                 </Link>
               </Card>
             </li>

@@ -1,18 +1,18 @@
 import type { ComponentType } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Construction, Power } from 'lucide-react';
-import { SETTINGS, SETTINGS_BY_KEY } from '@rave/domain/settings';
+import { SETTINGS_BY_KEY } from '@rave/domain/settings';
 import { RAVE_SERVICES } from '@/lib/raveServices';
 import { api } from '@/lib/api';
 import type { SettingsResponse } from '@/lib/types';
 import { useDict } from '@/lib/i18n';
 import { Badge, Card, cx, PageHeader, Tabs, useTabParam, type TabDef } from '@/components/ui';
-import { ChangeHistory } from '@/components/b2b/ChangeHistory';
-import { SettingsEditor } from './PlatformSettings';
+import { IntegrationsTab } from './PlatformIntegrations';
+import { scopedSettingsTabs } from './scopedSettings';
 import { ServiceReport } from './ServiceReport';
 
-type ServiceTab = 'report' | 'settings' | 'history';
+type ServiceTab = 'report' | 'settings' | 'integrations' | 'history';
 type ServicesDict = ReturnType<typeof useDict<'admin'>>['services'];
 
 /** Tab Laporan untuk layanan yang endpoint laporannya belum ada: jujur "segera hadir" + metrik yang direncanakan. */
@@ -92,56 +92,37 @@ export function PlatformService() {
   const { id = '' } = useParams();
   const d = useDict('admin');
   const t = d.services;
-  const [params, setParams] = useSearchParams();
   const svc = RAVE_SERVICES.find((s) => s.id === id);
   const hasReport = !!svc?.report;
-  const allowed: readonly ServiceTab[] = hasReport ? ['report', 'settings', 'history'] : ['settings', 'history'];
-  const [tab, setTab] = useTabParam<ServiceTab>('tab', allowed, hasReport && svc?.report !== 'soon' ? 'report' : 'settings');
+  const hasSettings = !!svc?.groups.length;
+  const hasIntegrations = !!svc?.integrations?.length;
+  const allowed: readonly ServiceTab[] = [...(hasReport ? (['report'] as const) : []), ...(hasSettings ? (['settings'] as const) : []), ...(hasIntegrations ? (['integrations'] as const) : []), ...(hasSettings ? (['history'] as const) : [])];
+  // Laporan 'soon' (endpoint belum ada) → default Pengaturan; tab Laporan tetap bisa dipilih.
+  const [tab, setTab] = useTabParam<ServiceTab>('tab', allowed, hasReport && svc?.report !== 'soon' ? 'report' : (allowed.find((x) => x !== 'report') ?? 'settings'));
   if (!svc) return <Navigate to="/admin/platform" replace />;
   const info = t.items[svc.id as keyof typeof t.items];
   const filter = svc.keys ? (d: { key: string }) => svc.keys!(d.key) : undefined;
   const Icon = svc.icon;
-  // Laporan 'soon' (endpoint belum ada) → default Pengaturan; tab Laporan tetap bisa dipilih.
-  const historyKey = params.get('key') ?? '';
-  const settingKeys = SETTINGS.filter((s) => svc.groups.includes(s.group) && (!svc.keys || svc.keys(s.key))).map((s) => s.key);
+  const scoped = scopedSettingsTabs({
+    id: svc.id,
+    groups: svc.groups,
+    filter,
+    setTab: (tb, extra) => setTab(tb, extra),
+    header:
+      svc.status === 'soon' ? (
+        <>
+          <h3 className="mb-1 font-bold">{t.preparedSettings}</h3>
+          <p className="mb-4 text-sm text-b2b-muted">{t.preparedSettingsHint}</p>
+        </>
+      ) : undefined,
+  });
   const tabs: TabDef[] = [
     ...(hasReport
       ? [{ id: 'report', label: d.dashTabs.report, render: () => (svc.report === 'soon' ? <ReportSoon id={svc.id} t={t} /> : <ServiceReport id={svc.reportId ?? svc.id} />) }]
       : []),
-    {
-      id: 'settings',
-      label: d.dashTabs.settings,
-      keepMounted: true, // draf form tidak hilang saat pindah tab
-      render: () => (
-        <>
-          {svc.status === 'soon' && (
-            <>
-              <h3 className="mb-1 font-bold">{t.preparedSettings}</h3>
-              <p className="mb-4 text-sm text-b2b-muted">{t.preparedSettingsHint}</p>
-            </>
-          )}
-          <SettingsEditor key={svc.id} groups={svc.groups} filter={filter} embedded onShowHistory={(key) => setTab('history', { key })} />
-        </>
-      ),
-    },
-    {
-      id: 'history',
-      label: d.dashTabs.history,
-      render: () => (
-        <ChangeHistory
-          keys={settingKeys}
-          k={historyKey}
-          setK={(key) =>
-            setParams((p) => {
-              const n = new URLSearchParams(p);
-              if (key) n.set('key', key);
-              else n.delete('key');
-              return n;
-            }, { replace: true })
-          }
-        />
-      ),
-    },
+    ...(hasSettings ? [{ ...scoped.settings, label: d.dashTabs.settings }] : []),
+    ...(hasIntegrations ? [{ id: 'integrations', label: d.dashTabs.integrations, render: () => <IntegrationsTab kinds={svc.integrations!} /> }] : []),
+    ...(hasSettings ? [{ ...scoped.history, label: d.dashTabs.history }] : []),
   ];
   const Summary = SUMMARY[svc.id];
   return (

@@ -8,6 +8,9 @@ import type { Backup, BackupsResponse, BucketName, StorageOverview, StoredFile, 
 import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Stat, Tabs, Textarea, toast, useTabParam } from '@/components/ui';
 import { Empty, QueryState, Table } from '@/components/b2b/common';
 import { BarList, LineChart, SERIES } from '@/components/b2b/charts';
+import { isBackupSetting } from '@/lib/adminHomes';
+import { IntegrationPanel } from './PlatformIntegrations';
+import { scopedSettingsTabs } from './scopedSettings';
 import { downloadAuthed, fmtBytes, ReadOnlyNote, UsageBar, useIsSuperAdmin, WriteButton } from './Platform';
 
 // Storage server & backup (docs/API.md §9, BRD §9 durabilitas). Kunci file di-encode (bisa memuat '/', spasi, dll).
@@ -15,7 +18,7 @@ import { downloadAuthed, fmtBytes, ReadOnlyNote, UsageBar, useIsSuperAdmin, Writ
 const fileUrl = (bucket: string, key: string) => `/v1/admin/platform/storage/buckets/${bucket}/files/${encodeURIComponent(key)}`;
 
 // ---------- /admin/platform/storage ----------
-const STORAGE_TABS = ['overview', 'database', 'files', 'maintenance'] as const;
+const STORAGE_TABS = ['overview', 'bucket', 'settings', 'database', 'files', 'maintenance', 'history'] as const;
 type StorageTab = (typeof STORAGE_TABS)[number];
 
 export function PlatformStorage() {
@@ -23,6 +26,7 @@ export function PlatformStorage() {
   const q = useQuery({ queryKey: ['platform-storage'], queryFn: () => api<StorageOverview>('/v1/admin/platform/storage'), refetchInterval: 30_000 });
   const s = q.data;
   const [tab, setTab] = useTabParam<StorageTab>('tab', STORAGE_TABS, 'overview');
+  const scoped = scopedSettingsTabs({ id: 'storage', groups: ['storage'], filter: (d) => !isBackupSetting(d.key), setTab: (tb, extra) => setTab(tb, extra) });
   return (
     <div>
       <PageHeader title={t.title} subtitle={t.subtitle} />
@@ -56,7 +60,7 @@ export function PlatformStorage() {
                       </dl>
                       <p className="mt-3 text-xs text-b2b-muted">
                         {t.retention(s.retention.bus_days, s.retention.idempotency_days)}{' '}
-                        <Link to="/admin/platform/settings?group=storage" className="font-bold underline">
+                        <Link to="?tab=settings" className="font-bold underline">
                           {t.change}
                         </Link>
                       </p>
@@ -85,6 +89,8 @@ export function PlatformStorage() {
                   <TrendCard trend={s.trend} />
                 </div>
               ) },
+              { id: 'bucket', label: t.tabs.bucket, keepMounted: true, render: () => <IntegrationPanel kind="storage" /> },
+              { ...scoped.settings, label: t.tabs.settings },
               { id: 'database', label: t.tabs.database, render: () => (
                 <div className="space-y-6">
                   <div className="grid gap-6 lg:grid-cols-2">
@@ -133,6 +139,7 @@ export function PlatformStorage() {
               { id: 'maintenance', label: t.tabs.maintenance, keepMounted: true, render: () => (
                    <Maintenance schemas={s.database.schemas.map((x) => x.schema)} prunable={s.bus.prunable} retention={s.retention} />
               ) },
+              { ...scoped.history, label: t.tabs.history },
             ]}
           />
         )}
@@ -525,6 +532,8 @@ export function PlatformBackups() {
     // Poll cepat selama ada backup yang sedang berjalan.
     refetchInterval: (query) => (query.state.data?.data.some((b) => b.status === 'RUNNING') ? 2000 : false),
   });
+  const [tab, setTab] = useTabParam<'list' | 'settings' | 'history'>('tab', ['list', 'settings', 'history'], 'list');
+  const scoped = scopedSettingsTabs({ id: 'backups', groups: ['storage'], filter: (d) => isBackupSetting(d.key), setTab: (tb, extra) => setTab(tb, extra) });
   const [creating, setCreating] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -581,6 +590,13 @@ export function PlatformBackups() {
           </WriteButton>
         }
       />
+      <Tabs
+        label={t.tabsAria}
+        value={tab}
+        onChange={(id, o) => setTab(id as 'list' | 'settings' | 'history', undefined, o)}
+        tabs={[
+          { id: 'list', label: t.tabs.list, render: () => (
+            <>
       <ReadOnlyNote>{t.readOnly}</ReadOnlyNote>
       <QueryState q={q}>
         {sched && (
@@ -588,7 +604,7 @@ export function PlatformBackups() {
             className="mb-6"
             title={t.schedule}
             action={
-              <Link to="/admin/platform/settings?group=storage" className="text-xs font-bold underline">
+              <Link to="?tab=settings" className="text-xs font-bold underline">
                 {t.changeInSettings}
               </Link>
             }
@@ -644,6 +660,12 @@ export function PlatformBackups() {
           </Table>
         )}
       </QueryState>
+            </>
+          ) },
+          { ...scoped.settings, label: t.tabs.settings },
+          { ...scoped.history, label: t.tabs.history },
+        ]}
+      />
 
       <Modal open={creating && sup} onClose={() => setCreating(false)} title={t.createNow}>
         <p className="mb-3 text-sm text-b2b-muted">{t.createBody}</p>
