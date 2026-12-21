@@ -277,7 +277,7 @@ export const offlineArtifactJob: Job = {
     try {
       const src = join(UPLOAD_DIR, job.source_file);
       // Driver s3: rendisi sumber mungkin hanya ada di bucket (atau sudah di-evict) → ambil ke cache lokal dulu.
-      if (!(await ensureLocal(job.source_file)) || !existsSync(src)) throw new Error('berkas rendisi sumber tidak ditemukan');
+      if (!(await ensureLocal(job.source_file, { touch: 'force' })) || !existsSync(src)) throw new Error('berkas rendisi sumber tidak ditemukan');
       built = await buildArtifact(src, join(UPLOAD_DIR, name));
       // Guard: hanya klaim INI (status processing + attempts sama) yang boleh menandai siap. Diklaim ulang / diantre ulang
       // (sumber berganti) selama enkripsi → hasil dibuang.

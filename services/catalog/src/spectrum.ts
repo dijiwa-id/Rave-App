@@ -78,7 +78,8 @@ export async function resolveSource(db: ServiceContext['db'], trackId: string): 
     const name = url?.split('/v1/catalog/media/')[1]?.split(/[?#]/)[0];
     if (!name || !/^[\w.-]+$/.test(name)) return null;
     const p = join(UPLOAD_DIR, name);
-    return (await ensureLocal(name).catch(() => false)) && existsSync(p) ? p : null;
+    // false = tidak ada → coba kandidat berikutnya; galat bucket melempar → job dicoba ulang (bukan `unavailable` permanen).
+    return (await ensureLocal(name, { touch: 'force' })) && existsSync(p) ? p : null;
   };
   if (t.audio_url.startsWith('/v1/catalog/media/')) {
     const r = t.renditions ?? {};

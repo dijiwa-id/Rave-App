@@ -1,7 +1,8 @@
 // Konsumen berkas lokal + eviction cache (ADR-0006 tahap 2, #38) dengan S3 tiruan dalam proses (tanpa MinIO).
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -11,13 +12,17 @@ const DIR = mkdtempSync(join(tmpdir(), 'rave-cache-'));
 process.env.UPLOAD_DIR = DIR;
 const objs = new Map<string, Buffer>();
 const calls: string[] = [];
+let etagMode: 'md5' | 'opaque' = 'md5';
+let failGet = false;
+const etagOf = (b: Buffer) => (etagMode === 'md5' ? `"${createHash('md5').update(b).digest('hex')}"` : '"abc123-2"');
 const mock = http.createServer((req, res) => {
   const key = decodeURIComponent((req.url ?? '').split('?')[0]!.replace(/^\/bkt\//, ''));
   calls.push(`${req.method} ${key}`);
   const o = objs.get(key);
   if (!o) return void res.writeHead(404).end();
-  if (req.method === 'HEAD') return void res.writeHead(200, { 'content-length': o.length }).end();
-  res.writeHead(200, { 'content-length': o.length }).end(o);
+  if (req.method === 'HEAD') return void res.writeHead(200, { 'content-length': o.length, etag: etagOf(o) }).end();
+  if (failGet) return void res.writeHead(500).end();
+  res.writeHead(200, { 'content-length': o.length, etag: etagOf(o) }).end(o);
 });
 await new Promise<void>((r) => mock.listen(0, '127.0.0.1', r));
 Object.assign(process.env, {
@@ -30,7 +35,7 @@ Object.assign(process.env, {
 });
 delete process.env.UPLOAD_CACHE_EVICT;
 
-const { ensureLocal, evictLocalCache, cacheEvictionEnabled, cacheEvictionJob } = await import('./storage.js');
+const { ensureLocal, evictLocalCache, cacheMinAgeMs, cacheEvictionEnabled, cacheEvictionJob } = await import('./storage.js');
 const { fakeDb } = await import('@rave/service-kit/testing');
 const { localCover } = await import('./share.js');
 const { artworkSize } = await import('./admin.js');
@@ -218,5 +223,120 @@ describe('eviction cache lokal', () => {
       delete process.env.UPLOAD_CACHE_MAX_MB;
       delete process.env.UPLOAD_CACHE_MIN_AGE_MIN;
     }
+  });
+});
+
+describe('eviction: bukti identik (MD5), stat ulang, parse env', () => {
+  const MB = 1024 * 1024;
+  const mk = (name: string, body: Buffer, minAgo: number, remote: Buffer | null = body) => {
+    const d = mkdtempSync(join(tmpdir(), 'rave-evict2-'));
+    writeFileSync(join(d, name), body);
+    const t = new Date(Date.now() - minAgo * 60_000);
+    utimesSync(join(d, name), t, t);
+    if (remote) put(name, remote);
+    return d;
+  };
+  it('ukuran sama, isi beda → TIDAK dihapus; isi sama → dihapus', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'rave-evict2-'));
+    const t = new Date(Date.now() - 600 * 60_000);
+    writeFileSync(join(d, 'sama.bin'), Buffer.alloc(MB, 1));
+    writeFileSync(join(d, 'beda.bin'), Buffer.alloc(MB, 1));
+    for (const n of ['sama.bin', 'beda.bin']) utimesSync(join(d, n), t, t);
+    put('sama.bin', Buffer.alloc(MB, 1));
+    put('beda.bin', Buffer.alloc(MB, 2)); // ukuran sama persis, isi lain
+    const r = await evictLocalCache({ dir: d, maxBytes: 1, minAgeMs: 60_000 });
+    expect(readdirSync(d)).toEqual(['beda.bin']);
+    expect(r.evicted).toBe(1);
+  });
+  it('ETag non-MD5 (multipart/KMS) → dilewati; opt-in sizeOnly → ukuran saja', async () => {
+    const d = mk('mp.bin', Buffer.alloc(1024, 3), 600);
+    etagMode = 'opaque';
+    try {
+      expect((await evictLocalCache({ dir: d, maxBytes: 1, minAgeMs: 60_000 })).evicted).toBe(0);
+      expect(existsSync(join(d, 'mp.bin'))).toBe(true);
+      expect((await evictLocalCache({ dir: d, maxBytes: 1, minAgeMs: 60_000, sizeOnly: true })).evicted).toBe(1);
+    } finally {
+      etagMode = 'md5';
+    }
+  });
+  it('stat ulang: dipakai/ditulis ulang setelah dipindai (selama HEAD/hash) → dilewati', async () => {
+    const d = mk('live.bin', Buffer.alloc(2048, 4), 600);
+    const touchLater = { head: async (k: string) => {
+      const o = objs.get(k)!;
+      const t = new Date();
+      utimesSync(join(d, 'live.bin'), t, statSync(join(d, 'live.bin')).mtime); // job baru men-touch atime
+      return { size: o.length, contentType: null, etag: etagOf(o) };
+    } };
+    expect((await evictLocalCache({ dir: d, maxBytes: 1, minAgeMs: 60_000, store: touchLater })).evicted).toBe(0);
+    expect(existsSync(join(d, 'live.bin'))).toBe(true);
+    const d2 = mk('grow.bin', Buffer.alloc(2048, 5), 600);
+    const rewrite = { head: async (k: string) => {
+      const o = objs.get(k)!;
+      writeFileSync(join(d2, 'grow.bin'), Buffer.alloc(4096, 9)); // ditulis ulang selagi diperiksa
+      return { size: 2048, contentType: null, etag: etagOf(o) };
+    } };
+    expect((await evictLocalCache({ dir: d2, maxBytes: 1, minAgeMs: 60_000, store: rewrite })).evicted).toBe(0);
+    expect(existsSync(join(d2, 'grow.bin'))).toBe(true);
+  });
+  it('UPLOAD_CACHE_MIN_AGE_MIN: bawaan 150; 0 sah (bukan bawaan); kosong/sampah/negatif → bawaan', () => {
+    const k = 'UPLOAD_CACHE_MIN_AGE_MIN';
+    try {
+      delete process.env[k];
+      expect(cacheMinAgeMs()).toBe(150 * 60_000);
+      process.env[k] = '0';
+      expect(cacheMinAgeMs()).toBe(0);
+      process.env[k] = '45';
+      expect(cacheMinAgeMs()).toBe(45 * 60_000);
+      for (const bad of ['', 'abc', '-5']) {
+        process.env[k] = bad;
+        expect(cacheMinAgeMs()).toBe(150 * 60_000);
+      }
+    } finally {
+      delete process.env[k];
+    }
+  });
+});
+
+describe('ensureLocal: ketahanan', () => {
+  it('unduhan serentak untuk nama sama digabung → satu GET', async () => {
+    put('gabung.png', png());
+    calls.length = 0;
+    const r = await Promise.all([ensureLocal('gabung.png'), ensureLocal('gabung.png'), ensureLocal('gabung.png')]);
+    expect(r).toEqual([true, true, true]);
+    expect(calls.filter((c) => c.startsWith('GET'))).toHaveLength(1);
+  });
+  it('menolak *.part dan direktori bernama sama; touch force memajukan atime', async () => {
+    put('x.part', Buffer.from('1'));
+    expect(await ensureLocal('x.part')).toBe(false);
+    mkdirSync(join(DIR, 'dirnama.png'));
+    put('dirnama.png', png());
+    expect(await ensureLocal('dirnama.png')).toBe(false);
+    process.env.UPLOAD_CACHE_EVICT = '1';
+    try {
+      put('tch.bin', Buffer.from('abc'));
+      await ensureLocal('tch.bin');
+      const old = new Date(Date.now() - 5 * 60_000); // dalam throttle 10 mnt
+      utimesSync(join(DIR, 'tch.bin'), old, old);
+      await ensureLocal('tch.bin');
+      expect(Date.now() - statSync(join(DIR, 'tch.bin')).atimeMs).toBeGreaterThan(4 * 60_000);
+      await ensureLocal('tch.bin', { touch: 'force' });
+      expect(Date.now() - statSync(join(DIR, 'tch.bin')).atimeMs).toBeLessThan(60_000);
+    } finally {
+      delete process.env.UPLOAD_CACHE_EVICT;
+    }
+  });
+  it('galat bucket MELEMPAR (bukan false): spectrum.resolveSource & share.localCover tidak menyamarkannya sebagai "tidak ada"', async () => {
+    put('err1.png', png());
+    put('err1.wav', Buffer.from('w'));
+    failGet = true;
+    try {
+      await expect(ensureLocal('err1.png')).rejects.toThrow();
+      await expect(localCover('/v1/catalog/media/err1.png')).rejects.toThrow();
+      const db = fakeDb((sql) => (sql.includes('FROM tracks t') ? [{ audio_url: '/v1/catalog/media/err1.wav', duration_ms: 1000, stored_name: 'err1.wav', renditions: {} }] : []));
+      await expect(resolveSource(db.db as any, '0190a000-0000-7000-8000-0000000000d2')).rejects.toThrow();
+    } finally {
+      failGet = false;
+    }
+    expect(await ensureLocal('err1.png')).toBe(true); // pulih setelah bucket sehat (galat tidak masuk negative cache)
   });
 });

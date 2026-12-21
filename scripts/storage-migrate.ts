@@ -8,12 +8,11 @@
 // Env: STORAGE_DRIVER=s3 + S3_* (sama dengan catalog). Kredensial TIDAK pernah dicetak.
 // Aman: idempoten (objek dengan ukuran + MD5 sama dilewati), aman dihentikan (Ctrl-C selesaikan berkas berjalan lalu laporan)
 // dan diulang, TIDAK menghapus berkas lokal. Konflik (nama sama, isi/ukuran beda) dilaporkan sebagai gagal, tidak ditimpa tanpa --overwrite.
-import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createObjectStore, type ObjectStore } from "@rave/service-kit";
+import { createObjectStore, etagMd5, md5File, type ObjectStore } from "@rave/service-kit";
 
 export const UPLOADS_PREFIX = "uploads/"; // sama dengan services/catalog/src/storage.ts
 export const CHECK_PREFIX = "_preflight/";
@@ -93,20 +92,6 @@ export async function* walk(root: string): AsyncGenerator<string> {
     yield e.name;
   }
 }
-
-const md5File = (path: string) =>
-  new Promise<string>((res, rej) => {
-    const h = createHash("md5");
-    createReadStream(path)
-      .on("data", (c) => h.update(c))
-      .on("end", () => res(h.digest("hex")))
-      .on("error", rej);
-  });
-/** ETag objek PUT tunggal = MD5 hex (S3/R2/MinIO). Multipart / SSE-KMS tidak → hanya ukuran yang bisa dibandingkan. */
-const etagMd5 = (etag: string | null) =>
-  etag && /^"?[0-9a-f]{32}"?$/i.test(etag)
-    ? etag.replace(/"/g, "").toLowerCase()
-    : null;
 
 type Outcome = "moved" | "overwritten" | "skipped" | "skipped-nochecksum";
 

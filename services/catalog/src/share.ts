@@ -7,14 +7,14 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureLocal, UPLOAD_DIR } from './storage.js';
 import { demoArtFile } from './demo-art.js';
-import { shareOgImage } from './image-variants.js';
+import { shareOgCached, shareOgImage } from './image-variants.js';
 
 /** Path lokal sampul (upload / demo-art) untuk komposit gambar pratinjau; sampul eksternal → null (kartu logo saja). */
 export async function localCover(cover: string | null): Promise<string | null> {
   const m = cover ? /^\/v1\/catalog\/(media|demo-art)\/([\w.-]+)$/.exec(cover.split('?')[0]) : null;
   if (!m) return null;
   if (m[1] === 'demo-art') return demoArtFile(m[2]);
-  if (!(await ensureLocal(m[2]).catch(() => false))) return null;
+  if (!(await ensureLocal(m[2]))) return null; // galat bucket melempar: pemanggil tidak boleh men-cache kartu tanpa sampul
   const p = join(UPLOAD_DIR, m[2]);
   return existsSync(p) && statSync(p).isFile() ? p : null;
 }
@@ -40,7 +40,7 @@ function absoluteCover(cover: string | null): string | null {
  *                                        lalu mengarahkan pengunjung ke lagu di web player. Tautan pendek: /s/t/:id.
  * - GET  /v1/admin/reports/share       → laporan Super Admin.
  */
-export async function shareRoutes(app: FastifyInstance, { db }: ServiceContext) {
+export async function shareRoutes(app: FastifyInstance, { db, log }: ServiceContext) {
   const enabledPlatforms = () => SHARE_PLATFORMS.filter((p) => settings.get<boolean>(`share.${p}_enabled`) !== false);
 
   async function trackInfo(id: string) {
@@ -121,7 +121,22 @@ ${meta}
   app.get('/v1/catalog/share/t/:id/og.jpg', async (req, reply) => {
     const t = await trackInfo((req.params as { id: string }).id);
     if (!t) throw notFound('Lagu');
-    const file = await shareOgImage(ogKey(t.id, t.cover_url), await localCover(t.cover_url));
+    const key = ogKey(t.id, t.cover_url);
+    // Cache OG dulu: tidak menyentuh bucket/disk sampul bila kartu sudah jadi.
+    let file = shareOgCached(key);
+    if (!file) {
+      let cover: string | null;
+      try {
+        cover = await localCover(t.cover_url);
+      } catch (e) {
+        // Galat bucket ≠ sampul tidak ada: jangan membuat/cache kartu tanpa sampul; arahkan ke sampul apa adanya, tanpa cache.
+        log.warn({ trackId: t.id, err: (e as Error).message }, 'sampul pratinjau share tidak terjangkau (bucket)');
+        const ext = absoluteCover(t.cover_url);
+        if (ext) return reply.header('cache-control', 'no-store').redirect(ext, 302);
+        throw e;
+      }
+      file = await shareOgImage(key, cover);
+    }
     if (!file) {
       // ffmpeg tidak tersedia → arahkan ke sampul apa adanya (pratinjau tetap bergambar).
       const cover = absoluteCover(t.cover_url);

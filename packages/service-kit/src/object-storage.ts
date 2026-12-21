@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { rename, rm, stat } from 'node:fs/promises';
+import { constants as fsConst, createReadStream, createWriteStream } from 'node:fs';
+import { open, rename, rm, stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import type { Readable } from 'node:stream';
@@ -63,6 +63,30 @@ export function signatureOf(c: CanonicalInput, secret: string, region: string, d
   const sts = ['AWS4-HMAC-SHA256', date, scope, sha256hex(text)].join('\n');
   return { signature: createHmac('sha256', signingKey(secret, date8, region)).update(sts).digest('hex'), signedHeaders, scope };
 }
+
+/**
+ * MD5 hex isi berkas (stream). Dibuka dengan O_NOATIME bila diizinkan (pemilik berkas) agar membaca untuk checksum tidak
+ * menggeser atime yang dipakai LRU eviction; bila ditolak (EPERM) jatuh ke pembukaan biasa.
+ */
+export async function md5File(path: string): Promise<string> {
+  let fh;
+  try {
+    fh = await open(path, fsConst.O_RDONLY | (fsConst.O_NOATIME ?? 0));
+  } catch {
+    fh = await open(path, fsConst.O_RDONLY);
+  }
+  const h = createHash('md5');
+  try {
+    for await (const c of fh.createReadStream({ autoClose: false })) h.update(c as Buffer);
+  } finally {
+    await fh.close();
+  }
+  return h.digest('hex');
+}
+
+/** ETag objek PUT tunggal = MD5 hex (S3/R2/MinIO). Multipart (`-N`) / SSE-KMS/SSE-C bukan MD5 → null. */
+export const etagMd5 = (etag: string | null | undefined): string | null =>
+  etag && /^"?[0-9a-f]{32}"?$/i.test(etag) ? etag.replace(/"/g, '').toLowerCase() : null;
 
 export interface ObjectInfo {
   size: number;
