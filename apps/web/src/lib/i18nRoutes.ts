@@ -5,6 +5,8 @@
  * hanya saja memicu waterfall singkat.
  */
 export const I18N_ROUTE_RULES: ReadonlyArray<readonly [pattern: string, namespaces: readonly string[]]> = [
+  // Landing tidak memakai kamus `company` (halaman perusahaan saja) — hemat ~16 KB gz di rute paling berat.
+  ['^/$', ['public']],
   ['^/admin(/|$)', ['admin', 'b2b', 'cms', 'insights', 'live']],
   ['^/(studio|promotor|podcaster)(/|$)', ['b2b']],
   ['^/live(/|$)', ['live']],

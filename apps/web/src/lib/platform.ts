@@ -5,7 +5,8 @@ import { useAuth } from '@/stores/auth';
 import type { PlatformConfig } from '@/lib/types';
 import defaultIcon from '@/assets/brand/rave-icon.svg';
 import defaultLogo from '@/assets/brand/rave-logo-dark.webp';
-import defaultLogoDark from '@/assets/brand/rave-logo.webp';
+// Berkas identik dengan public/rave-logo.webp yang sudah diunduh loader boot (index.html) → satu URL, satu unduhan (cache sama).
+const defaultLogoDark = '/rave-logo.webp';
 
 /**
  * Logo resmi RAVE yang dibundel aplikasi (dipakai bila Super Admin tidak mengunggah logo lain).
