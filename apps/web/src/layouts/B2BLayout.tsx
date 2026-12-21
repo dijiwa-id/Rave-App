@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { motion, useReducedMotion } from 'motion/react';
 import { Bell, ChevronDown, Headphones, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from 'lucide-react';
-import { cx, useDialogFocus } from '@/components/ui';
+import { cx, TooltipHost, useDialogFocus } from '@/components/ui';
 import { api, fmt } from '@/lib/api';
 import { premiumNotificationLink } from '@/lib/premium';
 import { useAuth } from '@/stores/auth';
@@ -397,6 +397,7 @@ export function B2BLayout({ product, accent, nav, context, roleLabel }: { produc
           </div>
         </header>
         {/* relative: elemen absolut (mis. sr-only, input file tersembunyi) ikut wadah gulir ini, bukan memanjangkan dokumen. */}
+        <TooltipHost />
         <main className="relative min-w-0 flex-1 overflow-y-auto">
           <motion.div
             key={location.pathname}

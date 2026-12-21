@@ -8,6 +8,7 @@ import { cx } from './cx';
 import { InfoTip } from './InfoTip';
 export { cx };
 export { InfoTip } from './InfoTip';
+export { TooltipHost } from './Tooltip';
 export { Tabs, useTabParam, type TabChangeOpts, type TabDef } from './Tabs';
 
 // ---------- Button ----------

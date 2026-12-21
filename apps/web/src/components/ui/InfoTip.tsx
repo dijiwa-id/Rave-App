@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
 import { useDict } from '@/lib/i18n';
 import { cx } from './cx';
+import { placeTip } from './tipPlacement';
 
 const MAX_W = 280;
-const GAP = 8;
 const EDGE = 8;
 
 /**
@@ -36,12 +36,7 @@ export function InfoTip({ label, children, descId, theme = 'light', className }:
     if (!open || !btn.current || !pop.current) return setPos(null);
     const b = btn.current.getBoundingClientRect();
     const p = pop.current.getBoundingClientRect();
-    const vw = document.documentElement.clientWidth;
-    let left = b.left + b.width / 2 - p.width / 2;
-    left = Math.max(EDGE, Math.min(left, vw - p.width - EDGE));
-    // Di atas ikon bila muat, kalau tidak di bawah.
-    const top = b.top - p.height - GAP >= EDGE ? b.top - p.height - GAP : b.bottom + GAP;
-    setPos({ left, top });
+    setPos(placeTip(b, p, document.documentElement.clientWidth));
   }, [open, children]);
 
   useEffect(() => {
@@ -71,6 +66,7 @@ export function InfoTip({ label, children, descId, theme = 'light', className }:
       <button
         ref={btn}
         type="button"
+        data-infotip
         aria-label={t.infoTip(label)}
         aria-expanded={open}
         aria-describedby={open ? tipId : undefined}
