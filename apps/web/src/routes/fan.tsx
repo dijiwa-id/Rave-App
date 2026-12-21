@@ -1,9 +1,12 @@
 import type { RouteObject } from 'react-router-dom';
-import { FanLayout } from '@/layouts/FanLayout';
 import { RequireAuth } from '@/components/guards';
 import { RouteError } from '@/components/RouteError';
 import { ModuleGate } from '@/components/ModuleGate';
 import { page } from './lazy';
+
+// Shell aplikasi fan (pemutar, sidebar, panel) ±28 KB gz: lazy agar landing & halaman publik lain tidak mengunduhnya;
+// <head> men-preload chunk-nya di /app, /a/*, /e/* (vite.config.ts) dan landing mem-prefetch-nya saat idle.
+const fanShell = () => page(() => import('@/layouts/FanLayout').then((m) => ({ default: m.FanLayout })));
 
 // Pola boundary: errorElement di layout (layout crash) + rute pembungkus tanpa path di dalamnya
 // agar halaman crash tampil di dalam <Outlet/> dan shell/pemutar tetap hidup.
@@ -42,7 +45,7 @@ export const publicRoutes: RouteObject[] = [
   { path: '/cookie', element: page(() => import('@/pages/company/Cookies')) },
   // URL publik terindeks (REQ-WEB-03): rave.id/a/{slug}, rave.id/e/{slug}
   {
-    element: <FanLayout />,
+    element: fanShell(),
     errorElement: <RouteError />,
     children: guarded([
       { path: '/a/:slug', element: page(() => import('@/pages/fan/ArtistPage')) },
@@ -53,7 +56,7 @@ export const publicRoutes: RouteObject[] = [
 
 export const fanRoutes: RouteObject = {
   path: '/app',
-  element: <FanLayout />,
+  element: fanShell(),
   errorElement: <RouteError />,
   children: guarded([
     // Dapat diakses anonim (pratinjau 30 detik)

@@ -45,7 +45,8 @@ describe('i18n namespace lazy', () => {
   });
 
   it('aturan rute: common selalu ada; admin & /app/live memuat live', () => {
-    expect(i18nNamespacesForPath('/')).toEqual(['common', 'public', 'company']);
+    expect(i18nNamespacesForPath('/')).toEqual(['common', 'public']);
+    expect(i18nNamespacesForPath('/tentang')).toEqual(['common', 'public', 'company']);
     expect(i18nNamespacesForPath('/admin/live')).toEqual(expect.arrayContaining(['common', 'admin', 'live']));
     expect(i18nNamespacesForPath('/app/live/abc')).toEqual(expect.arrayContaining(['common', 'fan', 'live']));
     expect(i18nNamespacesForPath('/app/library')).toEqual(['common', 'fan']);

@@ -30,7 +30,8 @@ const serveDownloads: Plugin = {
 };
 
 /**
- * LCP: gambar latar yang jadi elemen LCP halaman publik (poster hero di `/`, tekstur halftone di halaman perusahaan)
+ * LCP: gambar latar yang jadi elemen LCP halaman publik (poster hero di `/` — tekstur halftone 215 KB TIDAK dipreload di `/`
+ * karena hero memakai poster, bukan halftone —, tekstur halftone di halaman perusahaan)
  * baru ditemukan browser setelah JS merender. Skrip kecil di <head> memulai unduhannya lebih awal sesuai rute —
  * hanya di halaman publik, agar tidak berebut bandwidth dengan JS di /app, Studio, dst.
  */
@@ -49,12 +50,47 @@ const preloadHeroArt: Plugin = {
       const enJs = map.id.common
         ? `(function(){try{var M=${JSON.stringify(map)};var s=localStorage.getItem('rave-locale');var l=s;if(!l){var ls=navigator.languages||[navigator.language];for(var i=0;i<ls.length;i++){var x=(ls[i]||'').toLowerCase();if(x.indexOf('id')===0||x.indexOf('ms')===0){l='id';break}if(x.indexOf('en')===0){l='en';break}}}l=l==='en'?'en':'id';var p=location.pathname,n=['common'],R=${JSON.stringify(I18N_ROUTE_RULES)},h=null;for(var j=0;j<R.length;j++){if(new RegExp(R[j][0]).test(p)){h=R[j][1];break}}n=n.concat(h||${JSON.stringify(I18N_DEFAULT_NAMESPACES)});n.forEach(function(k){var f=M[l][k];if(!f)return;var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)})}catch(e){}})();`
         : '';
+      // Chunk halaman/layout yang pasti dipakai rute pertama baru diminta setelah JS utama dieksekusi (waterfall ±3 s di 4G).
+      // Preload dari <head> (modulepreload + dependensi statis) menjadikannya paralel dengan JS utama.
+      const bundle = ctx.bundle ?? {};
+      const chunkOf = (suffix: string) => Object.values(bundle).find((o) => o.type === 'chunk' && o.facadeModuleId?.replace(/\\/g, '/').endsWith(suffix));
+      const closure = (suffixes: string[]) => {
+        const seen = new Set<string>();
+        const walk = (name: string) => {
+          if (seen.has(name)) return;
+          seen.add(name);
+          const o = bundle[name];
+          if (o?.type === 'chunk') o.imports.forEach(walk);
+        };
+        for (const sfx of suffixes) {
+          const c = chunkOf(sfx);
+          if (c && c.type === 'chunk') walk(c.fileName);
+        }
+        return [...seen];
+      };
+      // [regex path (sumber JS), berkas modul]. Aturan pertama yang cocok menang.
+      const ROUTE_PRELOAD: [string, string[]][] = [
+        ['^/$', ['/src/pages/public/Landing.tsx']],
+        ['^/app/?$', ['/src/layouts/FanLayout.tsx', '/src/pages/fan/Home.tsx']],
+        ['^/(app|a|e)(/|$)', ['/src/layouts/FanLayout.tsx']],
+      ];
+      const routeMap = ROUTE_PRELOAD.map(([re, mods]) => [re, closure(mods)] as const).filter(([, files]) => files.length);
+      // Landing → /app adalah alur utama: saat pengguna mendekati tautan /app (hover/sentuh/fokus) atau 12 dtk sesudah load,
+      // unduh (tanpa eksekusi) shell + Home agar klik "Buka pemutar" cepat — di luar jendela TBT.
+      // Dilewati bila pengguna menyalakan Penghemat Data.
+      const warm = closure(['/src/layouts/FanLayout.tsx', '/src/pages/fan/Home.tsx']);
+      const warmJs = warm.length
+        ? `(function(){if(location.pathname!=='/'||(navigator.connection&&navigator.connection.saveData))return;var W=${JSON.stringify(warm)};var d=0;function go(){if(d)return;d=1;W.forEach(function(f){var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)})}function near(e){var a=e.target&&e.target.closest&&e.target.closest('a[href^="/app"]');if(a)go()}['pointerover','touchstart','focusin'].forEach(function(t){document.addEventListener(t,near,{passive:true,capture:true})});function idle(){setTimeout(function(){window.requestIdleCallback?requestIdleCallback(go,{timeout:4000}):go()},12000)}if(document.readyState==='complete')idle();else addEventListener('load',idle,{once:true})})();`
+        : '';
+      const landingJs = warmJs + (routeMap.length
+        ? `(function(){var R=${JSON.stringify(routeMap)},p=location.pathname;for(var i=0;i<R.length;i++){if(new RegExp(R[i][0]).test(p)){R[i][1].forEach(function(f){var m=document.createElement('link');m.rel='modulepreload';m.href='/'+f;document.head.appendChild(m)});break}}})();`
+        : '');
       const poster = find('hero-poster-folded');
       const halftone = find('paper-halftone');
       // Disisipkan di AWAL <head>: skrip inline setelah <link rel=stylesheet> menunggu CSS selesai diunduh.
       const inject = (code: string) => html.replace(/<head>/, `<head>\n    <script>${code}</script>`);
-      if (!poster || !halftone) return enJs ? inject(enJs) : html;
-      const js = enJs + `(function(){var p=location.pathname,u=[];if(p==='/')u=['/${poster}','/${halftone}'];else if(!/^\\/(app|studio|promotor|admin|podcaster|login|onboarding|epk|kontrak)(\\/|$)/.test(p))u=['/${halftone}'];u.forEach(function(h){var l=document.createElement('link');l.rel='preload';l.as='image';l.href=h;l.fetchPriority='high';document.head.appendChild(l)})})()`;
+      if (!poster || !halftone) return enJs || landingJs ? inject(enJs + landingJs) : html;
+      const js = enJs + landingJs + `(function(){var p=location.pathname,u=[];if(p==='/')u=['/${poster}'];else if(!/^\\/(app|studio|promotor|admin|podcaster|login|onboarding|epk|kontrak)(\\/|$)/.test(p))u=['/${halftone}'];u.forEach(function(h){var l=document.createElement('link');l.rel='preload';l.as='image';l.href=h;l.fetchPriority='high';document.head.appendChild(l)})})()`;
       return inject(js);
     },
   },
