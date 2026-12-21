@@ -12,6 +12,7 @@ import { BUILD_INFO } from './version.js';
 import { flushErrorReports, initErrorReporting, reportError } from './error-report.js';
 import { installObservability } from './metrics.js';
 import { currentRequestId, genRequestId } from './request-context.js';
+import { logSerializers } from './log-serializers.js';
 
 export interface ServiceContext {
   name: string;
@@ -106,6 +107,7 @@ export function createService(def: ServiceDefinition) {
     logger: {
       level: process.env.LOG_LEVEL ?? 'info',
       transport: undefined,
+      serializers: logSerializers, // url permintaan tanpa token/kode di query (#37)
       base: { svc: def.name, instance: INSTANCE_ID },
       // request_id di SETIAP baris log (juga log yang ditulis lewat ctx.log di dalam alur permintaan), selain reqId bawaan.
       mixin: () => {

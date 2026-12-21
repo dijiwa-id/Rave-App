@@ -21,6 +21,7 @@ import {
   BUILD_INFO,
   installObservability,
   genRequestId,
+  logSerializers,
   initErrorReporting,
   reportError,
   type AuthUser,
@@ -147,7 +148,7 @@ function trustProxyOption(): boolean | number | string {
 const app = Fastify({
   // Tipe Fastify tidak memuat `number` (jumlah hop), padahal didukung runtime (proxy-addr).
   trustProxy: trustProxyOption() as boolean | string,
-  logger: { level: process.env.LOG_LEVEL ?? 'info', base: { svc: 'gateway', instance: INSTANCE_ID } },
+  logger: { level: process.env.LOG_LEVEL ?? 'info', base: { svc: 'gateway', instance: INSTANCE_ID }, serializers: logSerializers },
   genReqId: genRequestId,
   bodyLimit: 2048 * 1024 * 1024, // upload master audio (dev; batas efektif = storage.max_upload_mb). Produksi: presigned URL langsung ke object storage.
 });

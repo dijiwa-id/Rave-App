@@ -26,5 +26,7 @@ export * from './user-export.js';
 export * from './authz-recheck.js';
 export { reportError, reportWebError, flushErrorReports, initErrorReporting, errorReportingEnabled, type WebErrorInput } from './error-report.js';
 export { installObservability, metricInc, metricObserve, resetCustomMetrics, BUSINESS_FLOWS, bumpCounter } from './metrics.js';
+export { logSerializers } from './log-serializers.js';
+export { scrubUrl } from './scrub.js';
 export { currentRequestId, genRequestId, runWithRequestId } from './request-context.js';
 export * from './object-storage.js';
