@@ -82,7 +82,7 @@ export const SETTING_GROUPS = {
   streaming: { label: 'Streaming', description: 'Pratinjau, kualitas audio, dan anti-fraud (§6.3, REQ-ADM-03).' },
   security: { label: 'Keamanan', description: 'OTP, rate limit, dan MFA (§11.5).' },
   observability: { label: 'Observabilitas', description: 'Telemetri dari browser (web-vitals & error) yang masuk ke metrik internal dan pelapor error. Mati bawaan; tanpa data pribadi (rute berpola, tanpa query/token/email).' },
-  storage: { label: 'Storage & Retensi', description: 'Upload, kuota, retensi data, dan backup (§9 durabilitas).' },
+  storage: { label: 'Storage & Retensi', description: 'Ambang disk, kuota, dan retensi data (event bus, idempotency) — §9 durabilitas. Batas & tipe file unggahan diatur di layanan Upload; jadwal & retensi cadangan di Infrastruktur → Backup.' },
   access: { label: 'Peran & Akses', description: 'Izin back office per peran admin. Platform (pengaturan, storage, backup, event bus, tim admin) selalu khusus Super Admin.' },
 } as const;
 export type SettingGroup = keyof typeof SETTING_GROUPS;
