@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type ComponentType } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Copy, CreditCard, Eye, EyeOff, ExternalLink, KeyRound, LayoutGrid, LogIn, Mail, MessageCircle, PlugZap, Wand2, RotateCcw, Send, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, CreditCard, Eye, EyeOff, ExternalLink, HardDrive, KeyRound, LayoutGrid, LogIn, Mail, MessageCircle, PlugZap, Wand2, RotateCcw, Send, XCircle } from 'lucide-react';
 import { INTEGRATION_PROVIDERS, type IntegrationField, type IntegrationKind } from '@rave/domain/integrations';
 import { api, ApiError, fmt } from '@/lib/api';
 import { useDict, useLocale } from '@/lib/i18n';
@@ -25,6 +25,34 @@ interface IntegrationView {
   updated_by: string | null;
   updated_at: string | null;
   last_test: { at: string; ok: boolean; message: string } | null;
+  storage?: StorageInfo;
+}
+interface StorageService {
+  service: string;
+  driver: 'local' | 's3';
+  source: 'dashboard' | 'env';
+  fallback_reason?: string;
+  bucket?: string;
+  endpoint_host?: string;
+  region?: string;
+  path_style?: boolean;
+  started_at: string;
+}
+interface StorageInfo {
+  applies: 'after_restart';
+  services: string[];
+  configured_driver: 'local' | 's3';
+  active: Record<string, StorageService | null>;
+  pending_restart: boolean | null;
+  transition: 'local_to_s3' | 's3_to_local' | 's3_changed' | null;
+  checklist: { id: string; text: string; text_en: string }[];
+}
+interface StorageTest {
+  ok: boolean;
+  failed_step: 'put' | 'head' | 'get' | 'delete' | 'presign' | null;
+  steps: { step: string; ok: boolean; ms: number; message: string; message_en?: string }[];
+  message: string;
+  message_en?: string;
 }
 interface IntegrationsResponse {
   data: IntegrationView[];
@@ -34,9 +62,9 @@ interface IntegrationsResponse {
   oauth_redirects?: Record<string, string>;
 }
 
-const ICON: Record<IntegrationKind, ComponentType<{ className?: string }>> = { email: Mail, whatsapp: MessageCircle, payment: CreditCard, social: LogIn };
+const ICON: Record<IntegrationKind, ComponentType<{ className?: string }>> = { email: Mail, whatsapp: MessageCircle, payment: CreditCard, social: LogIn, storage: HardDrive };
 
-const KINDS = ['email', 'whatsapp', 'payment', 'social'] as const satisfies readonly IntegrationKind[];
+const KINDS = ['email', 'whatsapp', 'payment', 'social', 'storage'] as const satisfies readonly IntegrationKind[];
 const TOP_TABS = ['overview', ...KINDS] as const;
 type TopTab = (typeof TOP_TABS)[number];
 const VIEWS = ['settings', 'test', 'history'] as const;
@@ -114,6 +142,7 @@ function Overview({ data }: { data: IntegrationsResponse }) {
                     </dd>
                   </div>
                 </dl>
+                {v.storage && <StorageSummary info={v.storage} />}
                 {v.secrets_unreadable && <p className="mt-3 text-sm text-red-700">{t.unreadable}</p>}
                 <Link to={`?tab=${v.kind}`} className="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-b2b-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-b2b-ink">
                   {t.overviewOpen(t.tabs[v.kind])} <span aria-hidden>→</span>
@@ -212,6 +241,7 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
   const [busy, setBusy] = useState<'' | 'save' | 'test' | 'reset'>('');
   const [testTo, setTestTo] = useState(me?.email ?? '');
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string; message_en?: string } | null>(null);
+  const [storageTest, setStorageTest] = useState<StorageTest | null>(null);
   const [waTo, setWaTo] = useState('');
   const [waMode, setWaMode] = useState<'template' | 'text'>('template');
   const shown = (r: { message: string; message_en?: string }) => (locale === 'en' && r.message_en ? r.message_en : r.message);
@@ -246,8 +276,9 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
       const sec: Record<string, string | null> = {};
       for (const [k, v] of Object.entries(secrets)) if (v !== undefined) sec[k] = v;
       await api(`/v1/admin/platform/integrations/${view.kind}`, { method: 'PUT', body: { provider, config: cfg, secrets: sec, reason } });
-      toast.success(t.saved);
+      toast.success(view.kind === 'storage' ? t.storage.savedRestart : t.saved);
       setReason('');
+      setStorageTest(null);
       setTestResult(null);
       qc.invalidateQueries({ queryKey: ['platform-integrations'] });
     } catch (e) {
@@ -260,7 +291,13 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
   async function test(waSend = false) {
     setBusy('test');
     setTestResult(null);
+    setStorageTest(null);
     try {
+      if (view.kind === 'storage') {
+        setStorageTest(await api<StorageTest>('/v1/admin/platform/integrations/storage/test', { method: 'POST', body: {} }));
+        qc.invalidateQueries({ queryKey: ['platform-integrations'] });
+        return;
+      }
       const body = view.kind === 'email' ? { to: testTo || undefined } : view.kind === 'whatsapp' && waSend ? { to: waTo, mode: waMode } : {};
       const r = await api<{ ok: boolean; message: string; message_en?: string }>(`/v1/admin/platform/integrations/${view.kind}/test`, { body });
       setTestResult(r);
@@ -313,8 +350,10 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
             keepMounted: true,
             render: () => (
               <div>
+      {view.storage && <StorageStatus info={view.storage} />}
+      {view.kind === 'storage' && view.storage && <StorageMigration info={view.storage} provider={provider} dirty={dirty} />}
       {/* Pilih provider */}
-      <fieldset>
+      <fieldset className={view.storage ? 'mt-5' : undefined}>
         <legend className="mb-2 text-xs font-bold tracking-[0.14em] text-b2b-muted uppercase">{t.provider}</legend>
         <div role="radiogroup" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {Object.entries(defs).map(([id, d]) => {
@@ -521,7 +560,7 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
       {/* Uji */}
       <div className="border border-dashed border-b2b-line p-4">
         <p className="flex items-center gap-2 text-sm font-bold">
-          <PlugZap className="size-4" /> {view.kind === 'email' ? t.testEmailTitle : view.kind === 'whatsapp' ? t.testWaTitle : view.kind === 'social' ? t.testSocialTitle : t.testPaymentTitle}
+          <PlugZap className="size-4" /> {view.kind === 'email' ? t.testEmailTitle : view.kind === 'whatsapp' ? t.testWaTitle : view.kind === 'social' ? t.testSocialTitle : view.kind === 'storage' ? t.storage.testTitle : t.testPaymentTitle}
         </p>
         {view.source !== 'dashboard' || dirty ? (
           <p className="mt-1 text-sm text-b2b-muted">{t.saveFirst}</p>
@@ -534,7 +573,7 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
             )}
             {!(view.kind === 'whatsapp' && provider === 'webhook') && (
               <Button variant="outline-ink" icon={<Send className="size-4" />} loading={busy === 'test'} onClick={() => test()}>
-                {view.kind === 'email' ? t.sendTest : view.kind === 'social' ? t.checkConfig : t.testConnection}
+                {view.kind === 'email' ? t.sendTest : view.kind === 'social' ? t.checkConfig : view.kind === 'storage' ? t.storage.testButton : t.testConnection}
               </Button>
             )}
           </div>
@@ -559,7 +598,8 @@ function IntegrationCard({ view, webhookUrl, waWebhookUrl, oauthRedirects }: { v
             <p className="mt-1 text-xs text-b2b-muted">{t.waSendHint}</p>
           </div>
         )}
-        {(testResult ?? (view.last_test && !dirty ? view.last_test : null)) && (
+        {view.kind === 'storage' && storageTest && <StorageTestResult r={storageTest} />}
+        {view.kind !== 'storage' && (testResult ?? (view.last_test && !dirty ? view.last_test : null)) && (
           <p className={cx('mt-3 flex items-start gap-2 text-sm', (testResult ?? view.last_test)!.ok ? 'text-emerald-700' : 'text-red-600')}>
             {(testResult ?? view.last_test)!.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <XCircle className="mt-0.5 size-4 shrink-0" />}
             <span className="whitespace-pre-line">
@@ -594,5 +634,138 @@ function WaDeliveryStats() {
       <span className="font-bold text-b2b-ink">{t.waStatsTitle}:</span>{' '}
       {d.unavailable ? t.waStatsUnavailable : d.last_event_at ? `${(['sent', 'delivered', 'read', 'failed'] as const).map((k) => `${t.waStatus[k]} ${d.last_24h[k] ?? 0}`).join(' · ')} · ${t.waLastEvent(fmt.dateTime(d.last_event_at))}` : t.waNoEvents}
     </p>
+  );
+}
+
+const pickMsg = (locale: string, r: { message: string; message_en?: string }) => (locale === 'en' && r.message_en ? r.message_en : r.message);
+
+/** Ringkasan di tab Ringkasan: driver aktif per layanan. */
+function StorageSummary({ info }: { info: StorageInfo }) {
+  const t = useDict('admin').integrations.storage;
+  return (
+    <ul className="mt-3 space-y-1 border-t border-dashed border-b2b-line pt-3 text-sm">
+      {info.services.map((s) => {
+        const a = info.active[s];
+        return (
+          <li key={s} className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-b2b-muted">{t.service(s)}</span>
+            <span className="font-semibold">{a ? (a.driver === 's3' ? `${t.driverS3}${a.bucket ? ` · ${a.bucket}` : ''}` : t.driverLocal) : t.notRunning}</span>
+          </li>
+        );
+      })}
+      {info.pending_restart !== false && <li><Badge tone="amber">{info.pending_restart ? t.pendingTitle : t.notRunning}</Badge></li>}
+    </ul>
+  );
+}
+
+/** Panel status: driver aktif catalog & finance, status restart, peringatan fallback. */
+function StorageStatus({ info }: { info: StorageInfo }) {
+  const t = useDict('admin').integrations.storage;
+  return (
+    <section aria-labelledby="storage-status" className="border border-b2b-line p-4">
+      <h3 id="storage-status" className="text-sm font-bold">{t.statusTitle}</h3>
+      <p className="mt-1 text-xs text-b2b-muted">{t.statusHint}</p>
+      <ul className="mt-3 grid gap-3 md:grid-cols-2">
+        {info.services.map((s) => {
+          const a = info.active[s];
+          return (
+            <li key={s} className="min-w-0 border border-b2b-line bg-b2b-card p-3 text-sm">
+              <p className="font-bold">{t.service(s)}</p>
+              {!a ? (
+                <p className="mt-1 text-amber-800">{t.notRunning}</p>
+              ) : (
+                <>
+                  <p className="mt-1 flex flex-wrap items-center gap-2">
+                    <Badge tone={a.driver === 's3' ? 'green' : 'neutral'}>{a.driver === 's3' ? t.driverS3 : t.driverLocal}</Badge>
+                    <span className="text-xs text-b2b-muted">{a.source === 'dashboard' ? t.sourceDashboard : t.sourceEnv}</span>
+                  </p>
+                  {a.driver === 's3' && (
+                    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+                      {a.bucket && (<><dt className="text-b2b-muted">{t.bucket}</dt><dd className="font-mono break-all">{a.bucket}</dd></>)}
+                      {a.endpoint_host && (<><dt className="text-b2b-muted">{t.endpoint}</dt><dd className="font-mono break-all">{a.endpoint_host}</dd></>)}
+                      {a.region && (<><dt className="text-b2b-muted">{t.region}</dt><dd className="font-mono">{a.region}{a.path_style !== undefined && ` · ${t.pathStyle(a.path_style)}`}</dd></>)}
+                    </dl>
+                  )}
+                  <p className="mt-2 text-xs text-b2b-muted">{t.startedAt(fmt.dateTime(a.started_at))}</p>
+                  {a.fallback_reason && (
+                    <p role="alert" className="mt-2 flex items-start gap-2 border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-800">
+                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                      <span><strong>{t.fallbackTitle}.</strong> {t.fallback(a.fallback_reason)}</span>
+                    </p>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {info.pending_restart === true && (
+        <p role="status" className="mt-3 flex items-start gap-2 border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span><strong>{t.pendingTitle}.</strong> {t.pendingBody}</span>
+        </p>
+      )}
+      {info.pending_restart === null && <p className="mt-3 text-sm text-b2b-muted">{t.pendingUnknown}</p>}
+      {info.pending_restart === false && <p className="mt-3 flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="size-4" /> {t.inSync}</p>}
+    </section>
+  );
+}
+
+/** Peringatan migrasi: prospektif sebelum simpan, daftar langkah server setelah simpan. */
+function StorageMigration({ info, provider, dirty }: { info: StorageInfo; provider: string; dirty: boolean }) {
+  const t = useDict('admin').integrations.storage;
+  const locale = useLocale((s) => s.locale);
+  const prospective = dirty && provider !== info.configured_driver ? (provider === 's3' ? 'local_to_s3' : 's3_to_local') : dirty && provider === 's3' ? 's3_changed' : null;
+  const transition = prospective ?? info.transition;
+  if (!transition) return null;
+  const manual = transition !== 's3_changed';
+  return (
+    <section aria-label={t.transitionTitle[transition]} className="mt-5 border-2 border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-900">
+      <p className="flex items-start gap-2 font-bold">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {t.transitionTitle[transition]}
+      </p>
+      {manual && <p className="mt-2 font-semibold">{t.manualWarn}</p>}
+      {prospective ? (
+        <p className="mt-2">{t.beforeSave}</p>
+      ) : (
+        info.checklist.length > 0 && (
+          <>
+            <p className="mt-2 font-bold">{t.checklistTitle}</p>
+            <ol className="mt-1 list-decimal space-y-1 pl-5">
+              {info.checklist.map((c) => (
+                <li key={c.id}>{locale === 'en' && c.text_en ? c.text_en : c.text}</li>
+              ))}
+            </ol>
+          </>
+        )
+      )}
+    </section>
+  );
+}
+
+/** Hasil uji bucket per langkah; langkah gagal disorot. */
+function StorageTestResult({ r }: { r: StorageTest }) {
+  const t = useDict('admin').integrations.storage;
+  const locale = useLocale((s) => s.locale);
+  return (
+    <div className="mt-3" role="status">
+      <p className={cx('flex items-start gap-2 text-sm font-semibold', r.ok ? 'text-emerald-700' : 'text-red-600')}>
+        {r.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <XCircle className="mt-0.5 size-4 shrink-0" />}
+        <span className="whitespace-pre-line">{r.steps.length === 0 && !r.ok ? t.testLocal : pickMsg(locale, r)}</span>
+      </p>
+      {r.steps.length > 0 && (
+        <ol className="mt-2 divide-y divide-b2b-line border border-b2b-line text-sm">
+          {r.steps.map((s) => (
+            <li key={s.step} className={cx('flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2', !s.ok && 'bg-red-500/10')}>
+              {s.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden /> : <XCircle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden />}
+              <span className="min-w-36 font-semibold">{t.stepLabels[s.step] ?? s.step}</span>
+              <span className={cx('text-xs font-bold uppercase', s.ok ? 'text-emerald-700' : 'text-red-600')}>{s.ok ? t.stepOk : t.stepFail}</span>
+              <span className="text-xs text-b2b-muted">{t.ms(s.ms)}</span>
+              <span className="min-w-0 basis-full pl-7 break-words text-b2b-muted">{pickMsg(locale, s)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
