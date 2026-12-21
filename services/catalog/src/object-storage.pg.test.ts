@@ -2,7 +2,8 @@
 // konfirmasi + validasi server, karantina `incoming/`, penyajian dari bucket tanpa cache lokal (Range) dan kontrol akses media.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
@@ -236,6 +237,59 @@ describe.skipIf(!PG_URL)('catalog: object storage s3 (Postgres asli + S3 tiruan)
     expect((await app.inject({ method: 'POST', url: c.direct.complete_url, headers: h })).statusCode).toBe(422);
     const other = await authAs({ sub: uuidv7(), roles: ['fan'] });
     expect((await app.inject({ method: 'POST', url: c.direct.complete_url, headers: other })).statusCode).toBe(404);
+  });
+
+  it('GET status idempoten: processing saat diklaim, lalu public_url final + meta setelah complete (complete kedua tetap 409)', async () => {
+    const body = wav(2);
+    const c = await create(body.length);
+    await putDirect(c.direct, body);
+    const st0 = (await app.inject({ method: 'GET', url: `/v1/studio/uploads/${c.upload_id}`, headers: h })).json();
+    expect(st0).toMatchObject({ completed_at: null, processing: false, public_url: null, meta: {}, warnings: [] });
+    expect(st0.stored_name).toBeUndefined();
+    await pool.query(`UPDATE uploads SET completing_at = now() WHERE id = $1`, [c.upload_id]);
+    expect((await app.inject({ method: 'GET', url: `/v1/studio/uploads/${c.upload_id}`, headers: h })).json().processing).toBe(true);
+    await pool.query(`UPDATE uploads SET completing_at = NULL WHERE id = $1`, [c.upload_id]);
+    const done = await app.inject({ method: 'POST', url: c.direct.complete_url, headers: h });
+    expect(done.statusCode).toBe(200);
+    const again = await app.inject({ method: 'POST', url: c.direct.complete_url, headers: h });
+    expect(again.statusCode).toBe(409);
+    const st = (await app.inject({ method: 'GET', url: `/v1/studio/uploads/${c.upload_id}`, headers: h })).json();
+    expect(st.completed_at).toBeTruthy();
+    expect(st.processing).toBe(false);
+    expect(st.public_url).toBe(done.json().public_url);
+    expect(st.meta.sample_rate).toBe(done.json().meta.sample_rate);
+    expect(st.transcode_status).toBe(done.json().transcode_status);
+    // milik akun lain → 404
+    const other = await authAs({ sub: uuidv7(), roles: ['fan'] });
+    expect((await app.inject({ method: 'GET', url: `/v1/studio/uploads/${c.upload_id}`, headers: other })).statusCode).toBe(404);
+  });
+
+  it('GET status poster non-release mengembalikan URL final .webp (bukan public_url dari create)', async () => {
+    const { ffmpegPath } = await import('./audio.js');
+    const pngPath = join(UP, 'gen-cover.png');
+    execFileSync(ffmpegPath() ?? 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=600x600', '-frames:v', '1', pngPath]);
+    const png = readFileSync(pngPath);
+    const cr = await app.inject({ method: 'POST', url: '/v1/studio/uploads', headers: h, payload: { kind: 'artwork', filename: 'c.png', content_type: 'image/png', size: png.length, purpose: 'playlist' } as any });
+    expect(cr.statusCode).toBe(201);
+    const c = cr.json() as any;
+    await putDirect(c.direct, png);
+    const done = await app.inject({ method: 'POST', url: c.direct.complete_url, headers: h });
+    expect(done.statusCode).toBe(200);
+    const st = (await app.inject({ method: 'GET', url: `/v1/studio/uploads/${c.upload_id}`, headers: h })).json();
+    expect(st.public_url).toBe(done.json().public_url);
+    expect(st.public_url.endsWith('.webp')).toBe(true);
+    expect(c.public_url.endsWith('.webp')).toBe(false);
+    expect(st.meta).toEqual({}); // dimensi asli tidak tersedia dari .webp hasil kompaksi; klien tak bergantung padanya
+  });
+
+  it('jalur cadangan membersihkan sisa incoming/ (DELETE idempoten)', async () => {
+    const body = wav(1);
+    const c = await create(body.length);
+    objs.set(`incoming/${c.upload_id}.wav`, { body, ct: 'audio/wav' }); // PUT direct 100% lalu klien jatuh ke API
+    const r = await app.inject({ method: 'PUT', url: c.upload_url, headers: { ...h, 'content-type': 'audio/wav' }, payload: body });
+    expect(r.statusCode).toBe(200);
+    expect(objs.has(`incoming/${c.upload_id}.wav`)).toBe(false);
+    expect(objs.has(`uploads/${c.upload_id}.wav`)).toBe(true);
   });
 
   it('jalur cadangan: PUT lewat server tetap jalan dan di-mirror ke bucket', async () => {
