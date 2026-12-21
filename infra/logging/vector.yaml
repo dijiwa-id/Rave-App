@@ -1,0 +1,77 @@
+# Vector RAVE (profil compose "logging", #37 tahap 4, ADR-0007). Membaca log json-file Docker milik proyek compose ini SAJA
+# (entrypoint.sh membuat symlink per container berlabel proyek), mengurai pino -> JSON terstruktur, menyamarkan PII/rahasia,
+# menulis NDJSON harian berotasi (retensi terbatas) dan metrik rave_log_* untuk Prometheus (alert -> Alertmanager yang sudah ada).
+# Tanpa sink jaringan keluar: tidak ada data log yang meninggalkan server. Panduan: docs/OPERATIONS.md "Log terpusat (#37)".
+data_dir: /var/lib/vector
+api:
+  enabled: true
+  address: 127.0.0.1:8686 # hanya untuk healthcheck di dalam container
+
+sources:
+  docker_files:
+    type: file
+    include: ['/tmp/rave-logs/*.log'] # symlink dari entrypoint.sh (hanya service RAVE di LOG_SERVICES)
+    read_from: beginning
+    ignore_older_secs: 86400
+    max_line_bytes: 65536
+    file_key: file
+  internal:
+    type: internal_metrics
+    scrape_interval_secs: 30
+
+transforms:
+  parse:
+    type: remap
+    inputs: [docker_files]
+    file: /etc/vector/parse.vrl
+  scrub:
+    type: remap
+    inputs: [parse]
+    file: /etc/vector/scrub.vrl
+  # Metrik hanya dari event segar (backfill saat start pertama tidak memicu alert).
+  fresh:
+    type: filter
+    inputs: [scrub]
+    condition: '!to_bool!(._stale)'
+  unparsed:
+    type: filter
+    inputs: [fresh]
+    condition: 'to_bool!(._unparsed)'
+  redacted:
+    type: filter
+    inputs: [fresh]
+    condition: 'to_bool!(._redacted)'
+  to_metrics:
+    type: log_to_metric
+    inputs: [fresh]
+    metrics:
+      - { type: counter, field: level, name: log_lines_total, namespace: rave, tags: { service: '{{ service }}', level: '{{ level }}' } }
+  to_metrics_unparsed:
+    type: log_to_metric
+    inputs: [unparsed]
+    metrics:
+      - { type: counter, field: level, name: log_unparsed_total, namespace: rave, tags: { service: '{{ service }}' } }
+  to_metrics_redacted:
+    type: log_to_metric
+    inputs: [redacted]
+    metrics:
+      - { type: counter, field: level, name: log_redactions_total, namespace: rave, tags: { service: '{{ service }}' } }
+  # Berkas: buang penanda internal (awalan "_") dari event yang ditulis.
+  finalize:
+    type: remap
+    inputs: [scrub]
+    source: |
+      . = filter(.) -> |k, _v| { !starts_with(k, "_") }
+
+sinks:
+  metrics:
+    type: prometheus_exporter
+    inputs: [to_metrics, to_metrics_unparsed, to_metrics_redacted, internal]
+    address: 0.0.0.0:9598 # jaringan compose `monitoring` saja; tanpa port host
+    flush_period_secs: 120
+  files:
+    type: file
+    inputs: [finalize]
+    path: /var/log/rave/%Y-%m-%d/{{ service }}.ndjson # tanggal UTC; entrypoint.sh memampatkan & menghapus sesuai retensi
+    idle_timeout_secs: 60
+    encoding: { codec: json, timestamp_format: rfc3339 }

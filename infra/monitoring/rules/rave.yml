@@ -201,3 +201,43 @@ groups:
         for: 5m
         labels: { severity: warn }
         annotations: { summary: '{{ $labels.job }} tidak sehat', runbook: 'OPERATIONS.md#alert-kanal' }
+
+  # Alert dari log terpusat (profil `logging`, ADR-0007). Metrik rave_log_* dihitung Vector dari log service; tanpa profil itu seri tidak ada
+  # sehingga tidak ada alert. Pelengkap (bukan pengganti) alert 5xx/crash-loop di atas: menangkap error yang tidak berujung 5xx
+  # (job latar, bus event, pengirim email/WA) dan baris non-JSON/stderr.
+  - name: rave-logs
+    rules:
+      - alert: RaveLogErrorBurst
+        expr: sum by (service) (increase(rave_log_lines_total{level=~"error|fatal"}[5m])) >= 20
+        for: 5m
+        labels: { severity: warn }
+        annotations:
+          summary: 'Lonjakan log error {{ $labels.service }}: {{ $value | printf "%.0f" }} baris error/fatal per 5 mnt'
+          description: 'Cari penyebab: `docker compose exec vector sh /logq.sh -s {{ $labels.service }} -l error`; telusuri request_id yang sama lintas service.'
+          runbook: 'OPERATIONS.md#alert-log'
+      - alert: RaveLogFatal
+        expr: sum by (service) (increase(rave_log_lines_total{level="fatal"}[10m])) >= 1
+        labels: { severity: warn }
+        annotations:
+          summary: 'Log fatal dari {{ $labels.service }}'
+          description: 'Proses mencatat fatal (biasanya sebelum keluar). Periksa restart: alert crash-loop; log terakhir sebelum mati.'
+          runbook: 'OPERATIONS.md#alert-log'
+      - alert: RaveLogUnparsedSpike
+        expr: sum by (service) (increase(rave_log_unparsed_total[15m])) > 50
+        for: 10m
+        labels: { severity: warn }
+        annotations:
+          summary: 'Banyak baris non-JSON dari {{ $labels.service }} ({{ $value | printf "%.0f" }}/15 mnt)'
+          description: 'Stack dump/stderr/pustaka berisik di luar pino. Baris tersebut diberi level error jika stderr.'
+          runbook: 'OPERATIONS.md#alert-log'
+      - alert: RaveLogShipperDown
+        expr: up{job="rave-logs"} == 0
+        for: 5m
+        labels: { severity: warn }
+        annotations: { summary: 'Pengirim log (vector) tidak bisa di-scrape', description: 'Log asli Docker tetap ada; hanya agregasi/alert log yang berhenti.', runbook: 'OPERATIONS.md#alert-log' }
+      - alert: RaveLogShipperStalled
+        # Service RAVE hidup (target up) tetapi tak ada satu pun baris log baru terhitung 15 menit: discovery/pembaca macet.
+        expr: (sum(increase(rave_log_lines_total[15m])) == 0) and on() (max(up{job="rave"}) == 1)
+        for: 10m
+        labels: { severity: warn }
+        annotations: { summary: 'Vector hidup tetapi tidak membaca log baru', description: 'Cek `docker compose logs vector` (discovery container, izin /var/lib/docker/containers).', runbook: 'OPERATIONS.md#alert-log' }

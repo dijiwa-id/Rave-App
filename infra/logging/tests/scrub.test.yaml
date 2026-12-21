@@ -1,0 +1,139 @@
+# vector test vector.yaml tests/scrub.test.yaml   (dijalankan dari infra/logging; lihat docs/OPERATIONS.md "Uji log")
+# Input = baris json-file Docker apa adanya. Jam uji tetap: event memakai `time` pino jauh di masa lalu -> _stale (tidak dihitung metrik).
+tests:
+  - name: pino info -> level/service/request_id terparse, health tetap utuh
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/iam__f6822f74ee40.log
+          message: '{"log":"{\"level\":30,\"time\":1797826912654,\"svc\":\"iam\",\"instance\":\"f6822f74ee40-7-b26093\",\"reqId\":\"55e2d61c-5221-4e01-8ab6-db9ff17d75ae\",\"request_id\":\"55e2d61c-5221-4e01-8ab6-db9ff17d75ae\",\"res\":{\"statusCode\":200},\"responseTime\":1.68,\"msg\":\"request completed\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.service, "iam")
+              assert_eq!(.level, "info")
+              assert_eq!(.msg, "request completed")
+              assert_eq!(.request_id, "55e2d61c-5221-4e01-8ab6-db9ff17d75ae")
+              assert_eq!(.res.statusCode, 200)
+              assert_eq!(._unparsed, false)
+              assert_eq!(._redacted, false)
+              assert!(!exists(.svc) && !exists(.time) && !exists(.reqId))
+
+  - name: level pino 50/60 -> error/fatal, 40 -> warn
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/finance__abc123.log
+          message: '{"log":"{\"level\":50,\"time\":1797826912654,\"svc\":\"finance\",\"reqId\":\"r1\",\"msg\":\"boom\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/finance__abc123.log
+          message: '{"log":"{\"level\":60,\"time\":1797826912654,\"msg\":\"mati\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              assert!(.level == "error" || .level == "fatal")
+              assert_eq!(.service, "finance")
+
+  - name: rahasia & PII tersamar (kunci sensitif, email, JWT, Bearer, telepon, NIK, kredensial URL, query, token path)
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/iam__f6822f74ee40.log
+          message: '{"log":"{\"level\":40,\"time\":1797826912654,\"reqId\":\"r2\",\"req\":{\"method\":\"GET\",\"url\":\"/v1/auth/cb/s3cr3tTOKENvalue0123456789abcd?code=123456&limit=20&access_token=abc\",\"remoteAddress\":\"203.0.113.77\"},\"password\":\"hunter2\",\"data\":{\"otp\":\"123456\",\"authorization\":\"Bearer abcdefghijkl\",\"phone\":\"081234567890\",\"statusCode\":403},\"err\":\"gagal kirim ke budi@example.com dgn eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkw.sig tel 081234567890 nik 3171234567890001 db postgres://u:p@h/db\",\"msg\":\"kirim ke ani@example.com\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              j = encode_json(.)
+              assert!(!contains(j, "hunter2"), "password")
+              assert!(!contains(j, "123456\""), "otp/code")
+              assert!(!contains(j, "abcdefghijkl"), "bearer")
+              assert!(!contains(j, "budi@example.com") && !contains(j, "ani@example.com"), "email")
+              assert!(!contains(j, "eyJhbGciOiJIUzI1NiJ9"), "jwt")
+              assert!(!contains(j, "081234567890"), "telepon")
+              assert!(!contains(j, "3171234567890001"), "nik")
+              assert!(!contains(j, "u:p@"), "kredensial url")
+              assert!(!contains(j, "s3cr3tTOKEN"), "token path")
+              assert!(!contains(j, "203.0.113.77"), "ip penuh")
+              assert_eq!(.req.remoteAddress, "203.0.113.0")
+              assert_eq!(.data.statusCode, 403)
+              assert!(starts_with!(.msg, "kirim ke email:"), "email di-hash")
+              assert!(contains!(.req.url, "limit=20"), "query biasa tetap")
+              assert!(contains!(.req.url, "code=[redacted]") && contains!(.req.url, "access_token=[redacted]"), "query sensitif")
+              assert!(contains!(.req.url, "/:tok"), "segmen token")
+              assert_eq!(._redacted, true)
+
+  - name: UUID dan angka biasa tidak dirusak
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/ticketing__aa11.log
+          message: '{"log":"{\"level\":30,\"time\":1797826912654,\"req\":{\"url\":\"/v1/ticketing/orders/0f9f6f3e-8c1a-4c52-9a43-123456789012\"},\"order\":\"0f9f6f3e-8c1a-4c52-9a43-123456789012\",\"amount\":150000,\"msg\":\"order dibuat\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.order, "0f9f6f3e-8c1a-4c52-9a43-123456789012")
+              assert_eq!(.req.url, "/v1/ticketing/orders/0f9f6f3e-8c1a-4c52-9a43-123456789012")
+              assert_eq!(.amount, 150000)
+              assert_eq!(._redacted, false)
+
+  - name: baris non-JSON stderr -> level error, tidak hilang
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/booking__bb22.log
+          message: '{"log":"Error: ECONNRESET at foo (/app/x.js:1:1)\n","stream":"stderr","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.level, "error")
+              assert_eq!(.service, "booking")
+              assert_eq!(._unparsed, true)
+              assert!(starts_with!(.msg, "Error: ECONNRESET"))
+
+  - name: finalize membuang penanda internal
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/iam__f6822f74ee40.log
+          message: '{"log":"{\"level\":30,\"time\":1797826912654,\"msg\":\"x\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: finalize
+        conditions:
+          - type: vrl
+            source: |
+              assert!(!exists(._stale) && !exists(._unparsed) && !exists(._redacted))
+              assert_eq!(.service, "iam")
+              assert!(exists(.timestamp))
+
+  - name: hash email tidak ikut tersapu aturan angka (salt tetap -> hash deterministik)
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/iam__f6822f74ee40.log
+          message: '{"log":"{\"level\":30,\"time\":1797826912654,\"msg\":\"a@b.co dan 08123456789@x.id\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              assert!(match!(.msg, r'^email:[0-9a-f]{10} dan '), .msg)
+              assert!(!contains!(.msg, "8123456789"))

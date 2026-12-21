@@ -1,0 +1,58 @@
+# Baris json-file Docker `{"log":"<pino json>\n","stream":"stdout","time":"..."}` -> event datar.
+# Nama service dari nama symlink (label compose), bukan dari isi log. Baris non-JSON (mis. stack dump, stderr) dipertahankan
+# sebagai {msg} dengan level error bila stderr.
+file = string(.file) ?? ""
+service = "unknown"
+m, e0 = parse_regex(file, r'/(?P<svc>[a-z0-9][a-z0-9-]*)__[0-9a-f]+\.log$')
+if e0 == null {
+  service = string(m.svc) ?? "unknown"
+}
+
+raw = string(.message) ?? ""
+line = raw
+stream = "stdout"
+dockerts = null
+d, derr = parse_json(raw)
+if derr == null && is_object(d) {
+  if is_string(d.log) { line = string!(d.log) }
+  if is_string(d.stream) { stream = string!(d.stream) }
+  dockerts = d.time
+}
+
+ev, perr = parse_json(strip_whitespace(line))
+parsed = perr == null && is_object(ev)
+
+ts = now()
+if is_string(dockerts) {
+  ts = parse_timestamp(string!(dockerts), "%+") ?? ts
+}
+
+out = {}
+level = if stream == "stderr" { "error" } else { "info" }
+if parsed {
+  out = object!(ev)
+  lv = out.level
+  if is_integer(lv) {
+    n = int!(lv)
+    level = if n >= 60 { "fatal" } else if n >= 50 { "error" } else if n >= 40 { "warn" } else if n >= 30 { "info" } else if n >= 20 { "debug" } else { "trace" }
+  } else if is_string(lv) {
+    level = downcase(string!(lv))
+  }
+  if is_integer(out.time) {
+    ts = from_unix_timestamp(int!(out.time), unit: "milliseconds") ?? ts
+  }
+  if !exists(out.request_id) && is_string(out.reqId) { out.request_id = out.reqId }
+  del(out.time)
+  del(out.level)
+  del(out.svc)
+  del(out.reqId)
+} else {
+  out = { "msg": line }
+}
+
+out.service = service
+out.level = level
+out.timestamp = ts
+out._unparsed = !parsed
+out._stale = to_unix_timestamp(now()) - to_unix_timestamp(ts) > 900
+. = out

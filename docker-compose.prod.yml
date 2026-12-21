@@ -296,6 +296,40 @@ services:
       - alertmanager_data:/alertmanager
     healthcheck: { test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9093/-/healthy'], interval: 30s, timeout: 5s, retries: 3, start_period: 10s }
 
+  # Log terpusat opt-in (#37 tahap 4, ADR-0007): `--profile logging` (PROFILES="monitoring logging" scripts/prod.sh up). Tidak ikut stack default.
+  # Vector membaca log json-file service RAVE (bukan container lain di host), menyamarkan PII, menulis NDJSON harian berotasi ke volume
+  # `vector_logs` (retensi LOG_RETENTION_DAYS, batas LOG_MAX_MB) dan metrik rave_log_* untuk Prometheus. Tanpa port host, tanpa docker.sock,
+  # tanpa egress. Mati = `docker compose --profile logging stop vector` (log asli Docker tidak berubah). Panduan: docs/OPERATIONS.md.
+  vector:
+    image: timberio/vector:0.64.0-alpine@sha256:27d3b143120b514d456d5bb0efbce544971321cbefe158c57995506fe45608c7
+    profiles: [logging]
+    restart: unless-stopped
+    logging: *logging
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL] # root hanya agar bisa membaca berkas milik root (0640) di /var/lib/docker/containers; tanpa capability apa pun
+    read_only: true
+    tmpfs: ['/tmp:size=8m,mode=0700']
+    cpus: ${VECTOR_CPUS:-0.25}
+    mem_limit: ${VECTOR_MEM:-128m}
+    mem_reservation: 48m
+    pids_limit: 128
+    environment:
+      LOG_COMPOSE_PROJECT: rave # = `name:` di atas; hanya container proyek ini yang dibaca
+      LOG_SERVICES: ${LOG_SERVICES:-gateway iam catalog library playback booking finance ticketing notification platform live ads}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-7}
+      LOG_MAX_MB: ${LOG_MAX_MB:-512}
+      LOG_SCRUB_SALT: ${LOG_SCRUB_SALT:-} # kosong = acak per start (hash email tak bisa dikorelasikan antar restart)
+      VECTOR_THREADS: 2
+    entrypoint: ['/bin/sh', '/etc/vector/entrypoint.sh']
+    volumes:
+      - ./infra/logging:/etc/vector:ro
+      - ./infra/logging/logq.sh:/logq.sh:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - vector_data:/var/lib/vector
+      - vector_logs:/var/log/rave
+    healthcheck: { test: ['CMD', '/bin/sh', '/etc/vector/healthcheck.sh'], interval: 30s, timeout: 5s, retries: 3, start_period: 30s }
+    networks: [monitoring] # Prometheus (default+monitoring) men-scrape vector:9598; tidak menjangkau Postgres/service RAVE
+
   # HTTPS otomatis (Let's Encrypt) — aktifkan dengan `--profile tls` dan RAVE_DOMAIN.
   caddy:
     image: caddy:2.8.4-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
@@ -328,3 +362,5 @@ volumes:
   offsite_unused:
   prometheus_data:
   alertmanager_data:
+  vector_data:
+  vector_logs:
