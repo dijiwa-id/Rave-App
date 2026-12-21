@@ -34,6 +34,26 @@ describe('parseEbur128 & loudnessGain', () => {
     expect(loudnessGain({ integrated_lufs: Number.NaN, true_peak_dbtp: 0 })).toBe(0);
     expect(loudnessGain({ integrated_lufs: 0, true_peak_dbtp: 0 })).toBe(-14);
   });
+  it('batas boost aman: true peak tak diketahui → tanpa penguatan, pelemahan tetap', () => {
+    expect(loudnessGain({ integrated_lufs: -20, true_peak_dbtp: Number.NaN })).toBe(0);
+    expect(loudnessGain({ integrated_lufs: -20, true_peak_dbtp: undefined as unknown as number })).toBe(0);
+    expect(loudnessGain({ integrated_lufs: -8, true_peak_dbtp: Number.NaN })).toBe(-6);
+    // Lagu pelan dengan puncak sudah di atas batas → dilemahkan hingga puncak tepat −1 dBTP (tidak pernah dikuatkan).
+    expect(loudnessGain({ integrated_lufs: -16, true_peak_dbtp: -0.5 })).toBe(-0.5);
+  });
+  it('true peak rendisi (bila ada) ikut membatasi penguatan; tidak pernah melonggarkan', () => {
+    // Master −20 LUFS / −6 dBTP boleh +5 dB; rendisi AAC 64 dengan puncak −3 dBTP hanya +2 dB.
+    expect(loudnessGain({ integrated_lufs: -20, true_peak_dbtp: -6 })).toBe(5);
+    expect(loudnessGain({ integrated_lufs: -20, true_peak_dbtp: -6 }, -14, -1, -24, 6, -3)).toBe(2);
+    // Rendisi lebih rendah dari master → batas master tetap berlaku.
+    expect(loudnessGain({ integrated_lufs: -20, true_peak_dbtp: -6 }, -14, -1, -24, 6, -9)).toBe(5);
+    // null = belum diukur → batas master.
+    expect(loudnessGain({ integrated_lufs: -20, true_peak_dbtp: -6 }, -14, -1, -24, 6, null)).toBe(5);
+    // Pelemahan lagu keras tidak dipengaruhi true peak rendisi.
+    expect(loudnessGain({ integrated_lufs: -9, true_peak_dbtp: -0.2 }, -14, -1, -24, 6, 2.5)).toBe(-5);
+    // Nilai dari JSONB berupa string tetap terbaca.
+    expect(loudnessGain({ integrated_lufs: '-20' as unknown as number, true_peak_dbtp: '-3' as unknown as number })).toBe(2);
+  });
 });
 
 /** Spektrum sintetis: datar sampai `cutoffHz`, lalu turun curam ke lantai derau. */

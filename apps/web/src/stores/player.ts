@@ -9,6 +9,7 @@ import { toast } from '@/components/ui';
 import { canSeekNow } from '@/lib/platform';
 import { registerAudio, resumeFx, setLoudness, withFx } from '@/lib/audioFx';
 import { playbackFailReason, reportPlaybackStart } from '@/lib/telemetry';
+import { requestQuality } from '@/lib/networkQuality';
 
 /** Item yang bisa diputar: lagu atau episode podcast/fiksi. */
 export interface Playable {
@@ -183,7 +184,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     const startedAt = performance.now();
     try {
       const session = await api<PlaybackSession>('/v1/playback/sessions', {
-        body: { [item.kind === 'track' ? 'track_id' : 'episode_id']: item.id, quality: get().quality },
+        body: { [item.kind === 'track' ? 'track_id' : 'episode_id']: item.id, quality: requestQuality(get().quality) },
       });
       if (get().current?.id !== item.id) return;
       set({ session, durationMs: session.duration_ms || item.duration_ms });

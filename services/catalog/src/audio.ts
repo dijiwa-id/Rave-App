@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, rename, rm, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { setPriority } from 'node:os';
 import { join } from 'node:path';
 import {
   isLosslessCodec,
@@ -38,12 +39,62 @@ export function ffmpegPath(): string | null {
   return cachedFfmpeg;
 }
 
-/** Jalankan ffmpeg dengan batas waktu; kembalikan kode keluar + stderr (dipangkas). */
-function runFfmpeg(args: string[], timeoutMs: number): Promise<{ code: number; stderr: string }> {
+/** Versi singkat dari baris pertama `ffmpeg -version` ("ffmpeg version 8.1.4 Copyright …" → "8.1.4"); null bila tak dikenali. */
+export function parseFfmpegVersion(out: string): string | null {
+  const m = /^ffmpeg version (\S+)/m.exec(out);
+  const v = m?.[1]?.replace(/[^\w.+~-]/g, '').slice(0, 40);
+  return v || null;
+}
+
+let cachedVersion: Promise<string | null> | undefined;
+/**
+ * Versi ffmpeg yang dipakai encode (di-cache per proses; null bila gagal dibaca — tidak pernah melempar). Dicatat di log
+ * job dan metadata rendisi (`encoder`) agar hasil encode bisa dilacak/diulang (dev ffmpeg-static ≠ image produksi).
+ */
+export function ffmpegVersion(): Promise<string | null> {
+  if (cachedVersion) return cachedVersion;
+  const bin = ffmpegPath();
+  if (!bin) return Promise.resolve(null);
+  return (cachedVersion = new Promise((resolve) => {
+    let out = '';
+    const p = spawn(bin, ['-version'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const t = setTimeout(() => p.kill('SIGKILL'), 10_000);
+    p.stdout.on('data', (c: Buffer) => (out = (out + c.toString()).slice(0, 4000)));
+    p.on('error', () => (clearTimeout(t), resolve(null)));
+    p.on('close', () => (clearTimeout(t), resolve(parseFfmpegVersion(out))));
+  }));
+}
+
+/**
+ * Nilai nice proses ffmpeg latar (transcode, QC, spektrum): `FFMPEG_NICE` (0–19), bawaan 10. Di VPS 2 GB, encode tidak
+ * boleh merebut CPU dari API & penyajian media. 0 = prioritas normal.
+ */
+export function ffmpegNice(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.FFMPEG_NICE ?? 10);
+  return Number.isInteger(n) ? Math.max(0, Math.min(19, n)) : 10;
+}
+
+/**
+ * Turunkan prioritas CPU proses anak lewat setpriority(2) (setara `nice`, tanpa biner tambahan di image). Aman bila tidak
+ * didukung (Windows/izin/proses sudah selesai): pekerjaan tetap berjalan di prioritas normal.
+ */
+export function lowerPriority(pid: number | undefined, nice = ffmpegNice()): boolean {
+  if (!pid || nice <= 0) return false;
+  try {
+    setPriority(pid, nice);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Jalankan ffmpeg dengan batas waktu; kembalikan kode keluar + stderr (dipangkas). `background` = prioritas CPU rendah. */
+function runFfmpeg(args: string[], timeoutMs: number, opts: { background?: boolean } = {}): Promise<{ code: number; stderr: string }> {
   const bin = ffmpegPath();
   if (!bin) return Promise.reject(new Error('ffmpeg tidak tersedia di server (set FFMPEG_PATH)'));
   return new Promise((resolve, reject) => {
     const p = spawn(bin, ['-hide_banner', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+    if (opts.background) lowerPriority(p.pid);
     let err = '';
     p.stderr.on('data', (c: Buffer) => {
       err += c.toString();
@@ -82,6 +133,7 @@ export function decodePcm(
   return new Promise((resolve, reject) => {
     let err = '';
     const p = spawn(bin, args, { stdio: [remote ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    lowerPriority(p.pid); // QC & spektrum = pekerjaan latar
     const abort = new AbortController();
     if (remote) {
       p.stdin!.on('error', () => {}); // ffmpeg selesai lebih dulu (batas -t) → EPIPE wajar
@@ -191,7 +243,7 @@ async function encode(src: string, stored: string, q: RenditionQuality, m: Audio
     label = p.label;
   }
   try {
-    const r = await runFfmpeg(args, timeoutMs);
+    const r = await runFfmpeg(args, timeoutMs, { background: true });
     if (r.code !== 0) throw new Error(`ffmpeg ${q} gagal: ${r.stderr.trim().split('\n').slice(-2).join(' ').slice(0, 300)}`);
     await rename(part, out);
     await mirrorLocal(name); // driver s3: rendisi ikut ke bucket (no-op pada local)
@@ -199,7 +251,8 @@ async function encode(src: string, stored: string, q: RenditionQuality, m: Audio
     await rm(part, { force: true }).catch(() => {});
     throw e;
   }
-  return { url: `/v1/catalog/media/${name}`, codec_label: label, bytes: (await stat(out)).size };
+  const ver = await ffmpegVersion();
+  return { url: `/v1/catalog/media/${name}`, codec_label: label, bytes: (await stat(out)).size, ...(ver ? { encoder: `ffmpeg ${ver}` } : {}) };
 }
 
 // ───────────────────────── QC teknis & loudness (analisa: docs/ANALISA-AUDIO-PIPELINE.md §4.1–4.2) ─────────────────────────
@@ -207,7 +260,7 @@ const QC_WINDOW_S = 60;
 
 /** Loudness EBU R128 seluruh berkas (ffmpeg `ebur128`); null bila senyap/tak terbaca. */
 export async function measureLoudness(src: string, timeoutMs: number): Promise<LoudnessMeasure | null> {
-  const r = await runFfmpeg(['-nostats', '-i', src, '-map', '0:a:0', '-vn', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], timeoutMs);
+  const r = await runFfmpeg(['-nostats', '-i', src, '-map', '0:a:0', '-vn', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], timeoutMs, { background: true });
   return parseEbur128(r.stderr);
 }
 
@@ -218,6 +271,7 @@ function decodeLeftS32(src: string, start: number, seconds: number, timeoutMs: n
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...(start > 0 ? ['-ss', String(start)] : []), '-i', src, '-map', '0:a:0', '-vn', '-t', String(seconds), '-af', 'pan=mono|c0=c0', '-f', 's32le', '-acodec', 'pcm_s32le', 'pipe:1'];
   return new Promise((resolve, reject) => {
     const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    lowerPriority(p.pid);
     const chunks: Buffer[] = [];
     let err = '';
     p.stdout!.on('data', (c: Buffer) => chunks.push(c));
@@ -365,7 +419,7 @@ export const transcodeJob: Job = {
   wake: true,
   async run({ db, log }) {
     if (!settings.bool('transcoding.enabled') || !ffmpegPath()) return;
-    const limit = Math.max(1, Math.min(16, settings.num('transcoding.max_concurrent_jobs') || 2));
+    const limit = Math.max(1, Math.min(16, settings.num('transcoding.max_concurrent_jobs') || 1));
     const jobs = await db.tx(async (tx) =>
       (await tx.query<{ id: string; stored_name: string; audio_meta: AudioMeta; transcode_attempts: number; renditions: Renditions; lossless_requested_at: string | null }>(
         `UPDATE uploads SET transcode_status = 'processing', transcode_started_at = now(), transcode_attempts = transcode_attempts + 1
@@ -410,13 +464,13 @@ export const transcodeJob: Job = {
             `UPDATE uploads SET renditions = coalesce(renditions, '{}'::jsonb) || $2::jsonb, transcode_status = 'done', transcode_error = NULL, transcoded_at = now() WHERE id = $1`,
             [j.id, JSON.stringify(out)],
           );
-          log.info({ uploadId: j.id, renditions: Object.keys(out) }, 'transcoding selesai');
+          log.info({ uploadId: j.id, renditions: Object.keys(out), ffmpeg: await ffmpegVersion() }, 'transcoding selesai');
           await enqueueSpectrumForUpload(db, j.stored_name); // tidak pernah melempar
         } catch (e) {
           const msg = (e as Error).message.slice(0, 500);
           const final = j.transcode_attempts >= MAX_ATTEMPTS;
           await db.query(`UPDATE uploads SET transcode_status = $2, transcode_error = $3 WHERE id = $1`, [j.id, final ? 'failed' : 'pending', msg]);
-          log.error({ uploadId: j.id, attempt: j.transcode_attempts, err: msg }, final ? 'transcoding gagal permanen' : 'transcoding gagal, dicoba ulang');
+          log.error({ uploadId: j.id, attempt: j.transcode_attempts, err: msg, ffmpeg: await ffmpegVersion() }, final ? 'transcoding gagal permanen' : 'transcoding gagal, dicoba ulang');
         }
       }),
     );

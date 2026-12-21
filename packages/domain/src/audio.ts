@@ -12,6 +12,7 @@ export const PREMIUM_QUALITIES: readonly RenditionQuality[] = ['high', 'lossless
 export const isPremiumQuality = (q: Quality) => (PREMIUM_QUALITIES as readonly string[]).includes(q);
 
 /** Nama rendisi di pengaturan `transcoding.renditions` → tingkat kualitas. */
+/** Catatan: kunci `aac_48` adalah nama lama — profilnya AAC-LC 64 kbps (LOSSY_PROFILE.low); dipertahankan agar nilai tersimpan tetap sah. */
 export const RENDITION_SETTING: Record<string, RenditionQuality> = { aac_48: 'low', aac_160: 'normal', aac_320: 'high', flac: 'lossless' };
 
 /** Profil encoder rendisi lossy (AAC-LC di kontainer M4A — diputar native di semua browser modern). */
@@ -22,7 +23,7 @@ export const LOSSY_PROFILE: Record<Exclude<RenditionQuality, 'lossless'>, { kbps
 };
 
 /** Label lama untuk media tanpa metadata (mis. URL eksternal data demo). */
-export const LEGACY_LABEL: Record<RenditionQuality, string> = { low: 'HE-AAC 48', normal: 'AAC 160', high: 'AAC 320', lossless: 'FLAC 16/44.1' };
+export const LEGACY_LABEL: Record<RenditionQuality, string> = { low: 'AAC 64', normal: 'AAC 160', high: 'AAC 320', lossless: 'FLAC 16/44.1' };
 
 /** Format master yang diterima Artist Studio (ekstensi → MIME standar). */
 export const AUDIO_UPLOAD_TYPES: Record<string, string> = {
@@ -64,6 +65,8 @@ export interface Rendition {
   url: string;
   codec_label: string;
   bytes?: number;
+  /** Encoder yang membuat berkas ini, mis. "ffmpeg 8.1.4" (internal; tidak dikirim ke klien). Rendisi lama: tidak ada. */
+  encoder?: string;
 }
 export type Renditions = Partial<Record<RenditionQuality, Rendition>>;
 

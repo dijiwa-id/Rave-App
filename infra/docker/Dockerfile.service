@@ -54,11 +54,14 @@ COPY infra/docker/healthcheck.sh /usr/local/lib/rave/healthcheck.sh
 
 FROM runtime-base AS runtime
 ARG SERVICE
+# ffmpeg dipin ke seri minor (apk `~`): hasil encode/QC bisa diulang dan tercatat (rendisi menyimpan `encoder`). Alpine hanya
+# menyimpan patch terbaru per cabang, jadi pin patch persis akan memutus build — naikkan seri ini bersamaan dengan NODE_IMAGE.
+ARG FFMPEG_SERIES=8.1
 RUN test -n "$SERVICE" && test -f "services/$SERVICE/src/index.js" || (echo "build-arg SERVICE tidak valid: '$SERVICE'" >&2; exit 1)
 # Kebutuhan sistem per service: platform → pg_dump (backup, versi ≥ server), live → ffmpeg (HLS), catalog → ffmpeg (probe & transcoding audio), booking → Chromium (PDF kontrak).
 RUN case "$SERVICE" in \
       platform) apk add --no-cache postgresql16-client ;; \
-      live|catalog) apk add --no-cache ffmpeg ;; \
+      live|catalog) apk add --no-cache "ffmpeg~${FFMPEG_SERIES}" && ffmpeg -hide_banner -version | head -1 ;; \
       booking) apk add --no-cache chromium nss freetype harfbuzz font-liberation font-dejavu ;; \
     esac
 RUN mkdir -p /data/uploads /data/backups /data/live /data/contracts /data/branding /data/invoices && chown -R node:node /data

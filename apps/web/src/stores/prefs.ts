@@ -29,10 +29,30 @@ interface Prefs {
   setBand: (i: number, db: number) => void;
 }
 
+/**
+ * Versi skema preferensi tersimpan.
+ * - 0 (tanpa versi): `normalize` bawaan `false` dan selalu ikut tersimpan — nilai `false` tidak bisa dibedakan antara
+ *   "belum pernah disentuh" dan "sengaja dimatikan".
+ * - 1: bawaan `normalize` = `true`. Nilai tersimpan sejak versi ini selalu pilihan eksplisit pengguna.
+ */
+export const PREFS_VERSION = 1;
+
+/**
+ * Migrasi preferensi tersimpan ke {@link PREFS_VERSION}. v0 → v1: `normalize: false` dianggap bawaan lama (belum pernah
+ * disentuh) → dinyalakan sekali; `true` tetap. Sejak v1, `false` (pengguna mematikan) dihormati dan tidak diubah lagi.
+ */
+export function migratePrefs(persisted: unknown, version: number): Prefs {
+  const s = (persisted && typeof persisted === 'object' ? { ...(persisted as Record<string, unknown>) } : {}) as Partial<Prefs>;
+  if (version < 1) s.normalize = true;
+  // Digabung dangkal ke state bawaan oleh middleware persist → kunci yang tidak ada memakai bawaan.
+  return s as Prefs;
+}
+
 export const usePrefs = create<Prefs>()(
   persist(
     (set, get) => ({
-      normalize: false,
+      // Bawaan MENYALA (seperti Spotify): tanpa normalisasi, master keras + puncak rendisi lossy > 0 dBTP terpotong di output.
+      normalize: true,
       eqOn: false,
       eq: [...EQ_PRESETS.flat],
       compactLibrary: false,
@@ -45,7 +65,7 @@ export const usePrefs = create<Prefs>()(
         set({ eq });
       },
     }),
-    { name: 'rave-prefs', partialize: ({ set: _s, setBand: _b, ...rest }) => rest },
+    { name: 'rave-prefs', version: PREFS_VERSION, migrate: migratePrefs, partialize: ({ set: _s, setBand: _b, ...rest }) => rest },
   ),
 );
 

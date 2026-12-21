@@ -43,13 +43,29 @@ export function parseEbur128(stderr: string): LoudnessMeasure | null {
 /**
  * Gain koreksi (dB) agar lagu mencapai `targetLufs`, TANPA mengubah sampel (diterapkan klien seperti ReplayGain).
  * Pelemahan dibatasi `maxCut`; penguatan hanya sejauh true peak tidak melewati `tpLimit` dan maksimal `maxBoost`.
+ *
+ * Batas penguatan memakai true peak TERTINGGI yang diketahui: master dan, bila diberikan, rendisi yang diputar
+ * (`renditionTpDbtp`) — encode lossy bisa menaikkan puncak beberapa dB di atas master (audit 2026-12-21: AAC 64 +3,6 dB).
+ * Aman secara bawaan: true peak tidak diketahui/tidak valid → tidak ada penguatan (pelemahan tetap berlaku). Bila true peak
+ * sudah di atas `tpLimit`, lagu yang "perlu dikuatkan" justru dilemahkan sampai puncaknya tepat di `tpLimit`.
  */
-export function loudnessGain(m: Pick<LoudnessMeasure, 'integrated_lufs' | 'true_peak_dbtp'>, targetLufs = -14, tpLimit = -1, maxCut = -24, maxBoost = 6): number {
-  if (!Number.isFinite(m.integrated_lufs)) return 0;
-  let g = targetLufs - m.integrated_lufs;
-  if (g > 0) g = Math.min(g, maxBoost, Number.isFinite(m.true_peak_dbtp) ? tpLimit - m.true_peak_dbtp : maxBoost);
+export function loudnessGain(
+  m: Pick<LoudnessMeasure, 'integrated_lufs' | 'true_peak_dbtp'>,
+  targetLufs = -14,
+  tpLimit = -1,
+  maxCut = -24,
+  maxBoost = 6,
+  renditionTpDbtp?: number | null,
+): number {
+  const lufs = Number(m.integrated_lufs);
+  if (!Number.isFinite(lufs) || !Number.isFinite(targetLufs)) return 0;
+  const peaks = [m.true_peak_dbtp, renditionTpDbtp].filter((v) => v != null).map(Number);
+  const tp = peaks.length && peaks.every(Number.isFinite) ? Math.max(...peaks) : null;
+  const limit = Number.isFinite(tpLimit) ? tpLimit : -1;
+  let g = targetLufs - lufs;
+  if (g > 0) g = tp == null ? 0 : Math.min(g, maxBoost, limit - tp);
   g = Math.max(maxCut, g);
-  return Math.round(Math.max(g, maxCut) * 100) / 100 || 0;
+  return Math.round(g * 100) / 100 || 0;
 }
 
 // ───────────────────────── Bandwidth & jejak upsampling ─────────────────────────

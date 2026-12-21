@@ -274,7 +274,7 @@ Audit: `podcast.show.create|update|delete|hide|unhide`, `podcast.episode.create|
 | `GET /v1/analytics/artists/:artistId/export.csv` | pemilik/admin | `days` | CSV |
 
 ```ts
-PlaybackSession = { session_id, stream_url, expires_at, quality, codec_label: "HE-AAC 48"|"AAC 160"|"AAC 320"|"FLAC 16/44.1",
+PlaybackSession = { session_id, stream_url, expires_at, quality, codec_label: "AAC 64"|"AAC 160"|"AAC 320"|"FLAC 16/44.1",
                     loudness_gain_db, preview_only: boolean, preview_ms: number|null, duration_ms }
 ArtistAnalytics = { artist_id, days, streams, listeners, followers_gained, save_rate, skip_rate,
   daily: { date, streams, listeners }[], top_cities: { city, listeners }[] /* k-anon ≥50, sisanya "Lainnya" */,
