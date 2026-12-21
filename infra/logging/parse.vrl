@@ -38,6 +38,9 @@ if parsed {
   } else if is_string(lv) {
     level = downcase(string!(lv))
   }
+  # `level` menjadi label metrik: nilai di luar daftar (mis. kunci "level" dari objek masukan pengguna yang ikut di-log) tidak boleh
+  # menambah kardinalitas/membawa isi bebas ke Prometheus.
+  if !includes(["trace", "debug", "info", "warn", "error", "fatal"], level) { level = "info" }
   if is_integer(out.time) {
     ts = from_unix_timestamp(int!(out.time), unit: "milliseconds") ?? ts
   }

@@ -137,3 +137,53 @@ tests:
             source: |
               assert!(match!(.msg, r'^email:[0-9a-f]{10} dan '), .msg)
               assert!(!contains!(.msg, "8123456789"))
+
+  - name: kunci sensitif berisi array/objek datar ikut tersamar, level di luar daftar -> info
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/iam__f6822f74ee40.log
+          message: '{"log":"{\"level\":\"bogus\",\"time\":1797826912654,\"phones\":[\"081234567890\",\"081298765432\"],\"bank\":{\"name\":\"BCA\",\"no\":\"1234567\"},\"items\":[1,2],\"msg\":\"x\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.phones, "[redacted]")
+              assert_eq!(.bank, "[redacted]")
+              assert_eq!(.items, [1, 2])
+              assert_eq!(.level, "info")
+
+  - name: URL di teks bebas (sig/t/token path), email dengan angka di bagian lokal, IPv6 /48
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/notification__cc33.log
+          message: '{"log":"{\"level\":40,\"time\":1797826912654,\"req\":{\"remoteAddress\":\"2001:db8:85a3:1:2:3:4:5\"},\"msg\":\"Route GET:/v1/media/a.m3u8?sig=abcdef123&limit=2&t=zzz9 not found; unsub /u/AbCdEfGhIjKlMnOpQrStUvWx; kirim budi.081234567890@gmail.com\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              assert!(contains!(.msg, "sig=[redacted]") && contains!(.msg, "t=[redacted]"), .msg)
+              assert!(contains!(.msg, "limit=2"), .msg)
+              assert!(contains!(.msg, "/u/:tok"), .msg)
+              assert!(match!(.msg, r'kirim email:[0-9a-f]{10}$'), .msg)
+              assert!(!contains!(.msg, "gmail") && !contains!(.msg, "budi"), .msg)
+              assert_eq!(.req.remoteAddress, "2001:db8:85a3::")
+
+  - name: IPv4-mapped IPv6 mengikuti aturan IPv4
+    inputs:
+      - insert_at: parse
+        type: log
+        log_fields:
+          file: /tmp/rave-logs/iam__f6822f74ee40.log
+          message: '{"log":"{\"level\":30,\"time\":1797826912654,\"req\":{\"remoteAddress\":\"::ffff:10.1.2.3\"},\"msg\":\"x\"}\n","stream":"stdout","time":"2026-12-21T09:15:12.654Z"}'
+    outputs:
+      - extract_from: scrub
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.req.remoteAddress, "::ffff:10.1.2.0")
