@@ -54,20 +54,6 @@ function DotField({ className, size = 14, opacity = 0.16, mask = 'radial-gradien
   );
 }
 
-/** Cincin konsentris putus-putus + busur titik (abstrak, sangat tipis). */
-function DottedRings({ className, spin }: { className?: string; spin?: boolean }) {
-  return (
-    <svg viewBox="0 0 400 400" aria-hidden className={cx('pointer-events-none', className)} fill="none">
-      <g className={cx('origin-center', spin && 'animate-[rave-spin_60s_linear_infinite] motion-reduce:animate-none')} style={{ transformBox: 'fill-box' }}>
-        <circle cx="200" cy="200" r="190" stroke="currentColor" strokeOpacity="0.22" strokeWidth="1" strokeDasharray="1 7" strokeLinecap="round" />
-        <circle cx="200" cy="200" r="150" stroke="currentColor" strokeOpacity="0.16" strokeWidth="1" strokeDasharray="2 10" strokeLinecap="round" />
-        <circle cx="200" cy="200" r="110" stroke="currentColor" strokeOpacity="0.12" strokeWidth="1" strokeDasharray="1 5" strokeLinecap="round" />
-        <path d="M60 200 A140 140 0 0 1 200 60" stroke="#f4c21f" strokeOpacity="0.55" strokeWidth="2" strokeDasharray="0.1 9" strokeLinecap="round" />
-      </g>
-    </svg>
-  );
-}
-
 /** Garis gelombang titik — aksen "suara" khas RAVE di sudut halaman. */
 function DotWave({ className }: { className?: string }) {
   const id = useId().replace(/:/g, '');
@@ -359,14 +345,15 @@ export default function Lyrics() {
 
   return (
     <div className="relative isolate min-h-full overflow-hidden px-4 pt-24 pb-28 md:px-12">
-      {/* Latar: warna lagu → gelap, raster titik tipis, cincin putus-putus, piringan RAVE */}
+      {/* Latar: warna lagu → gelap, raster titik tipis, piringan RAVE menyembul dari tepi kanan */}
       <div aria-hidden className="absolute inset-0 -z-10" style={{ background: `linear-gradient(165deg, ${color} 0%, color-mix(in srgb, ${color} 55%, #120b16) 45%, #120b16 100%)` }} />
       <DotField />
       <DotField size={10} opacity={0.1} mask="radial-gradient(ellipse 50% 40% at 0% 100%, #000, transparent 70%)" />
-      <div aria-hidden className="pointer-events-none fixed top-28 -right-40 -z-10 hidden w-[560px] md:block">
-        <Vinyl shadow={false} className="w-full opacity-30" discClassName={cx('animate-[rave-spin_10s_linear_infinite] motion-reduce:animate-none', !playing && '[animation-play-state:paused]')} />
-        <DottedRings spin={playing} className="absolute -inset-16 text-white" />
-      </div>
+      <Vinyl
+        shadow={false}
+        className="absolute top-20 right-0 -z-10 hidden w-[min(42vw,520px)] translate-x-[42%] opacity-30 md:block"
+        discClassName={cx('animate-[rave-spin_10s_linear_infinite] motion-reduce:animate-none', !playing && '[animation-play-state:paused]')}
+      />
 
       {/* Kepala */}
       <header className="mb-10 flex flex-wrap items-end justify-between gap-5">
