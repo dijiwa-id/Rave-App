@@ -307,6 +307,10 @@ npm run storage:hydrate                  # unduh berkas yang dirujuk DB tetapi t
 Skrip idempoten (berkas lokal tidak pernah ditimpa/dihapus), mengunduh ke `.part` lalu rename setelah verifikasi (ukuran + MD5 == ETag bila ETag MD5 polos),
 dan keluar 0 **hanya bila semua berkas yang dirujuk DB ada di lokal**. Baru setelah itu set `STORAGE_DRIVER=local` & restart. "Hilang di keduanya" ≠ 0 =
 kehilangan data → pulihkan dari backup bucket, jangan lanjut rollback.
+Jalankan `storage:hydrate` dengan **UID/GID yang sama dengan container catalog** (mis. `docker compose run --rm --user <uid>:<gid> …`):
+berkas milik user lain membuat `O_NOATIME` ditolak saat eviction menghitung MD5, sehingga berkas itu diam-diam tidak pernah dievict (gagal-aman,
+tapi cache tidak menyusut). Bila hydrate dibunuh di tengah jalan, sisa `*.hydrate-<pid>.part` di `UPLOAD_DIR` tidak dievict maupun dibersihkan
+otomatis — hapus manual setelah memastikan tidak ada hydrate yang berjalan: `find "$UPLOAD_DIR" -maxdepth 1 -name '*.hydrate-*.part' -mmin +60 -delete`.
 
 Pemantauan & izin: kunci aplikasi sebaiknya punya `ListBucket` (agar kunci hilang = 404, bukan 403). Setiap 403 dari bucket menaikkan
 `rave_objectstore_denied_total` di `/metrics` catalog — **alert bila naik terus** (kredensial salah/kedaluwarsa, izin dicabut, bucket salah).
