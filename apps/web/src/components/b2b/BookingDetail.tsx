@@ -14,6 +14,7 @@ import { ProBadge } from './ProBadge';
 import type { BookingStatus } from '@rave/domain/booking';
 import { expectedSigner, type ContractStatus } from '@rave/domain/contract';
 import { useDict } from '@/lib/i18n';
+import { Img } from '@/components/ui/Img';
 
 const HAPPY: BookingStatus[] = ['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT', 'SIGNED', 'BOOKED', 'BOOKED_AND_SECURED', 'SHOW_DAY', 'COMPLETED', 'SETTLED'];
 const POST_SIGN: string[] = ['SIGNED', 'BOOKED', 'BOOKED_AND_SECURED', 'AT_RISK'];
@@ -270,7 +271,7 @@ export function BookingDetail({ id }: { id: string }) {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-4">
-          {b.artist.image_url && <img src={b.artist.image_url} alt="" className="size-16 rounded-none object-cover" />}
+          {b.artist.image_url && <Img src={b.artist.image_url} alt="" width={64} height={64} variant={64} className="size-16 rounded-none object-cover" />}
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-extrabold tracking-tight">{b.event_name || d.fallbackTitle}</h1>
@@ -858,7 +859,7 @@ export function BookingList({ side, artistId, orgId, basePath }: { side: 'artist
           {q.data.data.map((b) => (
             <li key={b.id}>
               <Link to={`${basePath}/${b.id}`} className="flex flex-wrap items-center gap-4 px-4 py-3.5 hover:bg-b2b-bg/60">
-                {b.artist.image_url ? <img src={b.artist.image_url} alt="" className="size-10 rounded-none object-cover" /> : <div className="size-10 rounded-none bg-b2b-bg" />}
+                {b.artist.image_url ? <Img src={b.artist.image_url} alt="" width={40} height={40} variant={40} className="size-10 rounded-none object-cover" /> : <div className="size-10 rounded-none bg-b2b-bg" />}
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-bold">{b.event_name || `${b.artist.name} × ${b.promotor_org.name}`}</p>
                   <p className="truncate text-xs text-b2b-muted">

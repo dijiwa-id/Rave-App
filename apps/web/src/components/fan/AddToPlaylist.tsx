@@ -8,6 +8,7 @@ import type { PlaylistSummary } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
 import { cx, Spinner, toast } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
+import { Img } from '@/components/ui/Img';
 
 const MENU_W = 288;
 
@@ -171,7 +172,7 @@ export function AddToPlaylist({ trackId, trackTitle, excludePlaylistId, classNam
               ) : (
                 shown.map((p) => (
                   <button key={p.id} role="menuitem" onClick={() => addTo(p)} disabled={!!busy} className={row}>
-                    {p.cover_url ? <img src={p.cover_url} alt="" className="size-9 shrink-0 object-cover" /> : <span className="grid size-9 shrink-0 place-items-center bg-rave-highlight"><ListMusic className="size-4 text-rave-muted" /></span>}
+                    {p.cover_url ? <Img src={p.cover_url} alt="" width={36} height={36} variant={36} className="size-9 shrink-0 object-cover" /> : <span className="grid size-9 shrink-0 place-items-center bg-rave-highlight"><ListMusic className="size-4 text-rave-muted" /></span>}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{p.title}</span>
                       <span className="block truncate text-xs text-rave-muted">{d.trackCount(p.track_count)}</span>

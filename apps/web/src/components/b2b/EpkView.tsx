@@ -5,6 +5,7 @@ import { Badge, Card } from '@/components/ui';
 import { BarList } from './charts';
 import { useDict } from '@/lib/i18n';
 import { isRiderEmpty, normalizeRider } from '@/lib/rider';
+import { Img } from '@/components/ui/Img';
 
 /** Kunci metrik EPK; label dibaca dari kamus `b2b.epk.metrics`. */
 export const METRICS = ['monthly_listeners', 'growth_90d_pct', 'top_cities', 'age_groups', 'shows_12m', 'avg_rating'] as const;
@@ -23,7 +24,7 @@ export function EpkView({ epk }: { epk: Epk }) {
     <div className="space-y-6">
       <div className="overflow-hidden rounded-none border border-b2b-line bg-b2b-card">
         <div className="flex flex-wrap items-center gap-5 bg-gradient-to-r from-[#1c1917] to-[#44403c] p-6 text-white">
-          {epk.artist.image_url ? <img src={epk.artist.image_url} alt="" className="size-28 rounded-none object-cover ring-4 ring-white/20" /> : <div className="size-28 rounded-none bg-b2b-card/10" />}
+          {epk.artist.image_url ? <Img src={epk.artist.image_url} alt="" width={112} height={112} variant={112} className="size-28 rounded-none object-cover ring-4 ring-white/20" /> : <div className="size-28 rounded-none bg-b2b-card/10" />}
           <div className="min-w-0 flex-1">
             <p className="text-xs font-bold tracking-[0.2em] text-white/60 uppercase">{d.kicker}</p>
             <h2 className="flex items-center gap-2 text-3xl font-extrabold tracking-tight">
@@ -75,7 +76,7 @@ export function EpkView({ epk }: { epk: Epk }) {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {epk.press_photos.map((p) => (
               <a key={p} href={p} target="_blank" rel="noreferrer">
-                <img src={p} alt={d.pressPhotoAlt} loading="lazy" decoding="async" className="aspect-square w-full rounded-none object-cover" />
+                <Img src={p} alt={d.pressPhotoAlt} width={320} height={320} variant={320} className="aspect-square w-full rounded-none object-cover" />
               </a>
             ))}
           </div>

@@ -9,6 +9,7 @@ import { Empty, QueryState, Table, useCurrentPromotor } from '@/components/b2b/c
 import { EventForm, emptyTicket, toValues, useConfirmDiscard, type EventPayload, type EventValues } from '@/components/b2b/EventForm';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { useDict } from '@/lib/i18n';
+import { Img } from '@/components/ui/Img';
 
 type OrgEvent = EventSummary & { sold: number; revenue: number; checked_in: number };
 
@@ -187,7 +188,7 @@ export function PromotorEvents() {
             <tr key={e.id}>
               <td className="px-4 py-3">
                 <div className="flex items-center gap-3">
-                  {e.poster_url ? <img src={e.poster_url} alt="" className="size-11 rounded-none object-cover" /> : <div className="size-11 rounded-none bg-b2b-bg" />}
+                  {e.poster_url ? <Img src={e.poster_url} alt="" width={44} height={44} variant={44} className="size-11 rounded-none object-cover" /> : <div className="size-11 rounded-none bg-b2b-bg" />}
                   <div>
                     <p className="font-bold">{e.title}</p>
                     <p className="text-xs text-b2b-muted">

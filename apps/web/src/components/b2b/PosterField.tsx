@@ -4,6 +4,7 @@ import { Button, InfoTip, Input, toast } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
 import { IMAGE_ACCEPT, uploadWithProgress } from '@/lib/upload';
 import { posterDimsCheck, posterFileIssue } from '@/lib/eventForm';
+import { Img } from '@/components/ui/Img';
 
 /** Baca dimensi gambar lokal (objek URL) — null bila tidak terbaca. */
 function readDims(src: string): Promise<{ w: number; h: number } | null> {
@@ -82,7 +83,7 @@ export function PosterField({ value, onChange, orgId, error, onBusyChange }: { v
     <div>
       <div className="flex flex-col gap-4 sm:flex-row">
         <div className="relative aspect-square w-full max-w-48 shrink-0 overflow-hidden border-2 border-dashed border-b2b-line bg-b2b-bg">
-          {shown ? <img src={shown} alt={t.previewAlt} width={192} height={192} className="size-full object-cover" /> : <div className="grid size-full place-items-center text-b2b-muted"><ImagePlus className="size-8" aria-hidden /></div>}
+          {shown ? <Img src={shown} alt={t.previewAlt} width={192} height={192} className="size-full object-cover" /> : <div className="grid size-full place-items-center text-b2b-muted"><ImagePlus className="size-8" aria-hidden /></div>}
           {local && (
             <div className="absolute inset-x-0 bottom-0 bg-b2b-ink/80 p-2 text-xs font-bold text-white" role="status">
               {local.verifying ? t.verifying : `${t.uploading} ${pct}%`}

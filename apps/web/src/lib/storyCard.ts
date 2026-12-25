@@ -56,7 +56,7 @@ export async function renderStoryCard(s: { title: string; artist: string; url: s
   if (!ctx) throw new Error('canvas');
   await document.fonts?.ready;
   // Logo RAVE asli (versi latar gelap: huruf putih + piringan ungu) — sama dengan gambar pratinjau X/Facebook.
-  const [cover, logo] = await Promise.all([loadImage(s.image_url), loadImage('/rave-logo.png')]);
+  const [cover, logo] = await Promise.all([loadImage(s.image_url), loadImage('/rave-logo.webp')]);
 
   // Latar: sampul diperbesar & diburamkan + gradasi ungu RAVE.
   ctx.fillStyle = '#181818';

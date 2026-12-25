@@ -7,6 +7,7 @@ import { setting, usePlatformConfig } from '@/lib/platform';
 import type { LiveStatus, LiveStream } from '@/lib/types';
 import { Badge, cx } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
+import { Img } from '@/components/ui/Img';
 
 // Utilitas bersama Live Streaming (docs/API.md §10): pengaturan publik, viewer id, pill/badge status, kartu fan.
 
@@ -147,7 +148,7 @@ export function LiveCard({ s, className }: { s: LiveStream; className?: string }
     <Link to={liveHref(s)} className={cx('media-card group block', className)}>
       <div className="relative mb-3 aspect-video overflow-hidden rounded-none bg-gradient-to-br from-rave-highlight to-[#3a1020]">
         {img ? (
-          <img src={img} alt="" loading="lazy" className={cx('size-full object-cover transition duration-300 group-hover:scale-105', s.status === 'ENDED' && 'opacity-60 grayscale')} />
+          <Img src={img} alt="" width={400} height={225} variant={400} className={cx('size-full object-cover transition duration-300 group-hover:scale-105', s.status === 'ENDED' && 'opacity-60 grayscale')} />
         ) : (
           <div className="grid size-full place-items-center">
             <Radio className="size-10 text-white/60" />

@@ -9,6 +9,7 @@ import { CITIES, QueryState } from '@/components/b2b/common';
 import { PosterField } from '@/components/b2b/PosterField';
 import { useDict } from '@/lib/i18n';
 import { isGoogleMapsUrl, isoToWib, mapServerErrors, validateEvent, wibToIso, type ErrorCode, type EventDraft, type TicketDraft } from '@/lib/eventForm';
+import { Img } from '@/components/ui/Img';
 
 export interface EventValues extends EventDraft {
   booking_id: string;
@@ -441,7 +442,7 @@ export function EventForm({
                 <li key={a.id}>
                   <label className="flex min-h-11 cursor-pointer items-center gap-3 p-1.5 hover:bg-b2b-bg">
                     <input type="checkbox" className="size-4" checked={f.artist_ids.includes(a.id)} onChange={(e) => setField('artist_ids', e.target.checked ? [...f.artist_ids, a.id] : f.artist_ids.filter((x) => x !== a.id))} />
-                    {a.image_url && <img src={a.image_url} alt="" width={32} height={32} loading="lazy" className="size-8 rounded-full object-cover" />}
+                    {a.image_url && <Img src={a.image_url} alt="" width={32} height={32} variant={32} className="size-8 rounded-full object-cover" />}
                     <span className="min-w-0 text-sm font-semibold">
                       {a.name}
                       {pendingSet.has(a.id) && <span className="ml-2 text-xs font-normal text-b2b-muted">({t.lineupPending})</span>}

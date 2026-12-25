@@ -11,6 +11,7 @@ import { useDict } from '@/lib/i18n';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { KycBanner } from './Dashboard';
+import { Img } from '@/components/ui/Img';
 
 export const useShortlist = create<{ ids: string[]; toggle: (id: string) => void }>()(
   persist((set, get) => ({ ids: [], toggle: (id) => set({ ids: get().ids.includes(id) ? get().ids.filter((x) => x !== id) : [...get().ids, id] }) }), { name: 'rave-shortlist' }),
@@ -98,7 +99,7 @@ export default function Discover() {
             <SpotlightCard key={r.artist.id} className="rounded-none! border-b2b-line! bg-b2b-card! p-0!" spotlightColor="rgba(244, 194, 31, 0.16)">
               <div className="p-5">
                 <div className="flex items-start gap-4">
-                  {r.artist.image_url ? <img src={r.artist.image_url} alt="" loading="lazy" decoding="async" width={64} height={64} className="size-16 rounded-none object-cover" /> : <div className="size-16 rounded-none bg-b2b-bg" />}
+                  {r.artist.image_url ? <Img src={r.artist.image_url} alt="" width={64} height={64} variant={64} className="size-16 rounded-none object-cover" /> : <div className="size-16 rounded-none bg-b2b-bg" />}
                   <div className="min-w-0 flex-1">
                     <Link to={`/promotor/artists/${r.artist.id}`} className="flex items-center gap-1 text-lg font-extrabold text-b2b-ink hover:underline">
                       <span className="truncate">{r.artist.name}</span>

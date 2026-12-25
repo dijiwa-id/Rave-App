@@ -23,6 +23,7 @@ import {
   type ProfileDraft,
 } from '@/components/studio/artist-profile';
 import { ArtistNameControl } from '@/components/studio/artist-name';
+import { Img } from '@/components/ui/Img';
 
 type T = ReturnType<typeof useDict<'b2b'>>['studio']['profile'];
 
@@ -78,7 +79,7 @@ function ImageField({
         )}
       >
         {url ? (
-          <img src={url} alt="" className="size-full object-cover" />
+          <Img src={url} alt="" width={160} height={160} className="size-full object-cover" />
         ) : (
           <span className="grid size-full place-items-center text-b2b-muted">
             <ImagePlus className="size-6" aria-hidden />
@@ -194,13 +195,13 @@ function Preview({ a, f, t }: { a: Artist; f: ProfileDraft; t: T }) {
   return (
     <div className="overflow-hidden border border-b2b-line bg-b2b-card">
       <div className="relative aspect-[8/3] bg-rave-purple/20">
-        {f.cover_url && <img src={f.cover_url} alt="" className="size-full object-cover" />}
+        {f.cover_url && <Img src={f.cover_url} alt="" width={160} height={160} variant={160} className="size-full object-cover" />}
         <span className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" aria-hidden />
       </div>
       <div className="px-4 pb-4">
         <div className="-mt-9 flex items-end gap-3">
           <span className="relative size-[72px] shrink-0 overflow-hidden rounded-full border-4 border-b2b-card bg-b2b-bg">
-            {f.image_url && <img src={f.image_url} alt="" className="size-full object-cover" />}
+            {f.image_url && <Img src={f.image_url} alt="" width={160} height={160} variant={160} className="size-full object-cover" />}
           </span>
         </div>
         <p className="mt-2 flex items-center gap-1.5 text-lg leading-tight font-bold text-b2b-ink">

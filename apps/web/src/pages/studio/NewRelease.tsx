@@ -14,6 +14,7 @@ import { analyzeLyrics } from '@/lib/lrc';
 import { audioDuration, DropZone, IDLE, isBusy, PickButton, UploadMeter, useAudioUploads, type AudioPatch, type AudioUpload } from '@/components/studio/upload-deck';
 import { LyricsWorkbench, lyricsErrors, type LyricsValue } from '@/components/studio/lyrics-workbench';
 import '@/components/studio/studio.css';
+import { Img } from '@/components/ui/Img';
 
 // Dipakai ulang oleh halaman Studio lain (ReleaseDetail).
 export { AUDIO_ACCEPT, audioDuration, uploadFile };
@@ -840,7 +841,7 @@ export default function NewRelease() {
               <div className="relative">
                 {cover.preview || cover.url ? (
                   <div className="relative aspect-square overflow-hidden border-2 border-b2b-ink bg-rave-plum shadow-[4px_4px_0_#181818]">
-                    <img src={cover.preview ?? cover.url} alt={d.artworkAlt} className={cx('size-full object-cover', isBusy(cover.up.stage) && 'opacity-60')} />
+                    <Img src={cover.preview ?? cover.url} alt={d.artworkAlt} width={256} height={256} className={cx('size-full object-cover', isBusy(cover.up.stage) && 'opacity-60')} />
                     {isBusy(cover.up.stage) && <Loader2 className="absolute top-1/2 left-1/2 size-8 -translate-1/2 animate-spin text-white motion-reduce:animate-none" />}
                   </div>
                 ) : (
@@ -923,7 +924,7 @@ export default function NewRelease() {
           {cur === 'review' && (
             <div className="space-y-5">
               <div className="flex flex-wrap gap-4">
-                {cover.url ? <img src={cover.url} alt="" className="size-28 border-2 border-b2b-ink object-cover shadow-[3px_3px_0_#181818]" /> : <div className="size-28 bg-rave-plum" />}
+                {cover.url ? <Img src={cover.url} alt="" width={112} height={112} variant={112} className="size-28 border-2 border-b2b-ink object-cover shadow-[3px_3px_0_#181818]" /> : <div className="size-28 bg-rave-plum" />}
                 <div className="min-w-0 flex-1">
                   <p className="font-display text-3xl leading-none break-words">{meta.title || d.untitled}</p>
                   <p className="mt-1 text-sm text-b2b-muted">
@@ -1032,7 +1033,7 @@ export default function NewRelease() {
         <aside className="hidden lg:block">
           <div className="st-sleeve sticky top-4">
             <div className="st-sleeve__art">
-              {cover.preview || cover.url ? <img src={cover.preview ?? cover.url} alt="" /> : <div className="grid size-full place-items-center text-xs text-white/50">{d.sleeveEmpty}</div>}
+              {cover.preview || cover.url ? <Img src={cover.preview ?? cover.url} alt="" width={256} height={256} /> : <div className="grid size-full place-items-center text-xs text-white/50">{d.sleeveEmpty}</div>}
               <span className="st-sticker bottom-3 left-3">{typeLabel(meta.type)}</span>
             </div>
             <div className="space-y-3 p-4">

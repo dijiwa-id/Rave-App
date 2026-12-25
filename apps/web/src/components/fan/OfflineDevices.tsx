@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Download, Globe, Laptop, Smartphone, Sparkles } from 'lucide-react';
-import { SETTINGS_BY_KEY } from '@rave/domain/settings';
+import { PUBLIC_SETTING_DEFAULTS as DEFAULTS, type PublicSettingKey } from '@/lib/settingDefaults';
 import type { DevicePlatform, OfflineDenyCode } from '@rave/domain/offline';
 import { api, fmt } from '@/lib/api';
 import { setting, usePlatformConfig } from '@/lib/platform';
@@ -16,7 +16,7 @@ export const OFFLINE_DEVICES_KEY = ['me-devices'] as const;
 const OFFLINE_GATE_KEY = ['offline-gate'] as const;
 
 const PLATFORM_ICON: Record<DevicePlatform, typeof Laptop> = { desktop: Laptop, android: Smartphone, ios: Smartphone, web: Globe };
-const num = (cfg: ReturnType<typeof usePlatformConfig>, key: string) => setting<number>(cfg, key, SETTINGS_BY_KEY[key]!.default as number);
+const num = (cfg: ReturnType<typeof usePlatformConfig>, key: PublicSettingKey) => setting<number>(cfg, key, DEFAULTS[key] as number);
 const LINK = 'inline-flex min-h-11 items-center gap-1.5 font-bold text-rave-primary-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rave-primary';
 
 /**
@@ -29,7 +29,7 @@ export function OfflineDevices() {
   const user = useAuth((x) => x.user);
   const cfg = usePlatformConfig();
   const enabled = cfg ? setting<boolean>(cfg, 'download.enabled', false) : undefined;
-  const tiers = setting<string[]>(cfg, 'download.tiers', SETTINGS_BY_KEY['download.tiers']!.default as string[]);
+  const tiers = setting<string[]>(cfg, 'download.tiers', [...DEFAULTS['download.tiers']]);
 
   const devices = useQuery({ queryKey: OFFLINE_DEVICES_KEY, queryFn: () => api<OfflineDevicesResponse>('/v1/me/devices'), staleTime: 30_000 });
   // Probe saklar + rollout di server (allowlist tidak publik): `GET /v1/offline/licenses` hanya di-gate offlineGate.

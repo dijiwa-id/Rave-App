@@ -11,6 +11,7 @@ import { AUDIO_ACCEPT, audioDuration, SharesEditor } from './NewRelease';
 import { uploadWithProgress } from '@/lib/upload';
 import { useDict } from '@/lib/i18n';
 import { ChangeRequestEditor, LyricsEditor, PendingChanges } from '@/components/studio/release-edit';
+import { Img } from '@/components/ui/Img';
 
 type ReleaseTab = 'tracks' | 'details';
 const RELEASE_TABS: readonly ReleaseTab[] = ['tracks', 'details'];
@@ -111,7 +112,7 @@ function ReleaseCover({ r }: { r: Release }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="group relative size-36 shrink-0">
-        {r.cover_url ? <img src={r.cover_url} alt={t.coverAlt} className="size-36 rounded-none object-cover shadow" /> : <div className="grid size-36 place-items-center rounded-none bg-b2b-bg text-xs text-b2b-muted">{t.noCover}</div>}
+        {r.cover_url ? <Img src={r.cover_url} alt={t.coverAlt} width={144} height={144} variant={144} className="size-36 rounded-none object-cover shadow" /> : <div className="grid size-36 place-items-center rounded-none bg-b2b-bg text-xs text-b2b-muted">{t.noCover}</div>}
         {r.pending_cover && (
           <span className="absolute -right-2 -bottom-2 border-2 border-b2b-card bg-amber-400 px-1.5 py-0.5 text-xs font-bold text-black">{t.coverPendingBadge}</span>
         )}
@@ -121,7 +122,7 @@ function ReleaseCover({ r }: { r: Release }) {
       {r.pending_cover && (
         <div className="max-w-xs border border-amber-400/60 bg-amber-50 p-2 text-xs text-amber-900">
           <div className="flex items-center gap-2">
-            <img src={r.pending_cover.url} alt="" className="size-10 object-cover" />
+            <Img src={r.pending_cover.url} alt="" width={40} height={40} variant={40} className="size-10 object-cover" />
             <span className="font-bold">{t.coverPending(fmt.dateTime(r.pending_cover.submitted_at))}</span>
           </div>
           <button type="button" disabled={busy} onClick={withdraw} className="mt-1 font-bold underline underline-offset-2 disabled:opacity-50">
@@ -231,7 +232,7 @@ function ReleaseMetaEditor({ r, onDone }: { r: Release; onDone: () => void }) {
             <input type="checkbox" checked={f.explicit} onChange={(e) => setF({ ...f, explicit: e.target.checked })} /> {t.explicitContent}
           </label>
           <div className="flex items-center gap-3">
-            {f.cover_url ? <img src={f.cover_url} alt="" className="size-14 rounded-none object-cover" /> : <div className="size-14 rounded-none bg-b2b-bg" />}
+            {f.cover_url ? <Img src={f.cover_url} alt="" width={56} height={56} variant={56} className="size-14 rounded-none object-cover" /> : <div className="size-14 rounded-none bg-b2b-bg" />}
             <UploadButton kind="artwork" label={t.changeArtwork} onUploaded={(url) => setF((x) => ({ ...x, cover_url: url }))} />
           </div>
         </div>

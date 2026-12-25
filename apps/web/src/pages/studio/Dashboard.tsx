@@ -10,6 +10,7 @@ import { Sparkline } from '@/components/b2b/charts';
 import { PendingSplits } from '@/components/b2b/PendingSplits';
 import { ReleaseStatusBadge } from './Releases';
 import { useDict } from '@/lib/i18n';
+import { Img } from '@/components/ui/Img';
 
 const ACTIVE = ['INQUIRY', 'NEGOTIATING', 'AGREED', 'CONTRACT_SENT', 'SIGNED', 'BOOKED', 'BOOKED_AND_SECURED', 'AT_RISK', 'SHOW_DAY'];
 
@@ -114,7 +115,7 @@ export default function StudioDashboard() {
             <ul className="divide-y divide-b2b-line">
               {(releases.data?.data ?? []).slice(0, 5).map((r) => (
                 <li key={r.id} className="flex items-center gap-3 py-2.5">
-                  {r.cover_url ? <img src={r.cover_url} alt="" className="size-10 rounded-none object-cover" /> : <div className="size-10 rounded-none bg-b2b-bg" />}
+                  {r.cover_url ? <Img src={r.cover_url} alt="" width={40} height={40} variant={40} className="size-10 rounded-none object-cover" /> : <div className="size-10 rounded-none bg-b2b-bg" />}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold">{r.title}</p>
                     <p className="text-xs text-b2b-muted">

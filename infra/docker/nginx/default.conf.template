@@ -91,6 +91,22 @@ server {
     try_files $uri =404;
   }
 
+  # Tekstur & logo di public/ (nama TANPA hash → bukan immutable): cache 30 hari + stale-while-revalidate 1 hari.
+  # Tekstur vinil = elemen LCP di /app, /studio, /admin; tanpa header ini tiap kunjungan ulang membayar revalidasi.
+  # Ganti isi berkas → beri nama baru (mis. vinyl-disc-v2.webp) agar pengunjung lama tidak menunggu 30 hari.
+  location /textures/ {
+    access_log off;
+    add_header Cache-Control "public, max-age=2592000, stale-while-revalidate=86400";
+    add_header X-Content-Type-Options "nosniff" always;
+    try_files $uri =404;
+  }
+  location ~ ^/(rave-logo\.(png|webp)|favicon\.svg)$ {
+    access_log off;
+    add_header Cache-Control "public, max-age=2592000, stale-while-revalidate=86400";
+    add_header X-Content-Type-Options "nosniff" always;
+    try_files $uri =404;
+  }
+
   # Tautan bagikan lagu pendek /s/t/<id> → halaman Open Graph di catalog (kartu pratinjau X/Facebook/WhatsApp).
   location ~ "^/s/t/([0-9a-fA-F-]{36})$" {
     rewrite ^/s/t/(.*)$ /v1/catalog/share/t/$1 break;
