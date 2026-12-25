@@ -7,6 +7,7 @@ import { useDict } from '@/lib/i18n';
 import { storageBadge, type StorageBadgeKind } from '@/lib/storageBadge';
 import { Badge, Button, Card, confirmDialog, cx, Field, InfoTip, Input, Select, Tabs, Textarea, toast, useTabParam } from '@/components/ui';
 import { QueryState } from '@/components/b2b/common';
+import { S3Capacity } from './StorageCapacity';
 import { IntegrationHistory, StorageMigration, StorageStatus, StorageTestResult, useIntegrations, type IntegrationView, type StorageTest } from './PlatformIntegrations';
 
 /** Gaya lencana status penyimpanan (ikon + teks + warna) — dipakai kartu bucket dan kepala tab ini. */
@@ -280,6 +281,7 @@ function Panel({ view }: { view: IntegrationView }) {
       }
     >
       {badge.kind.startsWith('s3') && a?.bucket && a.endpoint_host && <p className="-mt-2 mb-4 font-mono text-xs break-all text-b2b-muted">{p.connected(a.bucket, a.endpoint_host, a.region)}</p>}
+      {badge.kind.startsWith('s3') && <S3Capacity />}
       <Tabs
         label={t.viewsAria(p.title)}
         value={sub}

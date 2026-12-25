@@ -156,6 +156,14 @@ groups:
           summary: 'Object storage menolak akses ({{ $value | printf "%.0f" }} dalam 15 mnt)'
           description: 'Kredensial salah/kedaluwarsa, izin dicabut, atau bucket salah (#38).'
           runbook: 'OPERATIONS.md#alert-objectstore'
+      - alert: RaveS3QuotaNearFull
+        expr: rave_s3_used_pct >= rave_s3_warn_pct
+        for: 10m
+        labels: { severity: warn }
+        annotations:
+          summary: 'Bucket S3 {{ $labels.bucket }} terpakai {{ $value | printf "%.1f" }}% dari kuota'
+          description: 'Melewati ambang storage.s3_warn_pct. Tambah paket di vendor atau bersihkan; kuota diisi di Pengaturan (storage.s3_quota_gb).'
+          runbook: 'OPERATIONS.md#alert-objectstore'
 
   # Tren pengalaman browser (RUM): tersampel & bisa diracuni, jadi hanya warn, tidak pernah page.
   - name: rave-web-rum

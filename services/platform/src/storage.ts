@@ -4,11 +4,13 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { brandingReferences } from './branding.js';
+import { isMeasuring, manualGate, measureNow, s3Overview, s3UsageJob, s3UsedBytesForSample, savedTarget } from './s3-usage.js';
 import {
   audit,
   callService,
   conflict,
   forbidden,
+  HttpError,
   idempotent,
   nextCursor,
   notFound,
@@ -316,11 +318,12 @@ const PRUNABLE = `e.published_at < now() - make_interval(days => $1)
 export async function sample(db: Db) {
   const d = disk();
   const dbBytes = (await db.one(`SELECT pg_database_size(current_database()) AS b`))!.b;
-  await db.query(`INSERT INTO storage_samples (at, disk_used_bytes, db_bytes, uploads_bytes, backups_bytes) VALUES (now(),$1,$2,$3,$4) ON CONFLICT DO NOTHING`, [
+  await db.query(`INSERT INTO storage_samples (at, disk_used_bytes, db_bytes, uploads_bytes, backups_bytes, s3_used_bytes) VALUES (now(),$1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [
     d.used_bytes,
     dbBytes,
     await bucketBytes('uploads'),
     await bucketBytes('backups'),
+    await s3UsedBytesForSample(db).catch(() => null),
   ]);
   // Simpan 90 hari sampel.
   await db.query(`DELETE FROM storage_samples WHERE at < now() - interval '90 days'`);
@@ -428,10 +431,12 @@ export async function storageRoutes(app: FastifyInstance, { db }: ServiceContext
       }));
       const cards = await sensitiveCards();
       const trend = await db.query(
-        `SELECT at, disk_used_bytes, db_bytes, uploads_bytes, backups_bytes FROM storage_samples WHERE at > now() - interval '30 days' ORDER BY at`,
+        `SELECT at, disk_used_bytes, db_bytes, uploads_bytes, backups_bytes, s3_used_bytes FROM storage_samples WHERE at > now() - interval '30 days' ORDER BY at`,
       );
       return {
         disk: disk(),
+        s3: await s3Overview(db),
+        s3_measuring: isMeasuring(),
         buckets: [...buckets, ...cards],
         database: await databaseUsage(db),
         bus: await busUsage(db),
@@ -517,6 +522,22 @@ export async function storageRoutes(app: FastifyInstance, { db }: ServiceContext
       });
     });
 
+    /**
+     * Picu hitung ulang kapasitas bucket S3. Berjalan di latar belakang (bucket besar = banyak request List) → 202; hasil dibaca
+     * dari GET storage (`s3[].measured_at`, `s3_measuring`). Batas: satu hitung sekaligus + jeda 60 dtk.
+     */
+    a.post('/v1/admin/platform/storage/s3/usage/refresh', async (req, reply) => {
+      if (!(await savedTarget())) throw conflict('Driver penyimpanan bukan S3 — tidak ada bucket untuk dihitung.');
+      const gate = await manualGate(db);
+      if (!gate.ok) {
+        reply.header('retry-after', String(gate.retry_after_s));
+        throw new HttpError(429, 'Too Many Requests', gate.reason === 'running' ? 'Penghitungan kapasitas bucket sedang berjalan.' : `Tunggu ${gate.retry_after_s} detik sebelum menghitung ulang.`, { retry_after_s: gate.retry_after_s });
+      }
+      await audit(db, { actorId: req.user!.sub, action: 'storage.s3.usage.refresh', entity: 'storage', entityId: 's3' });
+      void measureNow(db).catch((e) => req.log.error({ err: e?.message }, 'hitung kapasitas bucket S3 gagal'));
+      return reply.status(202).send({ started: true });
+    });
+
     a.post('/v1/admin/platform/storage/maintenance', { preHandler: requireSuperAdmin }, async (req) => {
       const b = z.object({ action: z.enum(MAINT_ACTIONS), schema: z.string().optional().nullable() }).parse(req.body);
       const t = Date.now();
@@ -530,6 +551,7 @@ export async function storageRoutes(app: FastifyInstance, { db }: ServiceContext
 
 /** Job retensi otomatis (harian) + sampel tren (per jam). */
 export const storageJobs = [
+  s3UsageJob,
   { name: 'storage-sample', everyMs: 60 * 60_000, run: async ({ db }: ServiceContext) => sample(db) },
   {
     name: 'retention',

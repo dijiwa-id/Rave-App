@@ -269,12 +269,20 @@ sampai migrasi, rute media tetap menemukannya di cache lokal sehingga tidak putu
 | `STORAGE_DRIVER` | `local` | `local` \| `s3`. Nilai lain → catalog gagal start |
 | `S3_ENDPOINT` | — | mis. `https://<acct>.r2.cloudflarestorage.com`, `https://s3.ap-southeast-3.amazonaws.com`, `http://127.0.0.1:9000` (MinIO, dev). Produksi wajib `https://` |
 | `S3_BUCKET` | — | bucket PRIVAT (tanpa akses publik) |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | — | kunci khusus aplikasi: hanya Get/Put/Delete/Head pada bucket ini (bukan kunci akun) |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | — | kunci khusus aplikasi pada bucket ini (bukan kunci akun): wajib Get/Put/Delete/Head; **ListBucket** opsional tetapi diperlukan untuk kapasitas (lihat "Kapasitas bucket") dan agar kunci hilang = 404, bukan 403 |
 | `S3_REGION` | `auto` | R2 = `auto`; AWS = region sebenarnya (ikut ditandatangani) |
 | `S3_PUBLIC_ENDPOINT` | = endpoint | host yang dijangkau PERAMBAN untuk presigned PUT, bila berbeda dari endpoint internal |
 | `S3_PATH_STYLE` | `1` | `0` = virtual-hosted (`bucket.host`) |
 | `S3_PRESIGN_TTL_S` | `900` | umur URL presigned PUT (60–3600) |
 | `STORAGE_ALLOW_ENV_FALLBACK` | — | `1` = DARURAT, hanya produksi: bila platform tak terjangkau saat start, catalog/finance boleh memakai env (log PERINGATAN KERAS, `fallback_reason` terisi). Tanpa ini produksi gagal start (lihat bagian dasbor). Hapus setelah platform pulih |
+
+#### Kapasitas bucket S3 (dasbor Infrastruktur → Storage)
+
+S3 **tidak punya API kapasitas/kuota standar**: pemakaian dihitung dengan menjumlah ukuran objek (`ListObjectsV2`), kuota diisi manual.
+- **Izin:** kunci aplikasi butuh `ListBucket` (Get/Put/Delete/Head saja tidak cukup). Tanpa itu dasbor menampilkan "izin List belum diberikan" — upload/unduh tetap berjalan.
+- **Kuota:** isi `storage.s3_quota_gb` (Pengaturan → Storage) sesuai paket vendor (mis. Dahono); 0 = tidak diketahui (tanpa persentase & peringatan). Ambang `storage.s3_warn_pct` (bawaan 80) → alert Prometheus `RaveS3QuotaNearFull` (`rave_s3_used_pct`, `rave_s3_warn_pct`, `rave_s3_usage_status` di `/metrics` platform) + log peringatan.
+- **Job:** service `platform` menghitung di latar belakang tiap `storage.s3_usage_interval_hours` (bawaan 6 jam; dicek tiap 10 mnt), per prefiks `uploads/`, `incoming/`, `invoices/`, `_rave-probe/`, lainnya. Snapshot terakhir di tabel `s3_usage_snapshots`; tren per jam di `storage_samples.s3_used_bytes`. Tombol hitung-ulang manual: `POST /v1/admin/platform/storage/s3/usage/refresh` (Super Admin; satu hitung sekaligus, jeda 60 dtk).
+- **Biaya & durasi:** 1 request List per 1000 objek (bucket 1 juta objek ≈ 1000 request, puluhan detik–menit). Sebagian vendor menagih request List — naikkan interval bila perlu. Pagar: 5000 halaman (≈5 juta objek) atau 10 menit → angka ditandai `partial` (batas bawah). Driver `local`: tidak ada snapshot.
 
 #### Eviction cache lokal (tahap 2 butir 3) — MATI secara bawaan
 

@@ -60,6 +60,22 @@ export function metricInc(name: string, help: string, labels: Record<string, str
   m.series.set(k, (m.series.get(k) ?? 0) + by);
 }
 
+interface CustomGauge {
+  help: string;
+  series: Map<string, number>;
+}
+const customGauges = new Map<string, CustomGauge>();
+/** Gauge kustom (nilai terakhir menang). `null` menghapus deret. No-op sampai /metrics diaktifkan. */
+export function metricSet(name: string, help: string, labels: Record<string, string | number>, value: number | null): void {
+  if (!collecting) return;
+  const k = labelKey(labels);
+  let m = customGauges.get(name);
+  if (value === null || !Number.isFinite(value)) return void m?.series.delete(k);
+  if (!m) customGauges.set(name, (m = { help, series: new Map() }));
+  if (!m.series.has(k) && m.series.size >= MAX_CUSTOM_SERIES) return void customDropped++;
+  m.series.set(k, value);
+}
+
 export function metricObserve(name: string, help: string, buckets: number[], labels: Record<string, string | number>, value: number): void {
   if (!collecting || !Number.isFinite(value)) return;
   let m = customHists.get(name);
@@ -80,6 +96,7 @@ export function metricObserve(name: string, help: string, buckets: number[], lab
 export function resetCustomMetrics(): void {
   customCounters.clear();
   customHists.clear();
+  customGauges.clear();
   customDropped = 0;
   collecting = false;
 }
@@ -131,6 +148,7 @@ export function installObservability(app: FastifyInstance, o: ObservabilityOptio
   let dropped = 0;
   customCounters.clear();
   customHists.clear();
+  customGauges.clear();
   customDropped = 0;
   collecting = true;
   app.addHook('onClose', async () => void (collecting = false));
@@ -205,6 +223,11 @@ function render(o: ObservabilityOptions, series: Map<string, Series>, lag: Inter
   g('rave_metrics_series_dropped_total', 'Deret metrik HTTP yang dibuang karena batas kardinalitas.', dropped, 'counter');
   for (const [name, m] of customCounters) {
     L.push(`# HELP ${name} ${m.help}`, `# TYPE ${name} counter`);
+    for (const [k, v] of m.series) L.push(`${name}{${svc}${k ? ',' + k : ''}} ${v}`);
+  }
+  for (const [name, m] of customGauges) {
+    if (!m.series.size) continue;
+    L.push(`# HELP ${name} ${m.help}`, `# TYPE ${name} gauge`);
     for (const [k, v] of m.series) L.push(`${name}{${svc}${k ? ',' + k : ''}} ${v}`);
   }
   for (const [name, m] of customHists) {

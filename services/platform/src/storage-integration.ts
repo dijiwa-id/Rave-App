@@ -77,7 +77,7 @@ export interface StorageMeta {
   checklist: ChecklistItem[];
 }
 
-async function fetchActive(svc: 'catalog' | 'finance'): Promise<ServiceStorageStatus | null> {
+export async function fetchActive(svc: 'catalog' | 'finance'): Promise<ServiceStorageStatus | null> {
   try {
     return await callService<ServiceStorageStatus>('platform', svc, '/internal/storage/status');
   } catch {

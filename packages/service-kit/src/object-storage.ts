@@ -111,6 +111,62 @@ export interface PresignedPut {
   expires_in: number;
 }
 
+export interface ListedObject {
+  key: string;
+  size: number;
+}
+export interface ListPage {
+  objects: ListedObject[];
+  isTruncated: boolean;
+  nextToken?: string;
+}
+/** Batas badan satu halaman List (1000 kunci × ≤1 KiB + XML ≈ <2 MiB). */
+export const LIST_BODY_MAX = 8 * 1024 * 1024;
+
+async function readCapped(res: http.IncomingMessage, cap: number): Promise<string> {
+  const parts: Buffer[] = [];
+  let n = 0;
+  for await (const c of res) {
+    parts.push(c as Buffer);
+    if ((n += (c as Buffer).length) > cap) {
+      res.destroy();
+      throw new ObjectStoreError('LIST: badan respons terlalu besar', 502);
+    }
+  }
+  return Buffer.concat(parts).toString('utf8');
+}
+
+const XML_ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const xmlUnescape = (s: string) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e: string) => {
+    if (e[0] === '#') {
+      const cp = e[1]!.toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    }
+    return XML_ENT[e.toLowerCase()] ?? m;
+  });
+const urlDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s.replace(/\+/g, ' '));
+  } catch {
+    return s;
+  }
+};
+
+/** Parser ringan hasil ListObjectsV2 (tanpa pustaka XML): hanya <Contents><Key><Size>, IsTruncated, NextContinuationToken. Kunci di-decode (encoding-type=url). */
+export function parseListPage(xml: string): ListPage {
+  if (!/<ListBucketResult[\s>]/.test(xml)) throw new ObjectStoreError('LIST: respons bukan ListBucketResult', 502);
+  const objects: ListedObject[] = [];
+  for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+    const key = /<Key>([\s\S]*?)<\/Key>/.exec(m[1]!);
+    const size = /<Size>(\d+)<\/Size>/.exec(m[1]!);
+    if (key) objects.push({ key: urlDecode(xmlUnescape(key[1]!)), size: size ? Number(size[1]) : 0 });
+  }
+  const trunc = /<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(xml);
+  const tok = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
+  return { objects, isTruncated: trunc, nextToken: tok ? xmlUnescape(tok[1]!) : undefined };
+}
+
 export class ObjectStoreError extends Error {
   constructor(
     message: string,
@@ -175,19 +231,24 @@ export class ObjectStore {
   }
 
   /** Request bertanda tangan header (Authorization). Body: Buffer kecil atau stream dengan panjang diketahui. */
-  private request(method: string, key: string, opts: { headers?: Record<string, string>; body?: Readable | Buffer; length?: number } = {}): Promise<http.IncomingMessage> {
+  private request(method: string, key: string, opts: { headers?: Record<string, string>; body?: Readable | Buffer; length?: number; query?: Record<string, string> } = {}): Promise<http.IncomingMessage> {
     const date = amzDate(this.now());
     const t = this.target(this.base, key);
     const payloadHash = 'UNSIGNED-PAYLOAD';
     const headers: Record<string, string> = { host: t.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': date };
     for (const [k, v] of Object.entries(opts.headers ?? {})) headers[k.toLowerCase()] = v;
     if (opts.length !== undefined) headers['content-length'] = String(opts.length);
-    const { signature, signedHeaders, scope } = signatureOf({ method, path: t.path, query: {}, headers, payloadHash }, this.cfg.secretAccessKey, this.cfg.region, date);
+    const query = opts.query ?? {};
+    const { signature, signedHeaders, scope } = signatureOf({ method, path: t.path, query, headers, payloadHash }, this.cfg.secretAccessKey, this.cfg.region, date);
+    const qs = Object.keys(query)
+      .sort()
+      .map((k) => `${awsEncode(k)}=${awsEncode(query[k]!)}`)
+      .join('&');
     const { host: _h, ...send } = headers;
     send.authorization = `AWS4-HMAC-SHA256 Credential=${this.cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
     const mod = this.base.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
-      const req = mod.request({ method, host: this.cfg.pathStyle !== false ? this.base.hostname : `${this.cfg.bucket}.${this.base.hostname}`, port: this.base.port || undefined, path: t.path, headers: { ...send, host: t.host }, timeout: this.cfg.requestTimeoutMs ?? 60_000, ...(this.cfg.lookup ? { lookup: this.cfg.lookup } : {}) }, resolve);
+      const req = mod.request({ method, host: this.cfg.pathStyle !== false ? this.base.hostname : `${this.cfg.bucket}.${this.base.hostname}`, port: this.base.port || undefined, path: qs ? `${t.path}?${qs}` : t.path, headers: { ...send, host: t.host }, timeout: this.cfg.requestTimeoutMs ?? 60_000, ...(this.cfg.lookup ? { lookup: this.cfg.lookup } : {}) }, resolve);
       req.on('timeout', () => req.destroy(new Error('object storage timeout')));
       req.on('error', reject);
       const b = opts.body;
@@ -263,6 +324,41 @@ export class ObjectStore {
       headers: { contentType: (h['content-type'] as string) ?? null, contentLength: h['content-length'] != null ? Number(h['content-length']) : null, contentRange: (h['content-range'] as string) ?? null, etag: (h.etag as string) ?? null },
       stream: res,
     };
+  }
+
+  /**
+   * Satu halaman ListObjectsV2 (butuh izin s3:ListBucket). Badan respons dibatasi (`LIST_BODY_MAX`): endpoint tak tepercaya tidak bisa
+   * membanjiri memori. 403 → ObjectStoreError(status 403, "AccessDenied"); pemanggil memetakan ke "izin List belum diberikan".
+   */
+  async listPage(o: { prefix?: string; continuationToken?: string; maxKeys?: number } = {}): Promise<ListPage> {
+    const query: Record<string, string> = { 'list-type': '2', 'encoding-type': 'url', 'max-keys': String(Math.min(1000, Math.max(1, o.maxKeys ?? 1000))) };
+    if (o.prefix) query.prefix = o.prefix;
+    if (o.continuationToken) query['continuation-token'] = o.continuationToken;
+    const res = await this.request('GET', '', { query });
+    if (res.statusCode !== 200) throw new ObjectStoreError(`LIST: ${res.statusCode} ${await ObjectStore.errCode(res)}`, res.statusCode ?? 502);
+    return parseListPage(await readCapped(res, LIST_BODY_MAX));
+  }
+
+  /**
+   * Telusuri seluruh objek (paginasi dengan continuation token). Generator per halaman → memori O(1 halaman). `maxPages` = pagar keras
+   * (bawaan 5000 ≈ 5 juta objek): terlampaui → generator berhenti dan `info.truncated` bernilai true (hasil sebagian, bukan galat).
+   */
+  async *listObjects(o: { prefix?: string; maxPages?: number; maxKeys?: number } = {}, info: { pages: number; truncated: boolean } = { pages: 0, truncated: false }): AsyncGenerator<ListedObject[], void, void> {
+    const maxPages = o.maxPages ?? 5000;
+    let token: string | undefined;
+    for (;;) {
+      if (info.pages >= maxPages) {
+        info.truncated = true;
+        return;
+      }
+      const page = await this.listPage({ prefix: o.prefix, continuationToken: token, maxKeys: o.maxKeys });
+      info.pages++;
+      yield page.objects;
+      if (!page.isTruncated) return;
+      // Vendor yang menjawab IsTruncated tanpa token (atau token yang sama) akan membuat loop tanpa akhir → gagal-tertutup.
+      if (!page.nextToken || page.nextToken === token) throw new ObjectStoreError('LIST: continuation token tidak valid dari vendor', 502);
+      token = page.nextToken;
+    }
   }
 
   async put(key: string, body: Buffer | Readable, length: number, contentType: string): Promise<void> {
@@ -543,4 +639,49 @@ export async function probeObjectStore(store: ObjectStore, opts: { now?: () => n
     message: ok ? 'Bucket dapat dipakai: PUT, HEAD, GET, DELETE, dan presigned PUT lolos.' : `Gagal pada langkah ${failed!.step.toUpperCase()}: ${failed!.message}.`,
     message_en: ok ? 'Bucket is usable: PUT, HEAD, GET, DELETE and presigned PUT all passed.' : `Failed at step ${failed!.step.toUpperCase()}: ${failed!.message_en}.`,
   };
+}
+
+/** Prefiks yang dipantau pada kapasitas bucket; objek lain dijumlah ke `other`. */
+export const USAGE_PREFIXES = ['uploads/', 'incoming/', 'invoices/', '_rave-probe/'] as const;
+export interface PrefixUsage {
+  prefix: string;
+  bytes: number;
+  objects: number;
+}
+export interface BucketUsage {
+  objects: number;
+  bytes: number;
+  by_prefix: PrefixUsage[];
+  pages: number;
+  /** true = batas halaman/waktu tercapai: angka adalah batas bawah. */
+  partial: boolean;
+}
+
+/**
+ * Pemakaian bucket = jumlah ukuran objek (ListObjectsV2; S3 tidak punya API kapasitas/kuota standar). Berat pada bucket besar →
+ * HANYA dipanggil dari job latar belakang, bukan dari request admin. Pagar: `maxPages` (bawaan 5000) dan `maxMs` (bawaan 10 menit).
+ */
+export async function measureBucketUsage(store: ObjectStore, o: { maxPages?: number; maxMs?: number; now?: () => number } = {}): Promise<BucketUsage> {
+  const now = o.now ?? Date.now;
+  const deadline = now() + (o.maxMs ?? 10 * 60_000);
+  const acc = new Map<string, PrefixUsage>([...USAGE_PREFIXES, 'other'].map((p) => [p, { prefix: p, bytes: 0, objects: 0 }]));
+  const info = { pages: 0, truncated: false };
+  let objects = 0;
+  let bytes = 0;
+  let partial = false;
+  for await (const page of store.listObjects({ maxPages: o.maxPages }, info)) {
+    for (const ob of page) {
+      const p = USAGE_PREFIXES.find((x) => ob.key.startsWith(x)) ?? 'other';
+      const e = acc.get(p)!;
+      e.bytes += ob.size;
+      e.objects += 1;
+      bytes += ob.size;
+      objects += 1;
+    }
+    if (now() > deadline) {
+      partial = true;
+      break;
+    }
+  }
+  return { objects, bytes, by_prefix: [...acc.values()], pages: info.pages, partial: partial || info.truncated };
 }

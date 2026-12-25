@@ -74,6 +74,9 @@ Negative cache ±60 dtk (maks 2000 nama) mencegah GET publik tanpa login ke nama
 dengan vendor luar negeri, Legal harus memutuskan dasar transfer lintas negara (Pasal 56 UU PDP)** atau avatar dipertahankan di penyimpanan
 lokal/Indonesia. Kode saat ini belum memisahkan avatar; pemisahan per-purpose jadi pekerjaan tahap 2 bila keputusannya demikian.
 
+### Kapasitas bucket (2026-12-21)
+S3 tak punya API kapasitas/kuota standar. Pemakaian = jumlah ukuran objek dari `ListObjectsV2` (adaptor buatan sendiri: `listPage`/`listObjects`/`measureBucketUsage`, parser XML ringan, badan respons dibatasi 8 MiB, pagar 5000 halaman/10 menit → hasil `partial`, token tidak maju → gagal-tertutup). Dihitung job `s3-usage` di platform (bawaan 6 jam, `storage.s3_usage_interval_hours`) atau pemicu manual Super Admin (rate-limit) — tidak pernah saat request admin. Kuota diisi admin (`storage.s3_quota_gb`, 0 = tidak diketahui) karena bergantung paket vendor. `ListBucket` ditolak (403) → status `list_denied`, bukan galat fatal. Alert via metrik/Prometheus (`RaveS3QuotaNearFull`). Konsekuensi: izin `ListBucket` jadi opsional-tapi-disarankan; vendor yang menagih request List → interval dapat dinaikkan.
+
 ## Rencana tahap 2 (di luar commit ini)
 1. UI/klien: web Studio, mobile, desktop memakai `direct` bila ada (progress langsung ke bucket), fallback `upload_url`.
 2. Migrasi berkas lama: skrip `storage:migrate` idempoten (HEAD-bandingkan ukuran → PUT), jalankan di VPS dengan `--dry-run` dulu;

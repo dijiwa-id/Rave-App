@@ -743,11 +743,23 @@ Registri pengaturan = `packages/domain/src/settings.ts` (`SETTINGS`, `coerceSett
 | `GET /v1/admin/platform/insights/demographics` | **Super Admin** (diaudit) | | `InsightsDemographics` |
 | `GET /v1/admin/platform/insights/analytics` | **Super Admin** | `range=7d\|30d\|90d` | `InsightsAnalytics` |
 | `GET /v1/admin/platform/storage` | **Super Admin** | | `StorageOverview`. `buckets[]` (aditif): `browsable`, `status: "ok"\|"unreachable"`, plus untuk `invoices`/`contracts`: `driver`, `latest_at`, `bucket`, `prefix`. Kartu `invoices` (statistik dari finance `GET /internal/invoices/stats`; finance tak terjangkau → `status: "unreachable"`, 0 berkas) dan `contracts` (agregat direktori `CONTRACT_DIR`, cache 10 mnt) berisi **dokumen pribadi/hukum**: `browsable: false`, tanpa kuota/`path`/`by_type`; listing/unduh/hapus `buckets/invoices\|contracts/...` → `403`. Hanya agregat — tidak pernah nama berkas/isi. |
+> `StorageOverview` memuat (aditif) `s3: S3Usage[]` dan `s3_measuring: boolean`, serta `trend[].s3_used_bytes` (null bila tak ada hitung sukses). `s3` kosong (`[]`) bila driver `local`. Satu entri per bucket aktif (dideduplikasi per endpoint+bucket; `services` = layanan yang memakainya, mis. `["catalog","finance"]`).
+> ```json
+> { "bucket": "rave-media", "endpoint_host": "s3.dahono.example", "services": ["catalog","finance"],
+>   "used_bytes": 3510, "objects": 4,
+>   "by_prefix": [{"prefix":"uploads/","bytes":3000,"objects":2},{"prefix":"incoming/","bytes":10,"objects":1},{"prefix":"invoices/","bytes":500,"objects":1},{"prefix":"_rave-probe/","bytes":0,"objects":0},{"prefix":"other","bytes":0,"objects":0}],
+>   "quota_bytes": 107374182400, "used_pct": 0.0, "warn_pct": 80, "over_warn": false,
+>   "measured_at": "2026-12-21T14:00:00.000Z", "last_ok_at": "2026-12-21T14:00:00.000Z", "duration_ms": 842, "partial": false,
+>   "status": "ok" }
+> ```
+> `status`: `ok` | `list_denied` (kunci belum berizin ListBucket; angka terakhir yang sukses dipertahankan, `error` berisi pesan ID) | `error` (`error` = pesan aman tanpa host/kunci) | `never` (belum pernah dihitung; angka 0). `quota_bytes`/`used_pct` = `null` bila kuota (`storage.s3_quota_gb`) 0 = tidak diketahui; keduanya dihitung dari pengaturan saat dibaca. `partial: true` = batas 5000 halaman (≈5 juta objek) / 10 menit tercapai, angka adalah batas bawah. `by_prefix[].prefix = "other"` menampung objek di luar prefiks yang dipantau. S3 tidak punya API kapasitas: pemakaian = jumlah ukuran objek (ListObjectsV2), dihitung job latar belakang tiap `storage.s3_usage_interval_hours` (bawaan 6), bukan saat request.
+
 | `GET /v1/admin/platform/storage/buckets/:bucket/files` | R | `q?, sort=date\|size\|name, order=desc\|asc, cursor?, limit?` | `{ data: StoredFile[], next_cursor, total_files, total_bytes }` |
 | `GET /v1/admin/platform/storage/buckets/:bucket/files/:key/download` | R | | biner (attachment) |
 | `DELETE /v1/admin/platform/storage/buckets/:bucket/files/:key` | W | `?force=true` untuk file yang masih direferensikan | `{ deleted: true }` / `409` bila direferensikan |
 | `POST /v1/admin/platform/storage/buckets/uploads/orphans/scan` | R | | `{ orphans: StoredFile[], bytes }` (file tak direferensikan katalog) |
 | `POST /v1/admin/platform/storage/buckets/uploads/orphans/cleanup` | W **Idempotency-Key** | `{ keys?: string[] }` (kosong = semua orphan) | `{ deleted, bytes_freed }` |
+| `POST /v1/admin/platform/storage/s3/usage/refresh` | W (Super Admin) | | `202 { started: true }`. Memicu hitung ulang kapasitas bucket S3 di latar belakang; baca hasilnya di `GET storage` (`s3[].measured_at`, `s3_measuring`). `409` bila driver bukan S3; `429` (+`Retry-After`, `retry_after_s`) bila hitung sedang berjalan atau < 60 dtk sejak percobaan terakhir. Diaudit (`storage.s3.usage.refresh`) |
 | `POST /v1/admin/platform/storage/maintenance` | W | `{ action: "prune_bus"\|"prune_idempotency"\|"vacuum_analyze"\|"snapshot", schema? }` | `{ action, result: object, duration_ms }` |
 | `GET /v1/admin/platform/backups` | R | | `{ data: Backup[], schedule: { enabled, interval_hours, keep, next_run_at } }` |
 | `POST /v1/admin/platform/backups` | W **Idempotency-Key** | `{ note? }` | `Backup` (status RUNNING → COMPLETED/FAILED, async) |
