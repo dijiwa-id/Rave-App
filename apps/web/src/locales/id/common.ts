@@ -130,6 +130,12 @@ const common = {
     greetEvening: 'Selamat malam',
     contentLoadFailed: 'Gagal memuat konten',
     serviceUnavailable: 'Layanan sedang tidak tersedia.',
+    errorGeneric: 'Ada gangguan saat memuat. Coba lagi sebentar lagi.',
+    errorOffline: 'Tidak ada koneksi internet. Periksa jaringanmu lalu coba lagi.',
+    shelfPrev: 'Sebelumnya',
+    shelfNext: 'Berikutnya',
+    bootLoading: 'Memuat RAVE',
+    bootLabel: 'Memuat…',
   },
   guards: {
     noAccessTitle: 'Anda tidak memiliki akses ke halaman ini',

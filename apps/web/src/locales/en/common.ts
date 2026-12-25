@@ -128,6 +128,12 @@ const common: Shape<typeof id> = {
     greetEvening: 'Good evening',
     contentLoadFailed: 'Failed to load content',
     serviceUnavailable: 'The service is currently unavailable.',
+    errorGeneric: 'Something went wrong while loading. Please try again shortly.',
+    errorOffline: 'No internet connection. Check your network and try again.',
+    shelfPrev: 'Previous',
+    shelfNext: 'Next',
+    bootLoading: 'Loading RAVE',
+    bootLabel: 'Loading…',
   },
   guards: {
     noAccessTitle: "You don't have access to this page",

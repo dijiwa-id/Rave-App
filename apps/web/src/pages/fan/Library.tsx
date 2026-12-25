@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
@@ -26,15 +26,13 @@ const TAB_ICON: Record<Tab, any> = { playlists: ListMusic, podcasts: Podcast, ar
 
 /** Kartu besar "Lagu yang Disukai" (mockup Spotify 8). */
 function LikedCard({ count }: { count: number }) {
-  const nav = useNavigate();
   const playQueue = usePlayer((s) => s.playQueue);
   const d = useDict('fan');
   const likes = useQuery({ queryKey: ['likes'], queryFn: () => api<Paged<Track>>('/v1/library/likes') });
   const preview = (likes.data?.data ?? []).slice(0, 6);
   return (
     <div
-      onClick={() => nav('/app/liked')}
-      className="group relative col-span-2 flex min-h-[280px] cursor-pointer flex-col justify-end gap-5 rounded-none bg-gradient-to-br from-[#5B2A6E] to-[#2A1233] p-5 transition"
+      className="group relative col-span-2 flex min-h-[280px] flex-col justify-end gap-5 rounded-none bg-gradient-to-br from-[#5B2A6E] to-[#2A1233] p-5 transition"
     >
       <p className="line-clamp-3 text-base">
         {preview.length
@@ -47,7 +45,11 @@ function LikedCard({ count }: { count: number }) {
           : d.library.likedEmpty}
       </p>
       <div>
-        <h2 className="text-3xl font-bold">{d.library.likedSongs}</h2>
+        <h2 className="text-3xl font-bold">
+          <Link to="/app/liked" className="after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rave-primary">
+            {d.library.likedSongs}
+          </Link>
+        </h2>
         <p className="mt-1 text-sm">{d.library.likedCount(count)}</p>
       </div>
       {preview.length > 0 && (
@@ -59,7 +61,7 @@ function LikedCard({ count }: { count: number }) {
             e.stopPropagation();
             playQueue((likes.data?.data ?? []).map(trackToPlayable), 0, 'liked');
           }}
-          className="absolute right-5 bottom-5 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 aria-pressed:opacity-100"
+          className="absolute right-5 bottom-5 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 aria-pressed:opacity-100 [@media(hover:none)]:opacity-100"
         />
       )}
     </div>

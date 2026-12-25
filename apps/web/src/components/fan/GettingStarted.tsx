@@ -42,7 +42,7 @@ function useSnapSlider(count: number) {
 
 function NavArrows({ index, count, go, label }: { index: number; count: number; go: (i: number) => void; label: { prev: string; next: string } }) {
   return (
-    <div className="flex gap-1.5">
+    <div className="flex gap-3">
       <button type="button" className="shelf-nav" onClick={() => go(index - 1)} disabled={index <= 0} aria-label={label.prev}>
         <ChevronLeft className="size-4" />
       </button>
@@ -81,7 +81,7 @@ export function GettingStarted({ covers, liveOn, eventsOn, aside }: { covers: st
         <section aria-roledescription="carousel" aria-label={d.region} className="min-w-0">
           <div className="gs-head">
             <h2 className="min-w-0 truncate text-[1.75rem] leading-none text-white md:text-3xl">{d.title}</h2>
-            <div className="flex shrink-0 items-center gap-3 max-sm:gap-1.5">
+            <div className="flex shrink-0 items-center gap-3">
               <div className="hidden gap-1.5 sm:flex">
                 {ids.map((id, i) => (
                   <button key={id} type="button" onClick={() => go(i)} aria-label={d.goTo(i + 1)} aria-current={i === index ? 'step' : undefined} className={cx('gs-dot', i === index && 'gs-dot--on')} />
@@ -185,7 +185,7 @@ export function MiniShelf({ kicker, title, href, children, tiles }: { kicker?: s
             </Link>
           )}
           {!(edge.start && edge.end) && (
-            <div className="hidden gap-1.5 md:flex">
+            <div className="hidden gap-3 md:flex">
               <button type="button" onClick={() => page(-1)} disabled={edge.start} aria-label={c.layout.back} className="shelf-nav">
                 <ChevronLeft className="size-4" />
               </button>

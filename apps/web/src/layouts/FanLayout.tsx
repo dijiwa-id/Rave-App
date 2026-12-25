@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
+import { TermsReaccept, useTermsInlineHost } from '@/components/TermsReaccept';
 import { Bell, ChevronDown, Moon, Sun, ChevronLeft, ChevronRight, Download, Heart, Monitor, Smartphone, Home, LayoutGrid, Library, LogOut, Radio, Search, Sparkles, Ticket, User } from 'lucide-react';
 import { api } from '@/lib/api';
 import { fmtSize, useAppDownloads } from '@/lib/appDownloads';
@@ -44,7 +46,7 @@ function LiveDot() {
 
 /** Tombol ikon header: kotak bertinta + bayangan sablon (gaya kartu RAVE); hover/aktif mustard. */
 const HDR_BTN =
-  'relative grid size-9 shrink-0 place-items-center border-2 border-rave-ink bg-[#1e1c1f] text-rave-paper shadow-[3px_3px_0_#0b0a0c] transition hover:-translate-y-px hover:bg-rave-primary hover:text-rave-on-primary active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rave-primary';
+  "relative grid size-9 shrink-0 place-items-center after:absolute after:-inset-1.5 after:content-[''] border-2 border-rave-ink bg-[#1e1c1f] text-rave-paper shadow-[3px_3px_0_#0b0a0c] transition hover:-translate-y-px hover:bg-rave-primary hover:text-rave-on-primary active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rave-primary";
 const MENU_ITEM = 'flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm font-bold text-rave-paper/85 transition hover:bg-rave-primary hover:text-rave-on-primary';
 
 /** Tombol unduh header: menu langsung ke installer Windows & APK Android terbaru (+ halaman /unduh). */
@@ -158,7 +160,7 @@ function UserMenu() {
           aria-expanded={open}
           aria-haspopup="menu"
           className={cx(
-            'flex h-9 items-center gap-2 border-2 border-rave-ink bg-[#1e1c1f] pr-2.5 text-rave-paper shadow-[3px_3px_0_#0b0a0c] transition hover:-translate-y-px',
+            "relative flex h-9 items-center gap-2 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] border-2 border-rave-ink bg-[#1e1c1f] pr-2.5 text-rave-paper shadow-[3px_3px_0_#0b0a0c] transition hover:-translate-y-px",
             open && 'translate-x-[2px] translate-y-[2px] !shadow-none',
           )}
         >
@@ -495,6 +497,7 @@ export function FanLayout() {
   useMediaSession();
   usePlayerShortcuts();
   usePanelShortcuts();
+  useTermsInlineHost();
   // #114: audio/iklan dijeda saat keluar dari area fan (tanpa kontrol di luar), lanjut saat kembali.
   useEffect(() => {
     resumeOnReturn();
@@ -506,7 +509,7 @@ export function FanLayout() {
   const desktop = useMediaQuery('(min-width: 768px)');
   const roomy = useLeftRoomy();
   const docked = useRightDocked();
-  const L = useLayout();
+  const L = useLayout(useShallow((s) => ({ leftCollapsed: s.leftCollapsed, leftWidth: s.leftWidth, rightWidth: s.rightWidth, setLeftCollapsed: s.setLeftCollapsed, setLeftWidth: s.setLeftWidth, toggleLeft: s.toggleLeft, setRightWidth: s.setRightWidth, closeRight: s.closeRight })));
   const rightAvailable = useMediaQuery('(min-width: 1024px)');
   const rail = !roomy || L.leftCollapsed;
   const rightOpen = useRightOpen();
@@ -587,8 +590,11 @@ export function FanLayout() {
           </>
         )}
       </div>
+      {/* S&K: strip dalam alur layout — desktop di atas PlayerBar, ponsel di antara mini-player dan navigasi bawah. */}
+      <TermsReaccept placement="inline" className="max-md:hidden" />
       {(token || hasCurrent) && <PlayerBar />}
       {!token && <PreviewBanner />}
+      <TermsReaccept placement="inline" className="md:hidden" />
       <MobileNav />
     </div>
   );

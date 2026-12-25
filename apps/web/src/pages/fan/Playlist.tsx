@@ -6,8 +6,8 @@ import { api } from '@/lib/api';
 import type { Playlist as PlaylistT, Track } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
 import { trackToPlayable, usePlayer } from '@/stores/player';
-import { ActionBar, colorFor, DarkError, HeroHeader, PlayFab, TrackTable } from '@/components/fan';
-import { Button, confirmDialog, EmptyState, Input, Modal, PageLoader, toast } from '@/components/ui';
+import { ActionBar, colorFor, DarkError, ICON_BTN, HeroHeader, PlayFab, TrackTable } from '@/components/fan';
+import { Button, confirmDialog, cx, EmptyState, Input, Modal, PageLoader, toast } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
 import { IMAGE_ACCEPT, uploadFile } from '@/lib/upload';
 import { sized } from '@/lib/media';
@@ -173,13 +173,13 @@ export default function Playlist() {
                   setDesc(p.description ?? '');
                   setEdit(true);
                 }}
-                className="text-rave-muted hover:text-white"
+                className={cx(ICON_BTN, 'text-rave-muted hover:text-white')}
               >
                 <Pencil className="size-6" />
               </button>
               <label
                 title={d.playlist.changeCover}
-                className={coverBusy ? 'cursor-wait text-rave-muted opacity-50' : 'cursor-pointer text-rave-muted hover:text-white'}
+                className={cx(ICON_BTN, coverBusy ? 'cursor-wait text-rave-muted opacity-50' : 'cursor-pointer text-rave-muted hover:text-white')}
               >
                 <ImagePlus className="size-6" aria-hidden />
                 <span className="sr-only">{coverBusy ? d.playlist.coverUploading : d.playlist.changeCover}</span>
@@ -196,11 +196,11 @@ export default function Playlist() {
                 />
               </label>
               {p.has_custom_cover && (
-                <button aria-label={d.playlist.removeCover} title={d.playlist.removeCover} disabled={coverBusy} onClick={() => void setCover(null)} className="text-rave-muted hover:text-white disabled:opacity-50">
+                <button aria-label={d.playlist.removeCover} title={d.playlist.removeCover} disabled={coverBusy} onClick={() => void setCover(null)} className={cx(ICON_BTN, 'text-rave-muted hover:text-white disabled:opacity-50')}>
                   <ImageMinus className="size-6" />
                 </button>
               )}
-              <button aria-label={d.playlist.deletePlaylist} onClick={destroy} className="text-rave-muted hover:text-white">
+              <button aria-label={d.playlist.deletePlaylist} title={d.playlist.deletePlaylist} onClick={destroy} className={cx(ICON_BTN, 'ml-auto text-rave-muted hover:text-red-400')}>
                 <Trash2 className="size-6" />
               </button>
             </>

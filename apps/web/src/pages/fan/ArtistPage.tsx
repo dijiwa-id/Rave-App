@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { joinMeta, releaseYear } from '@/lib/releaseDate';
 import { Link, useParams } from 'react-router-dom';
 import halftone from '@/assets/brand/paper-halftone.webp';
 import folded from '@/assets/brand/hero-poster-folded.webp';
@@ -203,7 +204,7 @@ export default function ArtistPage() {
       <div className="px-4 md:px-8">
         <Shelf title={d.artist.discography}>
           {a.releases.map((r) => (
-            <MediaCard key={r.id} title={r.title} subtitle={`${r.release_date?.slice(0, 4)} · ${r.type === 'SINGLE' ? d.album.types.SINGLE : r.type}`} image={r.cover_url} href={`/app/album/${r.id}`} playKey={`release:${r.id}`} onPlay={() => play({ id: r.id, kind: 'release' })} />
+            <MediaCard key={r.id} title={r.title} subtitle={joinMeta(releaseYear(r.release_date), r.type === 'SINGLE' ? d.album.types.SINGLE : r.type)} image={r.cover_url} href={`/app/album/${r.id}`} playKey={`release:${r.id}`} onPlay={() => play({ id: r.id, kind: 'release' })} />
           ))}
         </Shelf>
 
