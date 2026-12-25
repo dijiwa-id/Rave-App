@@ -5,8 +5,9 @@ import { api } from '@/lib/api';
 import type { Release } from '@/lib/types';
 import { useAuth } from '@/stores/auth';
 import { trackToPlayable, usePlayer } from '@/stores/player';
-import { ActionBar, colorFor, DarkError, HeroHeader, PlayFab, TrackTable } from '@/components/fan';
-import { PageLoader, toast } from '@/components/ui';
+import { ActionBar, colorFor, ICON_BTN, DarkError, HeroHeader, PlayFab, TrackTable } from '@/components/fan';
+import { cx, PageLoader, toast } from '@/components/ui';
+import { joinMeta, releaseDateLong, releaseYear } from '@/lib/releaseDate';
 import { localeTag, useDict } from '@/lib/i18n';
 
 export default function Album() {
@@ -46,7 +47,7 @@ export default function Album() {
               {r.artist.name}
             </Link>
             <span>
-              · {r.release_date?.slice(0, 4)} · {d.shared.songsDuration(r.tracks.length, Math.round(total / 60000))}
+              · {joinMeta(releaseYear(r.release_date), d.shared.songsDuration(r.tracks.length, Math.round(total / 60000)))}
             </span>
           </>
         }
@@ -54,15 +55,15 @@ export default function Album() {
       <div>
         <ActionBar>
           <PlayFab size="lg" playKey={`release:${r.id}`} onClick={() => playQueue(r.tracks.map(trackToPlayable), 0, `release:${r.id}`)} />
-          <button onClick={toggleSave} aria-label={saved ? d.album.remove : d.album.save} className={saved ? 'text-rave-primary-text' : 'text-rave-muted hover:text-white'}>
+          <button onClick={toggleSave} aria-label={saved ? d.album.remove : d.album.save} className={cx(ICON_BTN, saved ? 'text-rave-primary-text' : 'text-rave-muted hover:text-white')}>
             {saved ? <CheckCircle2 className="size-8" /> : <PlusCircle className="size-8" />}
           </button>
         </ActionBar>
         <TrackTable tracks={r.tracks} showAlbum={false} showCover={false} context={`release:${r.id}`} />
         <div className="mt-8 px-4 text-xs text-rave-muted md:px-8">
-          <p>{new Date(r.release_date).toLocaleDateString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+          {releaseDateLong(r.release_date, localeTag()) && <p>{releaseDateLong(r.release_date, localeTag())}</p>}
           <p className="mt-1">
-            ℗ © {r.release_date?.slice(0, 4)} {r.label ?? r.artist.name}
+            ℗ © {[releaseYear(r.release_date), r.label ?? r.artist.name].filter(Boolean).join(' ')}
             {r.upc && ` · UPC ${r.upc}`}
           </p>
         </div>

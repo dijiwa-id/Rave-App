@@ -1923,6 +1923,7 @@ h2 {
 .shelf[data-start='false'] .shelf__track { --fade-l: var(--fade); }
 .shelf[data-end='false'] .shelf__track { --fade-r: var(--fade); }
 .shelf-nav {
+  position: relative;
   display: grid;
   place-items: center;
   width: 2rem;
@@ -1939,6 +1940,8 @@ h2 {
   transform: translate(-1px, -1px);
 }
 .shelf-nav:disabled { opacity: 0.3; cursor: default; }
+/* Area sentuh 44×44 tanpa mengubah ukuran visual 32px. */
+.shelf-nav::after { content: ''; position: absolute; inset: -6px; }
 
 /* Panel dialog RAVE (<Dialog/>, confirmDialog, Modal tema gelap) */
 .rave-dialog {

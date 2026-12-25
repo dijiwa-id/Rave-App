@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
 import { PageLoader } from '@/components/ui';
+import { useDict } from '@/lib/i18n';
 
 /** true sampai halaman pertama selesai dimuat — selama itu fallback = loader boot yang sama dengan index.html. */
 let firstLoad = true;
@@ -10,16 +11,17 @@ let firstLoad = true;
  * sejak HTML pertama hingga halaman tampil, bukan loader boot lalu loader halaman yang berbeda.
  */
 function BootLoader() {
+  const d = useDict('common').fan;
   const phase = typeof performance === 'undefined' ? 0 : performance.now() % 1800;
   return (
-    <div className="rave-boot" role="status" aria-label="Memuat RAVE">
+    <div className="rave-boot" role="status" aria-label={d.bootLoading}>
       <div>
         <div className="rave-boot__disc">
           <div className="rave-boot__spin" style={{ animationDelay: `-${Math.round(phase)}ms` }} />
           <div className="rave-boot__shine" />
           <img className="rave-boot__logo" src="/rave-logo.webp" alt="" />
         </div>
-        <div className="rave-boot__label">Memuat…</div>
+        <div className="rave-boot__label">{d.bootLabel}</div>
       </div>
     </div>
   );

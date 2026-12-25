@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, Music2, Pause, Play } from 'lucide-react';
@@ -6,7 +6,8 @@ import { api, fmt } from '@/lib/api';
 import { dict, useDict } from '@/lib/i18n';
 import { useAuth } from '@/stores/auth';
 import type { MediaItem, Track } from '@/lib/types';
-import { cx, Skeleton, Spinner } from '@/components/ui';
+import { Button, cx, Skeleton, Spinner } from '@/components/ui';
+import { userErrorMessage } from '@/lib/userError';
 import { LikeButton } from '@/layouts/PlayerBar';
 import { AddToPlaylist } from './AddToPlaylist';
 import { useMediaPlaying } from './usePlayMedia';
@@ -177,11 +178,13 @@ export function MediaItemCard({ item, onPlay }: { item: MediaItem; onPlay?: () =
 export function Shelf({ title, href, children, loading }: { title: string; href?: string; children: ReactNode; loading?: boolean }) {
   const d = useDict('common');
   const track = useRef<HTMLDivElement>(null);
+  const count = Children.count(children); // primitif: re-ukur saat jumlah kartu berubah, bukan tiap render induk
   const [edge, setEdge] = useState({ start: true, end: true });
   const measure = useCallback(() => {
     const el = track.current;
     if (!el) return;
-    setEdge({ start: el.scrollLeft <= 4, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 4 });
+    const next = { start: el.scrollLeft <= 4, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 4 };
+    setEdge((e) => (e.start === next.start && e.end === next.end ? e : next));
   }, []);
   useEffect(() => {
     measure();
@@ -190,7 +193,7 @@ export function Shelf({ title, href, children, loading }: { title: string; href?
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [measure, children, loading]);
+  }, [measure, loading, count]);
   const page = (dir: 1 | -1) => {
     const el = track.current;
     if (!el) return;
@@ -208,10 +211,10 @@ export function Shelf({ title, href, children, loading }: { title: string; href?
           )}
           {!(edge.start && edge.end) && (
             <div className="hidden gap-1.5 md:flex">
-              <button type="button" onClick={() => page(-1)} disabled={edge.start} aria-label={d.layout.back} className="shelf-nav">
+              <button type="button" onClick={() => page(-1)} disabled={edge.start} aria-label={d.fan.shelfPrev} className="shelf-nav">
                 <ChevronLeft className="size-4" />
               </button>
-              <button type="button" onClick={() => page(1)} disabled={edge.end} aria-label={d.layout.forward} className="shelf-nav">
+              <button type="button" onClick={() => page(1)} disabled={edge.end} aria-label={d.fan.shelfNext} className="shelf-nav">
                 <ChevronRight className="size-4" />
               </button>
             </div>
@@ -303,6 +306,9 @@ export function HeroHeader({ color, image, kicker, title, meta }: { color: strin
     </header>
   );
 }
+
+/** Tombol ikon polos di ActionBar: ikon tetap kecil, area sentuh 44×44 lewat pseudo-elemen (tanpa mengubah tata letak). */
+export const ICON_BTN = "relative after:absolute after:-inset-2.5 after:content-['']";
 
 export function ActionBar({ children }: { children: ReactNode }) {
   return <div className="flex items-center gap-6 px-4 py-6 md:px-8">{children}</div>;
@@ -504,14 +510,17 @@ export function greeting(d = new Date()): string {
 
 export function DarkError({ error, retry }: { error: unknown; retry?: () => void }) {
   const d = useDict('common');
+  useEffect(() => {
+    if (import.meta.env.DEV) console.error('[DarkError]', error);
+  }, [error]);
   return (
-    <div className="m-8 rounded-none bg-white/5 p-6 text-sm">
+    <div role="alert" className="m-4 rounded-none bg-white/5 p-6 text-sm md:m-8">
       <p className="font-bold">{d.fan.contentLoadFailed}</p>
-      <p className="mt-1 text-rave-muted">{(error as any)?.message ?? d.fan.serviceUnavailable}</p>
+      <p className="mt-1 text-rave-muted">{userErrorMessage(error, { generic: d.fan.errorGeneric, offline: d.fan.errorOffline })}</p>
       {retry && (
-        <button onClick={retry} className="mt-3 rounded-none border border-white/40 px-4 py-1.5 text-xs font-bold hover:border-white">
+        <Button variant="outline" size="lg" onClick={retry} className="mt-4">
           {d.ui.retry}
-        </button>
+        </Button>
       )}
     </div>
   );

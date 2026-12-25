@@ -1,4 +1,5 @@
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { joinMeta, releaseYear } from '@/lib/releaseDate';
 import { useQuery } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
@@ -52,7 +53,6 @@ function Browse() {
 }
 
 function TopResult({ r }: { r: SearchResult }) {
-  const nav = useNavigate();
   const d = useDict('fan');
   const play = usePlayMedia();
   const playQueue = usePlayer((s) => s.playQueue);
@@ -62,9 +62,13 @@ function TopResult({ r }: { r: SearchResult }) {
   const isArtist = !!a;
   const href = isArtist ? `/app/artist/${a.slug}` : `/app/track/${t.id}`;
   return (
-    <div onClick={() => nav(href)} className="group relative cursor-pointer rounded-none bg-rave-elevated p-5 transition hover:bg-rave-highlight">
+    <div className="group relative rounded-none bg-rave-elevated p-5 transition hover:bg-rave-highlight">
       <img src={sized((isArtist ? a.image_url : t.release.cover_url) ?? '', 96)} alt="" decoding="async" width={96} height={96} className={`mb-5 size-24 object-cover shadow-xl rounded-none border-2 border-rave-ink`} />
-      <p className="truncate text-3xl font-bold">{isArtist ? a.name : t.title}</p>
+      <p className="truncate text-3xl font-bold">
+        <Link to={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rave-primary">
+          {isArtist ? a.name : t.title}
+        </Link>
+      </p>
       <p className="mt-1 text-sm text-rave-muted">
         {isArtist ? d.shared.artist : t.artist.name} <span className="ml-2 rounded-none bg-black/40 px-3 py-1 text-xs font-bold text-white">{isArtist ? d.shared.artist : d.shared.song}</span>
       </p>
@@ -75,7 +79,7 @@ function TopResult({ r }: { r: SearchResult }) {
           e.stopPropagation();
           isArtist ? play({ id: a.id, kind: 'artist' }) : playQueue([trackToPlayable(t)]);
         }}
-        className="absolute right-5 bottom-5 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 aria-pressed:opacity-100"
+        className="absolute right-5 bottom-5 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 aria-pressed:opacity-100 [@media(hover:none)]:opacity-100"
       />
     </div>
   );
@@ -126,7 +130,7 @@ function Results({ q }: { q: string }) {
         {r.releases.length > 0 && (
           <Shelf title={d.search.albumsReleases}>
             {r.releases.slice(0, 6).map((a) => (
-              <MediaCard key={a.id} title={a.title} subtitle={`${a.release_date?.slice(0, 4)} · ${a.artist.name}`} image={a.cover_url} href={`/app/album/${a.id}`} playKey={`release:${a.id}`} onPlay={() => play({ id: a.id, kind: 'release' })} />
+              <MediaCard key={a.id} title={a.title} subtitle={joinMeta(releaseYear(a.release_date), a.artist.name)} image={a.cover_url} href={`/app/album/${a.id}`} playKey={`release:${a.id}`} onPlay={() => play({ id: a.id, kind: 'release' })} />
             ))}
           </Shelf>
         )}

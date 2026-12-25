@@ -1,4 +1,5 @@
 import { useParams } from 'react-router-dom';
+import { joinMeta, releaseYear } from '@/lib/releaseDate';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { ArtistSummary, Category, Paged, PlaylistSummary, ReleaseSummary, Track } from '@/lib/types';
@@ -47,7 +48,7 @@ export default function Genre() {
         {!!d?.releases.length && (
           <Shelf title={t.genre.releases}>
             {d.releases.map((r) => (
-              <MediaCard key={r.id} title={r.title} subtitle={`${r.release_date?.slice(0, 4)} · ${r.artist.name}`} image={r.cover_url} href={`/app/album/${r.id}`} playKey={`release:${r.id}`} onPlay={() => play({ id: r.id, kind: 'release' })} />
+              <MediaCard key={r.id} title={r.title} subtitle={joinMeta(releaseYear(r.release_date), r.artist.name)} image={r.cover_url} href={`/app/album/${r.id}`} playKey={`release:${r.id}`} onPlay={() => play({ id: r.id, kind: 'release' })} />
             ))}
           </Shelf>
         )}
