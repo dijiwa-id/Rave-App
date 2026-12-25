@@ -79,16 +79,20 @@ head -c 3000000 /dev/urandom > "$S/uploads/audio/master-1.wav"
 head -c 1500000 /dev/urandom > "$S/uploads/audio/master-2.wav"
 printf 'kontrak v1\n' > "$S/contracts/k-001.pdf"
 printf 'logo\n' > "$S/branding/logo.png"
+# Volume invoices = sumber TERPISAH (di produksi dipasang di /invoices, bukan di dalam storage); tujuan: storage/current/invoices/
+INV="$W/invoices"; mkdir -p "$INV/inv-1"; printf 'pdf invoice 1\n' > "$INV/inv-1/aaa.pdf"
 head -c 100000 /dev/urandom > "$S/live/abc/seg1.ts"             # HLS sementara: tidak boleh ikut
 STAMP="$(date -u +%Y%m%d-%H%M%S)"; DUMP="rave-$STAMP-drill0001.sql.gz"
 pg_dump --dbname "$(pgdb "$SRCDB")" --no-owner --no-privileges --format=plain | gzip -6 > "$S/backups/$DUMP"
-find "$S" -type f -exec touch -d '10 minutes ago' {} +           # lewati penjaga "masih ditulis" (2 menit)
-(cd "$S" && find . -type f ! -path './backups/*' ! -path './live/*' -print0 | sort -z | xargs -0 sha256sum) > "$W/src.sha"
+find "$S" "$INV" -type f -exec touch -d '10 minutes ago' {} +           # lewati penjaga "masih ditulis" (2 menit)
+src_sha() { { (cd "$S" && find . -type f ! -path './backups/*' ! -path './live/*' ! -path './invoices/*' -print0 | xargs -0 sha256sum)
+  (cd "$INV" && find . -type f -print0 | xargs -0 sha256sum | sed 's# \./# ./invoices/#'); } | sort -k2; }
+src_sha > "$W/src.sha"
 echo "  dump $DUMP + $(wc -l < "$W/src.sha") berkas storage"
 
 OFF="$ROOT/infra/docker/backup/offsite.sh"
 run_off() { # $1.. = argumen; env sinkron via variabel di pemanggil
-  env BACKUP_SRC_DIR="$S/backups" BACKUP_STORAGE_SRC_DIR="$S" TMPDIR="$W" BACKUP_MAX_AGE_HOURS=30 "$@"
+  env BACKUP_SRC_DIR="$S/backups" BACKUP_STORAGE_SRC_DIR="$S" BACKUP_INVOICES_SRC_DIR="$INV" TMPDIR="$W" BACKUP_MAX_AGE_HOURS=30 "$@"
 }
 S3ENV=(BACKUP_OFFSITE=s3 BACKUP_S3_URI="s3://$BUCKET/drill" BACKUP_OFFSITE_STORAGE=1 BACKUP_OFFSITE_KEEP_DAYS=30)
 rcl() { "$RC" "$@"; }
@@ -100,6 +104,7 @@ if run_off "${S3ENV[@]}" sh "$OFF" once; then ok "offsite.sh once keluar 0"; els
 rcl lsf "$Rr" --max-depth 1 | grep -qx "$DUMP" && rcl lsf "$Rr" --max-depth 1 | grep -qx "$DUMP.sha256" && ok "dump + .sha256 ada di tujuan" || bad "dump/.sha256 tidak ada di tujuan"
 rcl lsf "$Rr/storage/current" -R --files-only | sort > "$W/cur.lst"
 for f in uploads/audio/master-1.wav uploads/audio/master-2.wav contracts/k-001.pdf branding/logo.png; do grep -qx "$f" "$W/cur.lst" && ok "storage/current/$f" || bad "$f tidak tersalin"; done
+grep -qx 'invoices/inv-1/aaa.pdf' "$W/cur.lst" && ok "storage/current/invoices/inv-1/aaa.pdf (volume invoices terpisah)" || bad "invoice tidak tersalin"
 grep -q '^live/' "$W/cur.lst" && bad "live/ ikut tersalin" || ok "live/ tidak ikut"
 grep -q '^backups/' "$W/cur.lst" && bad "backups/ ikut tersalin ke storage/current" || ok "backups/ tidak diduplikasi ke storage/current"
 
@@ -116,7 +121,7 @@ run_off "${S3ENV[@]}" sh "$OFF" restore-trash "$TR" "$W/trash-restore" >/dev/nul
 [ "$(cat "$W/trash-restore/contracts/k-001.pdf" 2>/dev/null)" = 'kontrak v1' ] && ok "k-001.pdf (terhapus) pulih dari _trash, isi sama" || bad "k-001.pdf tidak pulih"
 [ "$(cat "$W/trash-restore/branding/logo.png" 2>/dev/null)" = 'logo' ] && ok "logo.png versi lama (tertimpa) pulih dari _trash" || bad "versi lama logo.png tidak pulih"
 # sumber saat ini (tanpa k-001.pdf) = pembanding restore penuh di langkah 5
-(cd "$S" && find . -type f ! -path './backups/*' ! -path './live/*' -print0 | sort -z | xargs -0 sha256sum) > "$W/src.sha"
+src_sha > "$W/src.sha"
 
 # ---------- 3. penjaga sumber kosong ----------
 step "3. Penjaga: volume sumber kosong tidak boleh menghapus salinan"
@@ -147,7 +152,7 @@ VOUT="$(bash "$ROOT/scripts/backup-verify.sh" --url "$PGURL" --file "$W/restore/
 T2=$(date +%s.%N)
 run_off "${S3ENV[@]}" sh "$OFF" restore-storage "$W/restore/storage" >/dev/null 2>&1 || bad "restore-storage gagal"
 T3=$(date +%s.%N)
-(cd "$W/restore/storage" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$W/rest.sha"
+(cd "$W/restore/storage" && find . -type f -print0 | xargs -0 sha256sum | sort -k2) > "$W/rest.sha"
 diff -q "$W/src.sha" "$W/rest.sha" >/dev/null && ok "storage terpulihkan identik ($(wc -l < "$W/rest.sha") berkas, sha256 semua cocok)" || { bad "storage hasil restore berbeda dari sumber"; diff "$W/src.sha" "$W/rest.sha" | head; }
 tot() { awk -v a="$1" -v b="$2" 'BEGIN{printf "%.1f", b-a}'; }
 RTO_DB="$(tot "$T0N" "$T2")" RTO_ST="$(tot "$T2" "$T3")" RTO_ALL="$(tot "$T0N" "$T3")"
