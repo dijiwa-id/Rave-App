@@ -210,7 +210,7 @@ export function Shelf({ title, href, children, loading }: { title: string; href?
             </Link>
           )}
           {!(edge.start && edge.end) && (
-            <div className="hidden gap-1.5 md:flex">
+            <div className="hidden gap-3 md:flex">
               <button type="button" onClick={() => page(-1)} disabled={edge.start} aria-label={d.fan.shelfPrev} className="shelf-nav">
                 <ChevronLeft className="size-4" />
               </button>
