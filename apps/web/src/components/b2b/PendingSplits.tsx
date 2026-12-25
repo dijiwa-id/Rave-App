@@ -14,6 +14,11 @@ interface PendingSplit {
   artist_name: string;
 }
 
+/** Query split menunggu — dibagi (key sama) antara dasbor (untuk menunggu sebelum render) dan kartu. */
+export function usePendingSplits() {
+  return useQuery({ queryKey: ['splits-pending'], queryFn: () => api<{ data: PendingSplit[] }>('/v1/studio/splits/pending'), retry: false });
+}
+
 /**
  * Split hak yang menunggu persetujuan pengguna ini (diundang via email, REQ-STU-02).
  * Tidak dirender bila kosong — dipakai di Dasbor Studio dan onboarding (pengundang sering belum punya org artis).
@@ -21,7 +26,7 @@ interface PendingSplit {
 export function PendingSplits({ className }: { className?: string }) {
   const qc = useQueryClient();
   const d = useDict('b2b').splits;
-  const q = useQuery({ queryKey: ['splits-pending'], queryFn: () => api<{ data: PendingSplit[] }>('/v1/studio/splits/pending') });
+  const q = usePendingSplits();
   const items = q.data?.data ?? [];
   if (!items.length) return null;
   async function approve(id: string) {
@@ -38,7 +43,7 @@ export function PendingSplits({ className }: { className?: string }) {
     <Card className={className} title={<span>{d.title} <Badge tone="amber">{items.length}</Badge></span>}>
       <ul className="divide-y divide-b2b-line">
         {items.map((s) => (
-          <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+          <li key={s.id} className="flex flex-col gap-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-bold">
                 {s.track_title} <span className="font-normal text-b2b-muted">· {s.artist_name}</span>
@@ -47,7 +52,7 @@ export function PendingSplits({ className }: { className?: string }) {
                 {d.line(s.type === 'MASTER' ? 'Master' : 'Publishing', s.pct, s.party_name)}
               </p>
             </div>
-            <Button variant="ink" size="sm" onClick={() => approve(s.id)}>
+            <Button variant="ink" className="min-h-11 sm:min-h-0" onClick={() => approve(s.id)}>
               {d.approve}
             </Button>
           </li>

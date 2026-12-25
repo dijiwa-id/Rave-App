@@ -227,6 +227,22 @@ export function PageLoader() {
     </div>
   );
 }
+/** Kotak pemberitahuan bertoken tema (amber = perlu tindakan). Judul + ringkasan + aksi; aksi turun ke bawah di HP. */
+export function Notice({ title, children, action, tone = 'amber', icon, live = 'status', className }: { title: ReactNode; children?: ReactNode; action?: ReactNode; tone?: 'amber' | 'red'; icon?: ReactNode; live?: 'status' | 'alert'; className?: string }) {
+  const c = tone === 'red' ? 'border-red-500/60 bg-red-500/10' : 'border-amber-500/60 bg-amber-500/10';
+  return (
+    <div role={live} className={cx('flex min-w-0 flex-col gap-3 border-2 px-4 py-3 text-sm text-b2b-ink sm:flex-row sm:items-center sm:justify-between', c, className)}>
+      <div className="flex min-w-0 items-start gap-3">
+        {icon && <span className={cx('mt-0.5 shrink-0 [&>svg]:size-5', tone === 'red' ? 'text-red-600' : 'text-amber-600')} aria-hidden>{icon}</span>}
+        <div className="min-w-0">
+          <p className="font-bold">{title}</p>
+          {children && <p className="mt-0.5 text-xs text-b2b-muted">{children}</p>}
+        </div>
+      </div>
+      {action && <div className="flex shrink-0 items-center [&>*]:min-h-11">{action}</div>}
+    </div>
+  );
+}
 export function Skeleton({ className }: { className?: string }) {
   return <div className={cx('animate-pulse rounded-none bg-white/10', className)} />;
 }
