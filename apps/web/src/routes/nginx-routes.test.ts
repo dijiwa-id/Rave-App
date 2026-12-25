@@ -64,3 +64,19 @@ describe('nginx: JWKS publik (issue #39)', () => {
     expect(block).toContain('proxy_set_header Connection "";');
   });
 });
+
+describe('nginx: cache aset statis publik (performa P-3)', () => {
+  it('/textures/ dan logo public di-cache 30 hari tanpa immutable (nama tidak ber-hash)', () => {
+    for (const re of [/location \/textures\/ \{[\s\S]*?\n  \}/, /location ~ \^\/\(rave-logo[\s\S]*?\n  \}/]) {
+      const block = nginx.match(re)?.[0] ?? '';
+      expect(block).toContain('max-age=2592000');
+      expect(block).toContain('stale-while-revalidate');
+      expect(block).not.toContain('immutable');
+      expect(block).toContain('try_files $uri =404;');
+    }
+  });
+
+  it('aset ber-hash /assets/ tetap immutable 1 tahun', () => {
+    expect(nginx.match(/location \/assets\/ \{[\s\S]*?\n  \}/)?.[0] ?? '').toContain('max-age=31536000, immutable');
+  });
+});

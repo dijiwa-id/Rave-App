@@ -6,6 +6,7 @@ import { Badge, Button, PageHeader } from '@/components/ui';
 import { Empty, QueryState, Table, useCurrentArtist, useReleaseTypeLabel } from '@/components/b2b/common';
 import { useDict } from '@/lib/i18n';
 import { readReleaseDraft } from './NewRelease';
+import { Img } from '@/components/ui/Img';
 
 const RS: Record<Release['status'], 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple'> = {
   DRAFT: 'neutral',
@@ -53,7 +54,7 @@ export default function Releases() {
             <tr key={r.id} className="align-middle">
               <td className="px-4 py-3">
                 <div className="flex items-center gap-3">
-                  {r.cover_url ? <img src={r.cover_url} alt="" className="size-11 rounded-none object-cover" /> : <div className="size-11 rounded-none bg-b2b-bg" />}
+                  {r.cover_url ? <Img src={r.cover_url} alt="" width={44} height={44} variant={44} className="size-11 rounded-none object-cover" /> : <div className="size-11 rounded-none bg-b2b-bg" />}
                   <div>
                     <p className="font-bold">{r.title}</p>
                     <p className="text-xs text-b2b-muted">

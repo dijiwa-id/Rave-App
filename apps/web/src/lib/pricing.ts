@@ -1,8 +1,8 @@
-import { SETTINGS_BY_KEY } from '@rave/domain/settings';
+import { PUBLIC_SETTING_DEFAULTS as DEFAULTS, type PublicSettingKey } from '@/lib/settingDefaults';
 import { setting, usePlatformConfig } from '@/lib/platform';
 import { currentLocale, dict, localeTag } from '@/lib/i18n';
 
-const num = (cfg: ReturnType<typeof usePlatformConfig>, key: string) => setting<number>(cfg, key, SETTINGS_BY_KEY[key].default as number);
+const num = (cfg: ReturnType<typeof usePlatformConfig>, key: PublicSettingKey) => setting<number>(cfg, key, DEFAULTS[key] as number);
 const idr = (n: number) => n.toLocaleString(localeTag());
 const pct = (n: number) => `${currentLocale() === 'en' ? String(n) : String(n).replace('.', ',')}%`;
 /** Rentang persen "3–4%" (sama → satu angka) untuk ringkasan komisi standar vs RAVE Pro. */
@@ -32,7 +32,7 @@ export function usePricing() {
     /** Unduhan offline (P-7) dibuka Super Admin (`download.enabled`) — mati = tetap "segera hadir" di halaman publik. */
     downloads: setting<boolean>(cfg, 'download.enabled', false),
     /** Paket berbayar yang berhak mengunduh (`download.tiers`). */
-    downloadTiers: setting<string[]>(cfg, 'download.tiers', SETTINGS_BY_KEY['download.tiers'].default as string[]),
+    downloadTiers: setting<string[]>(cfg, 'download.tiers', [...DEFAULTS['download.tiers']]),
     /** Batas lagu/episode per perangkat (`download.max_tracks_per_device`). */
     downloadItems: num(cfg, 'download.max_tracks_per_device'),
     artistCommission: pct(num(cfg, 'commission.artist_commission_pct')),

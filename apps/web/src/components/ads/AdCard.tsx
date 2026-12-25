@@ -3,6 +3,7 @@ import { ExternalLink, Volume2 } from 'lucide-react';
 import type { AdCreative } from '@/lib/types';
 import { cx } from '@/components/ui';
 import { useDict } from '@/lib/i18n';
+import { Img } from '@/components/ui/Img';
 
 // Kartu kreatif iklan seperti tampil di pemutar fan (docs/API.md §11). Dipakai juga sebagai pratinjau
 // di Back Office (form kampanye & modal tinjauan), jadi selalu bertema gelap — sama seperti aplikasi fan.
@@ -62,7 +63,7 @@ export function AdCard({
         style={!ad.image_url && color ? { background: `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 45%, #000))` } : undefined}
       >
         {ad.image_url ? (
-          <img src={ad.image_url} alt="" className="absolute inset-0 size-full object-cover" />
+          <Img src={ad.image_url} alt="" width={640} height={360} variant={640} className="absolute inset-0 size-full object-cover" />
         ) : (
           <div className="absolute inset-0 grid place-items-center p-6 text-center">
             <p className="line-clamp-3 text-2xl font-black tracking-tight text-white drop-shadow">{ad.title || ad.advertiser}</p>

@@ -9,6 +9,7 @@ import type { EpisodeEmbed, OrgClaim } from '@/lib/types';
 import { Badge, Button, confirmDialog, cx, Field, InfoTip, Input, Modal, PageHeader, Select, Textarea, toast } from '@/components/ui';
 import { Empty, QueryState, useCurrentArtist } from '@/components/b2b/common';
 import { EmbedPlayer, EMBED_LABEL } from '@/components/podcast/EmbedPlayer';
+import { Img } from '@/components/ui/Img';
 
 /**
  * Podcaster — kelola acara (podcast / audio fiksi) & episode milik org: unggah audio atau tempel kode embed dari
@@ -177,7 +178,7 @@ export function PodcastManager({ org }: { org: OrgClaim }) {
 
 function Cover({ url, className }: { url: string | null; className?: string }) {
   return url ? (
-    <img src={url} alt="" loading="lazy" className={cx('aspect-square object-cover', className)} />
+    <Img src={url} alt="" width={160} height={160} className={cx('aspect-square object-cover', className)} />
   ) : (
     <span className={cx('grid aspect-square place-items-center bg-b2b-bg text-b2b-muted', className)}>
       <Headphones className="size-6" />

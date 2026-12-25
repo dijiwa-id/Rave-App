@@ -18,6 +18,7 @@ import { OpenHeroCta, OpenPlans, PremiumStatusBanner, usePremiumFlow, type Marke
 import type { PremiumPlan } from '@/lib/premium';
 import { Vinyl } from './Vinyl';
 import { PublicFooter, PublicNav } from './PublicChrome';
+import { Img } from '@/components/ui/Img';
 
 /**
  * Halaman RAVE Premium. Prinsip produk (BRD + D-03): musik selalu gratis (AAC hingga 160) — Premium membuka AAC 320 &
@@ -385,7 +386,7 @@ function ShowCard({ s }: { s: Show }) {
   return (
     <Link to={`/app/show/${s.id}`} className="group block w-60 shrink-0 md:w-72">
       <div className="rave-glass relative aspect-square overflow-hidden rounded-none p-0">
-        <img src={s.cover_url} alt={s.title} loading="lazy" className="size-full object-cover transition duration-700 group-hover:scale-105" />
+        <Img src={s.cover_url} alt={s.title} width={400} height={400} variant={400} className="size-full object-cover transition duration-700 group-hover:scale-105" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" aria-hidden />
         <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-none bg-black/60 px-2.5 py-1 text-xs font-bold backdrop-blur">
           <Lock className="size-3" /> Premium

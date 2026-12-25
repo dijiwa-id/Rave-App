@@ -299,7 +299,7 @@ export function B2BLayout({ product, accent, nav, context, roleLabel }: { produc
     <div className="flex h-full flex-col">
       <div className={cx('flex h-16 shrink-0 items-center border-b border-b2b-line', rail ? 'justify-center px-2' : 'px-5')}>
         <Link to="/" aria-label={d.b2b.homeOf(brand.name)} className="flex h-full items-center">
-          {rail ? <img src={brand.icon} alt="" className="size-9 object-contain" /> : <RaveLogo className="h-9 max-w-[190px]" />}
+          {rail ? <img src={brand.icon} alt="" width={36} height={36} decoding="async" className="size-9 object-contain" /> : <RaveLogo className="h-9 max-w-[190px]" />}
         </Link>
       </div>
       {context && !rail && <div className="px-3 pt-4">{context}</div>}
@@ -383,7 +383,7 @@ export function B2BLayout({ product, accent, nav, context, roleLabel }: { produc
           >
             {collapsed ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
           </button>
-          <img src={brand.icon} alt="" className="size-7 object-contain lg:hidden" />
+          <img src={brand.icon} alt="" width={28} height={28} decoding="async" className="size-7 object-contain lg:hidden" />
           <p className="flex min-w-0 items-center gap-2.5 sm:ml-1">
             <span className="hidden size-2.5 shrink-0 rotate-45 border border-rave-ink sm:block" style={{ background: accent }} aria-hidden />
             <span className="truncate font-display text-xl leading-none tracking-wide uppercase">{product}</span>
