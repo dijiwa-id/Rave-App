@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createObjectStore, fetchIntegrationStrict, HttpError, requireService, resolveObjectStore, setIntegrationCaller, storageStartPolicy, type Db, type ObjectStore, type StorageRuntime } from '@rave/service-kit';
+import { createObjectStore, fetchIntegrationStrict, HttpError, requireService, requireServiceOnly, resolveObjectStore, setIntegrationCaller, storageStartPolicy, type Db, type ObjectStore, type StorageRuntime } from '@rave/service-kit';
 import type { FastifyInstance } from 'fastify';
 import type { InvoiceLocale } from './invoice-doc.js';
 
@@ -108,6 +108,28 @@ export async function initInvoiceStorage(policy: { attempts: number; delaysMs: n
 export const invoiceStorageStatus = () => ({ service: 'finance', ...(runtime ?? { driver: process.env.STORAGE_DRIVER === 's3' ? 's3' : 'local', source: 'env', started_at: null }) });
 export function storageStatusRoutes(app: FastifyInstance) {
   app.get('/internal/storage/status', { preHandler: requireService }, async () => invoiceStorageStatus());
+}
+
+/**
+ * Statistik penyimpanan invoice untuk kartu Infrastruktur → Storage (platform). HANYA agregat — tidak ada nama berkas, kunci, atau isi.
+ * Dihitung dari metadata `invoice_documents` (append-only, satu baris per PDF) sehingga murah & identik untuk driver local maupun s3
+ * (tanpa ListBucket / pemindaian disk). Berkas lokal yang hilang dari disk tidak terdeteksi di sini (itu tugas verifikasi sha256 saat baca).
+ */
+export async function invoiceStats(db: Db) {
+  const r = await db.one(`SELECT count(*)::int AS files, coalesce(sum(size_bytes), 0)::bigint AS bytes, max(rendered_at) AS latest_at FROM invoice_documents`);
+  const st = invoiceStorageStatus();
+  const s3 = st.driver === 's3';
+  return {
+    driver: st.driver,
+    files: Number(r?.files ?? 0),
+    bytes: Number(r?.bytes ?? 0),
+    latest_at: r?.latest_at ? new Date(r.latest_at).toISOString() : null,
+    bucket: s3 ? ((st as { bucket?: string }).bucket ?? null) : null,
+    prefix: s3 ? 'invoices/' : null,
+  };
+}
+export function invoiceStatsRoutes(app: FastifyInstance, db: Db) {
+  app.get('/internal/invoices/stats', { preHandler: requireServiceOnly(db, 'invoices-stats') }, async () => invoiceStats(db));
 }
 export function invoiceStore(): BlobStore {
   if (!current) {

@@ -2,7 +2,7 @@ import { createService, config, suspensionConsumers } from '@rave/service-kit';
 import { consumers } from './consumers.js';
 import { expiryJob, payoutJob, refundDispatchJob, releaseJob, sandboxRefundSettleJob } from './jobs.js';
 import { invoicePdfRoutes } from './invoice-pdf.js';
-import { initInvoiceStorage, storageStatusRoutes } from './invoice-store.js';
+import { initInvoiceStorage, invoiceStatsRoutes, storageStatusRoutes } from './invoice-store.js';
 import { invoiceEmailJob } from './invoice-email.js';
 import { paymentSettings } from './providers.js';
 import { proLifecycleJob, proRoutes } from './pro.js';
@@ -29,6 +29,7 @@ const svc = createService({
     await royaltyRoutes(app, ctx);
     await invoicePdfRoutes(app, ctx);
     storageStatusRoutes(app);
+    invoiceStatsRoutes(app, ctx.db);
   },
   consumers: (ctx) => ({ ...consumers(ctx), ...suspensionConsumers(), ...premiumConsumers() }),
   jobs: [releaseJob, payoutJob, expiryJob, refundDispatchJob, sandboxRefundSettleJob, proLifecycleJob, premiumLifecycleJob, royaltyJob, invoiceEmailJob],

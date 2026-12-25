@@ -742,7 +742,7 @@ Registri pengaturan = `packages/domain/src/settings.ts` (`SETTINGS`, `coerceSett
 | `GET /v1/admin/platform/insights/summary` | **Super Admin** (admin terdelegasi 403) | `range=7d\|30d\|90d` (bawaan 30d) | `InsightsSummary` — lihat "Dasbor Super Admin" di bawah |
 | `GET /v1/admin/platform/insights/demographics` | **Super Admin** (diaudit) | | `InsightsDemographics` |
 | `GET /v1/admin/platform/insights/analytics` | **Super Admin** | `range=7d\|30d\|90d` | `InsightsAnalytics` |
-| `GET /v1/admin/platform/storage` | R | | `StorageOverview` |
+| `GET /v1/admin/platform/storage` | **Super Admin** | | `StorageOverview`. `buckets[]` (aditif): `browsable`, `status: "ok"\|"unreachable"`, plus untuk `invoices`/`contracts`: `driver`, `latest_at`, `bucket`, `prefix`. Kartu `invoices` (statistik dari finance `GET /internal/invoices/stats`; finance tak terjangkau → `status: "unreachable"`, 0 berkas) dan `contracts` (agregat direktori `CONTRACT_DIR`, cache 10 mnt) berisi **dokumen pribadi/hukum**: `browsable: false`, tanpa kuota/`path`/`by_type`; listing/unduh/hapus `buckets/invoices\|contracts/...` → `403`. Hanya agregat — tidak pernah nama berkas/isi. |
 | `GET /v1/admin/platform/storage/buckets/:bucket/files` | R | `q?, sort=date\|size\|name, order=desc\|asc, cursor?, limit?` | `{ data: StoredFile[], next_cursor, total_files, total_bytes }` |
 | `GET /v1/admin/platform/storage/buckets/:bucket/files/:key/download` | R | | biner (attachment) |
 | `DELETE /v1/admin/platform/storage/buckets/:bucket/files/:key` | W | `?force=true` untuk file yang masih direferensikan | `{ deleted: true }` / `409` bila direferensikan |

@@ -645,10 +645,27 @@ export interface PlatformOverview {
   maintenance: boolean;
 }
 
-export type BucketName = 'uploads' | 'backups' | 'branding';
+export type BucketName = 'uploads' | 'backups' | 'live' | 'branding';
+/** Kartu bucket. `browsable:false` (invoices, contracts) = dokumen pribadi/hukum: hanya statistik, tidak ada penjelajah/unduhan. */
+export interface StorageBucketCard {
+  name: BucketName | 'invoices' | 'contracts';
+  description: string;
+  path: string | null;
+  files: number;
+  bytes: number;
+  quota_bytes: number | null;
+  used_pct: number | null;
+  by_type: { type: string; files: number; bytes: number }[];
+  browsable: boolean;
+  status: 'ok' | 'unreachable';
+  driver?: 'local' | 's3' | null;
+  latest_at?: string | null;
+  bucket?: string | null;
+  prefix?: string | null;
+}
 export interface StorageOverview {
   disk: { path: string; total_bytes: number; used_bytes: number; free_bytes: number; used_pct: number; warn_pct: number };
-  buckets: { name: BucketName; description: string; path: string; files: number; bytes: number; quota_bytes: number | null; used_pct: number | null; by_type: { type: string; files: number; bytes: number }[] }[];
+  buckets: StorageBucketCard[];
   database: {
     total_bytes: number;
     schemas: { schema: string; service: string; bytes: number; tables: number; rows_est: number }[];

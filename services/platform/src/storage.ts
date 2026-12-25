@@ -8,6 +8,7 @@ import {
   audit,
   callService,
   conflict,
+  forbidden,
   idempotent,
   nextCursor,
   notFound,
@@ -62,6 +63,80 @@ const SCHEMA_SERVICE: Record<string, string> = {
   ads: 'ads',
   bus: 'event bus',
 };
+
+/**
+ * Kartu penyimpanan berisi DATA PRIBADI/HUKUM (invoice, kontrak): hanya statistik di ringkasan. TIDAK ada di BUCKETS sehingga tidak
+ * pernah dapat dijelajah/diunduh/dihapus lewat tab Berkas; endpoint berkas menolaknya dengan 403 (bukan 404 — nama dikenal, aksinya dilarang).
+ */
+export const SENSITIVE_BUCKETS = {
+  invoices: { description: 'Invoice PDF permanen (Premium/Pro) — dikelola finance; isi tidak dapat dijelajah dari sini.' },
+  contracts: { description: 'Kontrak PDF booking — dikelola booking; isi tidak dapat dijelajah dari sini.' },
+} as const;
+const isSensitiveBucket = (b: string) => Object.prototype.hasOwnProperty.call(SENSITIVE_BUCKETS, b);
+const denySensitive = (bucket: string) => {
+  if (isSensitiveBucket(bucket)) throw forbidden('Bucket ini berisi dokumen pribadi/hukum dan tidak dapat dijelajah atau diunduh dari dasbor');
+};
+
+export const CONTRACT_DIR = process.env.CONTRACT_DIR ?? join(ROOT, 'storage', 'contracts');
+const STATS_TTL_MS = 10 * 60_000;
+let contractCache: { at: number; p: Promise<{ files: number; bytes: number; latest_at: string | null }> } | null = null;
+/** Statistik direktori kontrak (jumlah, total byte, waktu terbaru). Hanya agregat; dipindai paling sering tiap 10 menit, kedalaman ≤ 4. */
+async function scanContracts() {
+  let files = 0;
+  let bytes = 0;
+  let latest = 0;
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    for (const d of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (d.name.startsWith('.')) continue;
+      const p = join(dir, d.name);
+      if (d.isDirectory()) {
+        if (depth < 4) await walk(p, depth + 1);
+      } else if (d.isFile()) {
+        const st = await stat(p).catch(() => null);
+        if (!st) continue;
+        files += 1;
+        bytes += st.size;
+        latest = Math.max(latest, st.mtimeMs);
+      }
+    }
+  };
+  await walk(CONTRACT_DIR, 0);
+  return { files, bytes, latest_at: latest ? new Date(latest).toISOString() : null };
+}
+export function contractStats() {
+  if (!contractCache || Date.now() - contractCache.at > STATS_TTL_MS) {
+    const entry = { at: Date.now(), p: scanContracts() };
+    entry.p.catch(() => contractCache === entry && (contractCache = null));
+    contractCache = entry;
+  }
+  return contractCache.p;
+}
+/** Hanya untuk tes. */
+export const resetContractStatsCache = () => void (contractCache = null);
+
+interface InvoiceStats {
+  driver: 'local' | 's3';
+  files: number;
+  bytes: number;
+  latest_at: string | null;
+  bucket: string | null;
+  prefix: string | null;
+}
+async function sensitiveCards() {
+  const contracts = await contractStats().then(
+    (s) => ({ status: 'ok' as const, ...s }),
+    () => ({ status: 'unreachable' as const, files: 0, bytes: 0, latest_at: null }),
+  );
+  const inv = await callService<InvoiceStats>('platform', 'finance', '/internal/invoices/stats').then(
+    (s) => ({ status: 'ok' as const, ...s }),
+    () => ({ status: 'unreachable' as const, driver: null, files: 0, bytes: 0, latest_at: null, bucket: null, prefix: null }),
+  );
+  const base = { quota_bytes: null, used_pct: null, by_type: [], browsable: false as const };
+  return [
+    { name: 'invoices', description: SENSITIVE_BUCKETS.invoices.description, path: null, ...base, ...inv },
+    { name: 'contracts', description: SENSITIVE_BUCKETS.contracts.description, path: null, ...base, driver: 'local' as const, bucket: null, prefix: null, ...contracts },
+  ];
+}
 
 const GB = 1024 ** 3;
 const MIME: Record<string, string> = {
@@ -347,14 +422,17 @@ export async function storageRoutes(app: FastifyInstance, { db }: ServiceContext
           quota_bytes: quota,
           used_pct: quota ? Math.round((bytes / quota) * 1000) / 10 : null,
           by_type: [...types.values()].sort((x, y) => y.bytes - x.bytes),
+          browsable: true as const,
+          status: 'ok' as const,
         };
       }));
+      const cards = await sensitiveCards();
       const trend = await db.query(
         `SELECT at, disk_used_bytes, db_bytes, uploads_bytes, backups_bytes FROM storage_samples WHERE at > now() - interval '30 days' ORDER BY at`,
       );
       return {
         disk: disk(),
-        buckets,
+        buckets: [...buckets, ...cards],
         database: await databaseUsage(db),
         bus: await busUsage(db),
         retention: { bus_days: settings.num('storage.bus_retention_days'), idempotency_days: settings.num('storage.idempotency_retention_days') },
@@ -364,6 +442,7 @@ export async function storageRoutes(app: FastifyInstance, { db }: ServiceContext
 
     a.get('/v1/admin/platform/storage/buckets/:bucket/files', async (req) => {
       const { bucket } = req.params as { bucket: string };
+      denySensitive(bucket);
       if (!(bucket in BUCKETS)) throw notFound('Bucket');
       const q = req.query as { q?: string; sort?: string; order?: string; cursor?: string; limit?: string };
       const { limit, offset } = pageParams({ ...q, limit: q.limit ?? 50 });
@@ -386,6 +465,7 @@ export async function storageRoutes(app: FastifyInstance, { db }: ServiceContext
 
     a.get('/v1/admin/platform/storage/buckets/:bucket/files/:key/download', async (req, reply) => {
       const { bucket, key } = req.params as { bucket: string; key: string };
+      denySensitive(bucket);
       const p = filePath(bucket, key);
       reply.header('content-type', contentType(key));
       reply.header('content-length', (await stat(p)).size);
@@ -396,6 +476,7 @@ export async function storageRoutes(app: FastifyInstance, { db }: ServiceContext
     a.delete('/v1/admin/platform/storage/buckets/:bucket/files/:key', { preHandler: requireSuperAdmin }, async (req) => {
       const { bucket, key } = req.params as { bucket: string; key: string };
       const force = (req.query as { force?: string }).force === 'true';
+      denySensitive(bucket);
       const p = filePath(bucket, key);
       const size = (await stat(p)).size;
       if (bucket === 'uploads' && !force) {
