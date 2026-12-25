@@ -1,13 +1,16 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import CountUp from '@/components/reactbits/CountUp';
 import { api, fmt } from '@/lib/api';
 import type { ArtistAnalytics, BookingSummary, Release, RoyaltyOverview, Wallet } from '@/lib/types';
-import { Badge, Button, Card, PageHeader } from '@/components/ui';
+import { Badge, Button, Card, Notice, PageHeader } from '@/components/ui';
 import { BookingStatusBadge, greeting, QueryState, useCurrentArtist, useReleaseTypeLabel } from '@/components/b2b/common';
 import { Sparkline } from '@/components/b2b/charts';
-import { PendingSplits } from '@/components/b2b/PendingSplits';
+import { DashboardSkeleton } from '@/components/b2b/DashboardSkeleton';
+import { decideAlertPlacement } from '@/lib/dashboardGate';
+import { PendingSplits, usePendingSplits } from '@/components/b2b/PendingSplits';
 import { ReleaseStatusBadge } from './Releases';
 import { useDict } from '@/lib/i18n';
 import { Img } from '@/components/ui/Img';
@@ -28,29 +31,32 @@ function Tile({ label, value, prefix, hint, spark }: { label: string; value: num
   );
 }
 
-/**
- * Peringatan ringkas di Dasbor: royalti lagu ditahan karena split belum disetujui (SPLIT_PENDING) — sebelumnya
- * hanya terlihat bila artis membuka halaman Royalti. Cache dibagi dengan halaman Royalti (key `['royalty', orgId]`).
- */
-function HeldRoyaltyAlert({ partyId }: { partyId: string }) {
+/** Peringatan royalti ditahan (split belum disetujui, SPLIT_PENDING). Cache dibagi dengan halaman Royalti (`['royalty', orgId]`). */
+function useHeldRoyalty(partyId: string) {
+  return useQuery({ queryKey: ['royalty', partyId], queryFn: () => api<RoyaltyOverview>('/v1/royalty/statements', { query: { party_id: partyId } }), retry: false, staleTime: 5 * 60_000 });
+}
+
+function HeldRoyaltyAlert({ q, className }: { q: { data?: RoyaltyOverview }; className?: string }) {
   const b2b = useDict('b2b');
   const t = b2b.royalty;
   const tr = b2b.studio.release;
-  const q = useQuery({ queryKey: ['royalty', partyId], queryFn: () => api<RoyaltyOverview>('/v1/royalty/statements', { query: { party_id: partyId } }), retry: false, staleTime: 5 * 60_000 });
   const held = q.data?.held_tracks ?? [];
   const tracks = new Set(held.map((h) => h.track_id)).size;
   if (!tracks) return null;
   const allSplit = held.every((h) => h.held_reason === 'SPLIT_PENDING');
   return (
-    <div role="status" className="mt-6 flex flex-wrap items-center justify-between gap-3 border-2 border-amber-500/70 bg-amber-500/10 px-4 py-3 text-sm text-b2b-ink">
-      <p className="flex items-start gap-2 font-bold">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />
-        {allSplit || !q.data!.summary.held ? t.heldTitleCount(tracks) : t.heldTitle(fmt.idr(q.data!.summary.held), tracks)}
-      </p>
-      <Link to="/studio/royalty" className="inline-flex min-h-11 items-center text-xs font-bold underline underline-offset-4">
-        {tr.royaltyHeldLink}
-      </Link>
-    </div>
+    <Notice
+      className={className}
+      icon={<AlertTriangle />}
+      title={allSplit || !q.data!.summary.held ? t.heldTitleCount(tracks) : t.heldTitle(fmt.idr(q.data!.summary.held), tracks)}
+      action={
+        <Link to="/studio/royalty" className="inline-flex items-center text-sm font-bold underline underline-offset-4">
+          {tr.royaltyHeldLink}
+        </Link>
+      }
+    >
+      {t.heldBody}
+    </Notice>
   );
 }
 
@@ -61,12 +67,39 @@ export default function StudioDashboard() {
   const bookings = useQuery({ queryKey: ['bookings', 'artist', aid, undefined, ''], queryFn: () => api<{ data: BookingSummary[] }>('/v1/booking/bookings', { query: { side: 'artist', artist_id: aid } }) });
   const releases = useQuery({ queryKey: ['studio-releases', aid], queryFn: () => api<{ data: Release[] }>(`/v1/studio/artists/${aid}/releases`) });
   const wallet = useQuery({ queryKey: ['wallet', artist.id], queryFn: () => api<Wallet>(`/v1/finance/wallets/${artist.id}`), retry: false });
+  const held = useHeldRoyalty(artist.id);
+  const splits = usePendingSplits();
+
+  // Tunggu data inti + peringatan, lalu render sekaligus: peringatan tidak menyisip di atas grid dan menggeser tata letak.
+  // Peringatan yang datang terlambat (>1,5 dtk) ditaruh di bawah grid supaya konten yang sudah dibaca tidak bergeser.
+  const start = useRef(Date.now());
+  const [, tick] = useState(0);
+  const settled = (q: { isLoading: boolean }) => !q.isLoading;
+  const coreSettled = [analytics, bookings, releases, wallet].every(settled);
+  const alertsSettled = settled(held) && settled(splits);
+  const [placement, setPlacement] = useState<'top' | 'bottom' | null>(null);
+  const next = placement ?? decideAlertPlacement({ coreSettled, alertsSettled, elapsedMs: Date.now() - start.current });
+  if (placement === null && next !== null) setPlacement(next);
+  useEffect(() => {
+    if (placement !== null) return;
+    const id = setTimeout(() => tick((n) => n + 1), 250);
+    return () => clearTimeout(id);
+  });
+
   const active = bookings.data?.data.filter((b) => ACTIVE.includes(b.status)) ?? [];
   const inquiries = active.filter((b) => b.status === 'INQUIRY').length;
   // Booking aktif (perlu respons/berjalan) tampil sebelum riwayat.
   const latest = [...(bookings.data?.data ?? [])].map((b, i) => ({ b, i })).sort((x, y) => Number(!ACTIVE.includes(x.b.status)) - Number(!ACTIVE.includes(y.b.status)) || x.i - y.i).map((x) => x.b);
   const t = useDict('b2b').studio.dashboard;
   const typeLabel = useReleaseTypeLabel();
+
+  if (next === null) return <DashboardSkeleton />;
+  const alerts = (cls: string) => (
+    <>
+      <HeldRoyaltyAlert q={held} className={cls} />
+      <PendingSplits className={cls} />
+    </>
+  );
 
   return (
     <div>
@@ -86,8 +119,7 @@ export default function StudioDashboard() {
         <Tile label={t.walletBalance} prefix="Rp " value={wallet.data?.balances.total} hint={t.withdrawable} />
       </div>
 
-      <HeldRoyaltyAlert partyId={artist.id} />
-      <PendingSplits className="mt-6" />
+      {next === 'top' && alerts('mt-6')}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card title={t.latestBookings} action={<Link to="/studio/bookings" className="text-sm font-bold text-b2b-muted hover:text-b2b-ink">{t.all}</Link>}>
@@ -141,6 +173,7 @@ export default function StudioDashboard() {
           </Card>
         )}
       </div>
+      {next === 'bottom' && alerts('mt-6')}
     </div>
   );
 }
