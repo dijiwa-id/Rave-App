@@ -60,7 +60,13 @@ function HeldRoyaltyAlert({ q, className }: { q: { data?: RoyaltyOverview }; cla
   );
 }
 
+// Dipasang ulang per artis: gerbang kerangka/penempatan peringatan dimulai lagi saat organisasi artis berganti.
 export default function StudioDashboard() {
+  const artist = useCurrentArtist()!;
+  return <DashboardBody key={artist.artist_id} />;
+}
+
+function DashboardBody() {
   const artist = useCurrentArtist()!;
   const aid = artist.artist_id!;
   const analytics = useQuery({ queryKey: ['analytics', aid, 28], queryFn: () => api<ArtistAnalytics>(`/v1/analytics/artists/${aid}/summary`, { query: { days: 28 } }) });

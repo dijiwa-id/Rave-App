@@ -7,7 +7,8 @@ import { useDict } from '@/lib/i18n';
  */
 export function DashboardSkeleton({ stats = 4, cards = 2 }: { stats?: number; cards?: number }) {
   const c = useDict('common');
-  const bar = 'bg-b2b-line';
+  // b2b-ink berbalik per tema → kerangka terlihat di tema terang maupun gelap.
+  const bar = 'bg-b2b-ink/10';
   return (
     <div role="status" aria-busy="true" aria-label={c.ui.loading}>
       <div className="mb-6 sm:mb-8">
