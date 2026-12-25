@@ -663,6 +663,26 @@ export interface StorageBucketCard {
   bucket?: string | null;
   prefix?: string | null;
 }
+export type S3UsageStatus = 'ok' | 'list_denied' | 'error' | 'never';
+export interface S3Usage {
+  bucket: string;
+  endpoint_host: string;
+  services: string[];
+  used_bytes: number;
+  objects: number;
+  by_prefix: { prefix: string; bytes: number; objects: number }[];
+  quota_bytes: number | null;
+  used_pct: number | null;
+  warn_pct: number;
+  over_warn: boolean;
+  measured_at: string | null;
+  last_ok_at: string | null;
+  duration_ms: number | null;
+  /** true = angka adalah batas bawah (batas halaman/waktu hitung tercapai). */
+  partial: boolean;
+  status: S3UsageStatus;
+  error?: string;
+}
 export interface StorageOverview {
   disk: { path: string; total_bytes: number; used_bytes: number; free_bytes: number; used_pct: number; warn_pct: number };
   buckets: StorageBucketCard[];
@@ -673,7 +693,9 @@ export interface StorageOverview {
   };
   bus: { events: number; bytes: number; oldest_at: string | null; prunable: number };
   retention: { bus_days: number; idempotency_days: number };
-  trend: { at: string; disk_used_bytes: number; db_bytes: number; uploads_bytes: number; backups_bytes: number }[];
+  trend: { at: string; disk_used_bytes: number; db_bytes: number; uploads_bytes: number; backups_bytes: number; s3_used_bytes?: number | null }[];
+  s3?: S3Usage[];
+  s3_measuring?: boolean;
 }
 export interface StoredFile {
   bucket: BucketName;
