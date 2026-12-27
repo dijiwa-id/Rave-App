@@ -87,6 +87,12 @@ variable repo `RAVE_STATUS_URL`. Setelah `npm ci` dihapus/`git clean -x`, monito
   penampung yang disengaja. Kontrol kuat (inquiry nama rekening dari bank/penyedia disbursement) ada di backlog.
 - Payout tertahan untuk rekening yang DITOLAK dibatalkan manual oleh admin (endpoint reject payout); tidak ada auto-reverse.
 
+### Rotasi `MEDIA_SIGNING_SECRET` (ADR-0009)
+
+Ganti dengan nilai acak baru (≥ 32 karakter), lalu recreate semua service. Semua tanda tangan lama langsung batal: tautan media & sesi
+putar (klien membuat sesi baru), HLS live, tautan berkas kontrak, tautan berhenti langganan di email lama, dan URL overlay live di OBS
+(kreator harus menyalin ulang).
+
 ### Rotasi kunci JWT (RS256 + JWKS, issue #39)
 
 Token akses (15 mnt) dapat bertanda tangan **HS256** (bawaan, `JWT_SECRET`) atau **RS256**. Semua service **selalu menerima keduanya**;

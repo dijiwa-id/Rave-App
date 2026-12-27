@@ -40,7 +40,7 @@ Kind integrasi `storage` (Platform → Integrasi; provider `local` | `s3`) mengg
 ### Kontrol akses media (tidak melemah)
 - **Bucket selalu privat** (tanpa kebijakan publik, tanpa ACL publik). Peramban tidak pernah menerima URL bucket untuk media.
 - Penyajian tetap lewat `GET /v1/catalog/media/:file` di catalog: daftar putih publik (`isPublicMediaFile`) vs tanda tangan HMAC
-  (`verifyMediaSig`, master & rendisi Premium) **dicek sebelum** menyentuh bucket; baru kemudian berkas diambil dari cache lokal atau
+  (`checkMediaSig`, master & rendisi Premium) **dicek sebelum** menyentuh bucket; baru kemudian berkas diambil dari cache lokal atau
   di-stream dari `uploads/` di bucket (dengan Range → 206). Hanya prefiks `uploads/` yang pernah dibaca → objek karantina tidak
   pernah tersaji sebelum divalidasi. Pratinjau 30 dtk (#8) dan token playback (#14) berada di hulu rute ini dan tidak disentuh.
 - Redirect ke presigned GET (offload bandwidth) **sengaja tidak** dipakai di tahap 1: menambah satu tautan bocor-able di luar kendali

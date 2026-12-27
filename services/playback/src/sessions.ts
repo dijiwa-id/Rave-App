@@ -75,7 +75,7 @@ export async function sessionRoutes(app: FastifyInstance, { db, name }: ServiceC
       void callService(name, 'catalog', `/internal/tracks/${b.track_id}/lossless`, { method: 'POST', body: {} }).catch((e) => req.log.warn({ err: (e as Error).message }, 'permintaan lossless gagal'));
     }
     // Master asli & rendisi khusus Premium hanya bisa diambil lewat URL bertanda tangan (catalog memverifikasi; kedaluwarsa
-    // bersama sesi). Rendisi gratis (AAC 64/160) & URL eksternal data demo dikembalikan apa adanya.
+    // bersama sesi). Rendisi gratis (AAC 64/160) mengikuti streaming.free_rendition_access; URL eksternal data demo apa adanya.
     const audioUrl = signProtectedMediaUrl(choice.url, ttlSec);
     const sessionCity = await sharedCity(name, user && !user.roles.includes('service') ? user.sub : null, user?.city);
     await db.tx(async (tx) => {

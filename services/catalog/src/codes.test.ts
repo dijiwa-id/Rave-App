@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicMediaFile, signMediaUrl, signProtectedMediaUrl, verifyMediaSig } from '@rave/service-kit';
+import { isPublicMediaFile, signMediaUrl, signProtectedMediaUrl, checkMediaSig } from '@rave/service-kit';
 import { formatIsrc, normalizeIsrc, normalizeRegistrant, normalizeUpc } from './codes.js';
 
 describe('ISRC (ISO 3901)', () => {
@@ -58,11 +58,11 @@ describe('akses media publik vs bertanda tangan', () => {
     const signed = signProtectedMediaUrl(`/v1/catalog/media/${id}.flac`, 60);
     const u = new URL(signed, 'http://x');
     expect(u.pathname).toBe(`/v1/catalog/media/${id}.flac`);
-    expect(verifyMediaSig(u.pathname, u.searchParams.get('exp'), u.searchParams.get('sig'))).toBe(true);
-    expect(verifyMediaSig(`/v1/catalog/media/${id}.wav`, u.searchParams.get('exp'), u.searchParams.get('sig'))).toBe(false);
+    expect(checkMediaSig(u.pathname, u.searchParams.get('exp'), u.searchParams.get('sig'))).toBe('signed');
+    expect(checkMediaSig(`/v1/catalog/media/${id}.wav`, u.searchParams.get('exp'), u.searchParams.get('sig'))).toBe('invalid');
   });
   it('tanda tangan kedaluwarsa ditolak', () => {
-    const u = new URL(signMediaUrl(`/v1/catalog/media/${id}.wav`, -10), 'http://x');
-    expect(verifyMediaSig(u.pathname, u.searchParams.get('exp'), u.searchParams.get('sig'))).toBe(false);
+    const u = new URL(signMediaUrl(`/v1/catalog/media/${id}.wav`, -120), 'http://x');
+    expect(checkMediaSig(u.pathname, u.searchParams.get('exp'), u.searchParams.get('sig'))).toBe('expired');
   });
 });

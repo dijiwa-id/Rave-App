@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { type ArtistAction, forbidden, HttpError, isPublicMediaFile, canActForArtist, notFound, reqLocale, verifyMediaSig, z, type AuthUser, type ServiceContext } from '@rave/service-kit';
+import { type ArtistAction, forbidden, HttpError, isPublicMediaFile, canActForArtist, checkMediaSig, mediaClass, metricInc, notFound, reqLocale, z, type AuthUser, type ServiceContext } from '@rave/service-kit';
 import { ARTIST_SUMMARY_COLS, EPISODE_COLS, EPISODE_VISIBLE, RELEASE_SUMMARY_SELECT, SHOW_COLS, SHOW_VISIBLE, TRACK_SELECT, isUuid, releaseFull } from './queries.js';
 import { ensureLocal, isKnownMissing, markMissing, MIME, store, UPLOAD_DIR, UPLOADS_PREFIX } from './storage.js';
 import { demoArtFile, QueueFullError } from './demo-art.js';
@@ -282,7 +282,7 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
   });
 
   // ---------- Media hasil upload (dev; produksi: CDN/object storage) ----------
-  // Tanpa tanda tangan hanya rendisi gratis (AAC 64/160) & gambar. Master asli (format apa pun) dan rendisi khusus Premium
+  // Tanpa tanda tangan hanya gambar, audio iklan & (selama streaming.free_rendition_access ≠ enforce) rendisi gratis (AAC 64/160). Master asli (format apa pun) dan rendisi khusus Premium
   // (AAC 320 / FLAC) hanya lewat URL bertanda tangan dari playback / pratinjau Studio (berlaku sementara).
   // Mendukung Range (206) agar seek di berkas lossless besar tidak mengunduh ulang dari awal.
   app.get('/v1/catalog/media/:file', async (req, reply) => {
@@ -305,10 +305,21 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
       }
     }
     const signed = !isPublicMediaFile(file);
-    if (signed) {
-      const q = req.query as { exp?: string; sig?: string };
-      if (!verifyMediaSig(`/v1/catalog/media/${file}`, q.exp, q.sig)) throw forbidden('Tautan media tidak valid atau kedaluwarsa');
-    }
+    const cls = mediaClass(file);
+    const q = req.query as { exp?: string; sig?: string };
+    const auth = cls === 'image' || cls === 'ad' ? 'public' : checkMediaSig(`/v1/catalog/media/${file}`, q.exp, q.sig);
+    metricInc('rave_media_requests_total', 'Permintaan berkas media menurut kelas berkas dan status tanda tangan URL.', { class: cls, auth });
+    if (signed && auth !== 'signed') throw forbidden('Tautan media tidak valid atau kedaluwarsa');
+    // Rendisi gratis bertanda tangan: salinan di cache bersama kedaluwarsa bersamaan dengan tautannya. Tanpa tanda tangan:
+    // cache pendek di semua mode, karena saklar bisa terbaca `public` sesaat bila platform mati saat catalog start.
+    const cacheControl =
+      cls === 'free_rendition' && auth === 'signed'
+        ? `public, max-age=${Math.max(0, Number(q.exp) - Math.floor(Date.now() / 1000))}`
+        : signed
+          ? 'private, max-age=3600'
+          : cls === 'free_rendition'
+            ? 'public, max-age=3600'
+            : 'public, max-age=31536000, immutable';
     const p = join(UPLOAD_DIR, file);
     if (!existsSync(p) || !statSync(p).isFile()) {
       // Cache lokal tidak punya berkas ini: driver s3 → ambil dari bucket (akses SUDAH divalidasi di atas; bucket tidak pernah publik).
@@ -331,7 +342,7 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
         }
         const ext = file.slice(file.lastIndexOf('.')).toLowerCase();
         reply.header('content-type', MIME[ext] ?? 'application/octet-stream').header('accept-ranges', 'bytes');
-        reply.header('cache-control', signed ? 'private, max-age=3600' : 'public, max-age=31536000, immutable');
+        reply.header('cache-control', cacheControl);
         if (o.headers.contentLength != null) reply.header('content-length', o.headers.contentLength);
         if (o.status === 206 && o.headers.contentRange) reply.status(206).header('content-range', o.headers.contentRange);
         return reply.send(o.stream);
@@ -360,8 +371,7 @@ export async function publicRoutes(app: FastifyInstance, { db }: ServiceContext)
     const ext = file.slice(file.lastIndexOf('.')).toLowerCase();
     reply.header('content-type', MIME[ext] ?? 'application/octet-stream');
     reply.header('accept-ranges', 'bytes');
-    // Bertanda tangan → jangan disimpan cache bersama (URL berganti tiap sesi); lainnya immutable.
-    reply.header('cache-control', signed ? 'private, max-age=3600' : variantFallback ? 'public, max-age=60' : 'public, max-age=31536000, immutable');
+    reply.header('cache-control', variantFallback ? 'public, max-age=60' : cacheControl);
     const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
     if (range && (range[1] || range[2])) {
       let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));

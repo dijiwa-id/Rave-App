@@ -1,6 +1,6 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fromB64u, settings, unwrapCek, verifyLicense, verifyMediaSig, wrapAad, wrapCek } from '@rave/service-kit';
+import { fromB64u, settings, unwrapCek, verifyLicense, checkMediaSig, wrapAad, wrapCek } from '@rave/service-kit';
 import { authAs, fakeDb, testApp } from '@rave/service-kit/testing';
 import { HttpError, offlineDeny } from '@rave/service-kit';
 import { mapIamUpstream, mapUpstream, offlineConsumers, offlineExpireJob, offlineRoutes, type Entitlement, type KeyResult, type OfflineDeps } from './offline.js';
@@ -154,7 +154,7 @@ describe('playback: lisensi unduhan offline', () => {
     expect(new Date(payload.recheck_at).getTime() - new Date(payload.issued_at).getTime()).toBe(72 * 3600_000);
     expect(unwrapCek(payload.key, kp.privateKey, wrapAad('track', T1)).equals(CEK)).toBe(true);
     const u = new URL(b.download.url, 'http://x');
-    expect(verifyMediaSig(u.pathname, u.searchParams.get('exp'), u.searchParams.get('sig'))).toBe(true);
+    expect(checkMediaSig(u.pathname, u.searchParams.get('exp'), u.searchParams.get('sig'))).toBe('signed');
     expect(payload.artifact.url).toBeUndefined(); // URL tidak masuk payload bertanda tangan
     expect(r.headers['cache-control']).toBe('private, no-store');
   });

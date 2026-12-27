@@ -389,6 +389,7 @@ console.log('\n▶ Master multi-format & rendisi (Artist Studio)');
     const notifC = await until(() => call(AT, 'GET', '/v1/notifications'), (r) => r.data?.data?.some((n: any) => n.title === 'Sampul rilis diperbarui'), 15000, 1000);
     check('artis dinotifikasi hasil tinjauan sampul', notifC.data?.data?.some((n: any) => n.title === 'Sampul rilis diperbarui'));
     (globalThis as any).__e2eCoverRelease = rel.data?.id;
+    (globalThis as any).__e2eUploadedTrack = trackId;
     // Lirik dari Studio: LRC tersinkron / teks biasa, validasi, tampil di API publik, tidak bisa untuk lagu artis lain.
     {
       const lrc = '[ti:E2E]\n[00:00.50] Baris pertama\n[00:01.80] Baris kedua';
@@ -487,6 +488,52 @@ console.log('\n▶ Master multi-format & rendisi (Artist Studio)');
   check('master mentah tanpa tanda tangan ditolak (403) — audit A2', raw.status === 403, raw.status);
   const rng = await fetch(`${BASE}${baseUrl}.normal.m4a`, { headers: { range: 'bytes=0-99' } });
   check('media mendukung Range (206) untuk seek', rng.status === 206 && (await rng.arrayBuffer()).byteLength === 100, rng.status);
+  // ADR-0009: saklar akses rendisi gratis public → sign → enforce → public (tanpa restart).
+  {
+    const SA = (await login(SEED.emails.superadmin)).access_token;
+    const free = `${BASE}${baseUrl}.normal.m4a`;
+    const setMode = (v: string) => call(SA, 'PUT', '/v1/admin/platform/settings', { changes: { 'streaming.free_rendition_access': v }, reason: 'uji e2e akses rendisi' });
+    const play = async (token: string | null) => {
+      const s = await call(token, 'POST', '/v1/playback/sessions', { track_id: (globalThis as any).__e2eUploadedTrack, quality: 'normal' });
+      const r = await fetch(BASE + s.data?.stream_url, { redirect: 'manual' });
+      await r.body?.cancel();
+      return { status: r.status, location: r.headers.get('location') ?? '' };
+    };
+    // Setelan sampai ke service lewat LISTEN/NOTIFY: tunggu kondisi, bukan jeda tetap.
+    const until = async (ok: () => Promise<boolean>) => {
+      for (let i = 0; i < 40; i++) {
+        if (await ok()) return true;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return false;
+    };
+    try {
+      await setMode('sign');
+      const signed = await until(async () => /[?&]sig=/.test((await play(F)).location));
+      const bare = await fetch(free);
+      await bare.body?.cancel();
+      check('rendisi gratis mode sign: sesi menerbitkan URL bertanda tangan, tautan lama masih 200', signed && bare.status === 200, [signed, bare.status]);
+      await setMode('enforce');
+      const closed = await until(async () => {
+        const r = await fetch(free);
+        await r.body?.cancel();
+        return r.status === 403;
+      });
+      const s = await play(F);
+      const seek = await fetch(BASE + s.location, { headers: { range: 'bytes=100-199' } });
+      check('rendisi gratis mode enforce: tanpa tanda tangan 403, lewat sesi 302 → 206', closed && s.status === 302 && seek.status === 206 && (await seek.arrayBuffer()).byteLength === 100, [closed, s.status, seek.status]);
+      const anon = await play(null);
+      check('rendisi gratis mode enforce: pratinjau anonim tetap diputar & tidak di-redirect', anon.status === 200 && !anon.location, anon);
+    } finally {
+      await setMode('public');
+    }
+    const reopened = await until(async () => {
+      const r = await fetch(free);
+      await r.body?.cancel();
+      return r.status === 200;
+    });
+    check('rendisi gratis: rollback ke public berlaku tanpa restart', reopened);
+  }
   const other = await call(F, 'GET', `/v1/studio/uploads/${init.data?.upload_id}`);
   check('status upload hanya untuk pemiliknya', other.status === 404 || other.status === 403, other.status);
   const bad = await call(AT, 'POST', '/v1/studio/uploads', { kind: 'audio', filename: 'bukan-audio.flac', content_type: 'audio/flac', size: 64 });
@@ -1102,7 +1149,13 @@ const RTMP = process.env.LIVE_RTMP ?? 'rtmp://127.0.0.1:1935/live';
 const pushRtmp = (key: string, seconds = 60) =>
   spawn(FF, ['-hide_banner', '-loglevel', 'error', '-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100',
     '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-g', '60', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-f', 'flv', `${RTMP}/${key}`], { stdio: 'ignore' });
-const exited = (p: ReturnType<typeof spawn>, ms: number) => new Promise<number | null>((r) => { const t = setTimeout(() => r(null), ms); p.on('exit', (c) => (clearTimeout(t), r(c))); });
+/** Proses berakhir dalam `ms`? Termasuk yang sudah mati sebelum dipanggil: event 'exit'-nya tidak akan terulang. */
+const exited = (p: ReturnType<typeof spawn>, ms: number) =>
+  new Promise<boolean>((r) => {
+    if (p.exitCode !== null || p.signalCode !== null) return r(true);
+    const t = setTimeout(() => r(false), ms);
+    p.once('exit', () => (clearTimeout(t), r(true)));
+  });
 const streamOf = (id: string, token: string | null = null) => call(token, 'GET', `/v1/live/streams/${id}`);
 
 const demoList = await call(null, 'GET', '/v1/live/streams?status=live');
@@ -1155,7 +1208,7 @@ const created = await call(artistTok, 'POST', '/v1/live/studio/streams', { org_i
 check('artis membuat siaran → stream key sekali tampil + URL RTMP', created.status === 201 && /^rave_/.test(created.data?.stream_key) && created.data.stream.status === 'SCHEDULED', created.data);
 const LS = created.data?.stream?.id as string;
 const badPub = pushRtmp('rave_kunci_palsu', 10);
-check('RTMP dengan kunci salah ditolak server', (await exited(badPub, 8000)) !== null, 'publisher tidak diputus');
+check('RTMP dengan kunci salah ditolak server', await exited(badPub, 8000), 'publisher tidak diputus');
 let pub = pushRtmp(created.data?.stream_key, 120);
 const live1 = await until(() => streamOf(LS), (r) => r.data?.status === 'LIVE', 20_000);
 check('publish RTMP → LIVE (ingest rtmp)', live1.data?.status === 'LIVE' && live1.data.ingest === 'rtmp', live1.data?.status);
@@ -1164,7 +1217,7 @@ check('health: transcoder running, segmen & bitrate terukur', health.data?.trans
 const rot = await call(artistTok, 'POST', `/v1/live/studio/streams/${LS}/key`);
 check('rotasi kunci ditolak saat siaran berjalan (409)', rot.status === 409, rot.status);
 const second = pushRtmp(created.data?.stream_key, 10);
-check('publisher kedua untuk stream yang sama ditolak', (await exited(second, 8000)) !== null);
+check('publisher kedua untuk stream yang sama ditolak', await exited(second, 8000));
 pub.kill('SIGKILL');
 const intr = await until(() => streamOf(LS), (r) => r.data?.status === 'INTERRUPTED', 20_000);
 check('publisher putus → INTERRUPTED (bukan langsung berakhir)', intr.data?.status === 'INTERRUPTED', intr.data?.status);
@@ -1208,13 +1261,14 @@ check('sambung ulang dalam masa tunggu → LIVE lagi', back.data?.status === 'LI
   const ovBad = await call(null, 'GET', `/v1/live/overlay/${LS}/alerts?token=salah`);
   check('Saweria: overlay OBS — token benar 200 (hanya penanda), salah 403', ov1.status === 200 && ov1.data?.data?.length === 0 && ovBad.status === 403, [ov1.status, ovBad.status]);
 }
+const pubAlive = pub.exitCode === null && pub.signalCode === null; // tanpa ini, publisher yang mati sendiri tampak seperti diputus server
 const endRes = await call(artistTok, 'POST', `/v1/live/studio/streams/${LS}/end`);
 check('akhiri siaran → ENDED (ended_by_host)', endRes.data?.status === 'ENDED' && endRes.data.ended_reason === 'ended_by_host', endRes.data?.status);
-check('publisher diputus saat siaran diakhiri', (await exited(pub, 10_000)) !== null);
+check('publisher diputus saat siaran diakhiri', pubAlive && (await exited(pub, 10_000)), { pubAlive });
 const pbEnded = await call(null, 'POST', `/v1/live/streams/${LS}/playback`);
 check('playback siaran berakhir → 409 not-live', pbEnded.status === 409, pbEnded.status);
 const again = pushRtmp(created.data?.stream_key, 10);
-check('kunci siaran yang sudah berakhir tidak bisa dipakai lagi', (await exited(again, 8000)) !== null);
+check('kunci siaran yang sudah berakhir tidak bisa dipakai lagi', await exited(again, 8000));
 
 // Ingest browser: potongan WebM (MediaRecorder) berurutan lewat HTTP
 const created2 = await call(artistTok, 'POST', '/v1/live/studio/streams', { org_id: SEED.artists[0].orgId, title: 'E2E Siaran dari Browser', access: 'PUBLIC' });
