@@ -1,6 +1,6 @@
 # ADR-0009: Akses rendisi audio gratis — URL HMAC berjendela (dibulatkan) dari sesi playback, saklar bertahap
 
-- Status: Diusulkan — 2026-12-25 (#166, P0). Desain rave-security; implementasi belum. Beberapa parameter menunggu keputusan pemilik
+- Status: Diterima, tahap 1 (kode) selesai 2026-12-28, mode bawaan `public` (#166, P0). Peralihan `sign`/`enforce` belum. Beberapa parameter menunggu keputusan pemilik
   (lihat "Keputusan pemilik").
 - Konteks: master dan rendisi Premium (AAC 320 / FLAC) hanya bisa diambil lewat URL HMAC berbatas waktu (`signMediaUrl`,
   ADR-0006 "Kontrol akses media"). Rendisi **gratis** (AAC 64 `<id>.low.m4a`, AAC 160 `<id>.normal.m4a`) masuk daftar putih publik
@@ -74,7 +74,7 @@ memindahkan seluruh bandwidth audio ke proses Node pada VPS bersama; tetap dipak
 
 ### Format token
 - Tetap format sekarang: `/v1/catalog/media/<file>?exp=<detik-unix>&sig=<base64url>` dengan
-  `sig = HMAC-SHA256(K, "media:" + path + ":" + exp)`; `path` = path tanpa query. Tidak ada field baru → `verifyMediaSig` dan
+  `sig = HMAC-SHA256(K, "media:" + path + ":" + exp)`; `path` = path tanpa query. Tidak ada field baru → verifikator dan
   rute catalog tidak berubah bentuk; master/Premium/rendisi gratis memakai satu verifikator.
 - Tanda tangan mengikat **path utuh** (nama berkas + kualitas), jadi tidak bisa dipakai untuk berkas lain atau kualitas lebih tinggi.
 - Tidak mengikat user/IP (sengaja, demi cache); keterikatan pada pengguna ada di sesi playback yang menerbitkannya (butuh login untuk
@@ -91,20 +91,21 @@ memindahkan seluruh bandwidth audio ke proses Node pada VPS bersama; tetap dipak
 - Premium/master tetap memakai TTL sesi apa adanya (tanpa pembulatan) seperti sekarang; boleh diseragamkan belakangan.
 
 ### Batas atas, toleransi jam, rotasi kunci
-- `verifyMediaSig` menolak `exp > now + MEDIA_SIG_MAX_TTL_S` (bawaan 2 hari; mencakup unduhan offline 6 jam dan episode panjang +
+- `checkMediaSig` menolak `exp > now + MAX_TTL_SEC` (bawaan 2 hari; mencakup unduhan offline 6 jam dan episode panjang +
   jendela). Ini pagar terhadap bug penanda tangan yang menerbitkan tautan berumur sangat panjang.
-- Toleransi jam `MEDIA_SIG_LEEWAY_S` = 60 dtk di sisi verifikasi (penanda tangan playback dan verifikator catalog bisa berada di host
+- Toleransi jam `LEEWAY_SEC` = 60 dtk di sisi verifikasi (penanda tangan playback dan verifikator catalog bisa berada di host
   berbeda kelak). Saat ini satu host, jadi skew praktis nol.
-- Rotasi kunci: tambah `MEDIA_SIGNING_SECRET_PREVIOUS` (opsional). Penanda tangan selalu memakai kunci aktif; verifikator mencoba
-  aktif lalu sebelumnya (2 HMAC, perbandingan waktu-konstan). Prosedur: set PREVIOUS = kunci lama, ganti kunci aktif, tunggu ≥
-  `MEDIA_SIG_MAX_TTL_S`, hapus PREVIOUS. Rotasi darurat (kunci bocor): ganti tanpa PREVIOUS; klien pulih sendiri lewat sesi baru
-  (mekanisme `recoveries` di ketiga klien). Kunci rendisi gratis **sama** dengan master/Premium; pemisahan domain sudah ada lewat
+- Rotasi kunci: ganti `MEDIA_SIGNING_SECRET`; klien pulih sendiri lewat sesi baru (mekanisme `recoveries` di ketiga klien). Kunci lama
+  sebagai cadangan verifikasi (`_PREVIOUS`) dibatalkan 2026-12-28: tautan kontrak, overlay OBS, dan berhenti langganan memakai kunci
+  yang sama dan tetap putus, jadi manfaatnya kecil. Kunci rendisi gratis **sama** dengan master/Premium; pemisahan domain sudah ada lewat
   prefiks `media:` (berbeda dari tanda tangan sesi `<sesi>.<exp>` di `util.ts`). `MEDIA_SIGNING_SECRET` wajib diganti dari bawaan dev
   di produksi (sudah dicek `config.ts:61`).
 
 ### Cache-Control & cache bersama
-- Rendisi gratis bertanda tangan: `Cache-Control: public, max-age=R, s-maxage=R` dengan `R = exp - now` (dibatasi ≥ 0). Salinan di
+- Rendisi gratis bertanda tangan: `Cache-Control: public, max-age=R` dengan `R = exp - now` (dibatasi ≥ 0). Salinan di
   cache bersama kedaluwarsa **bersamaan** dengan tokennya, sehingga cache tidak memperpanjang umur tautan. Tanpa `immutable`.
+  Permintaan tanpa tanda tangan hanya `max-age=3600` di semua mode: bila platform mati saat catalog start, saklar sesaat terbaca
+  `public`, dan salinannya tidak boleh menetap 1 tahun di cache bersama.
 - Master/Premium tetap `private, max-age=3600` (tidak berubah).
 - Kunci cache Cloudflare (level standar) memuat query string, jadi URL berjendela = satu entri per berkas per jendela. **Tidak**
   memakai "abaikan query string" untuk `/v1/catalog/media/*`: itu akan menyajikan berkas ke permintaan tanpa token.
@@ -153,7 +154,7 @@ memindahkan seluruh bandwidth audio ke proses Node pada VPS bersama; tetap dipak
 
 ## Rollout bertahap & rollback
 
-1. **Kode** (mode bawaan `public`, tidak ada perubahan perilaku): penanda tangan berjendela, `MEDIA_SIGNING_SECRET_PREVIOUS`, batas
+1. **Kode** (mode bawaan `public`, tidak ada perubahan perilaku): penanda tangan berjendela, batas
    atas `exp`, toleransi jam, mode di `isPublicMediaFile`, Cache-Control `R`, metrik. Deploy.
 2. **`sign`** di staging/prod-local → e2e + uji manual desktop/mobile (putar, seek, jeda lama, iklan, unduh offline). Lalu produksi
    demo; pantau `unsigned` dan galat playback ≥ 48 jam.
@@ -165,7 +166,7 @@ memindahkan seluruh bandwidth audio ke proses Node pada VPS bersama; tetap dipak
 
 ## Rencana tes
 - **Unit (service-kit)**: `exp` jatuh di batas jendela dan ≥ `now + minTtl`; dua tanda tangan dalam jendela sama → URL identik;
-  verifikasi kunci aktif & PREVIOUS, tolak kedaluwarsa, tolak `exp` di atas batas, toleransi 60 dtk, path berbeda/kualitas lain ditolak;
+  verifikasi kunci, tolak kedaluwarsa, tolak `exp` di atas batas, toleransi 60 dtk, path berbeda/kualitas lain ditolak;
   `isPublicMediaFile` per mode (gambar, `.ad.*`, demo tetap publik di `enforce`).
 - **Unit (catalog route)**: `enforce` → rendisi gratis tanpa/rusak/kedaluwarsa tanda tangan = 403, bertanda tangan = 200/206 dengan
   `max-age` ≤ sisa berlaku; `sign` → tanpa tanda tangan tetap 200 + metrik; jalur bucket s3 (`routes.ts:315-337`) memverifikasi
@@ -186,7 +187,7 @@ memindahkan seluruh bandwidth audio ke proses Node pada VPS bersama; tetap dipak
 
 ## Konsekuensi
 - (+) Tautan rendisi gratis tidak lagi permanen; setiap pemutaran penuh berawal dari sesi playback milik pengguna yang login.
-- (+) Satu mekanisme tanda tangan untuk semua audio; rotasi kunci kini bisa tanpa memutus sesi.
+- (+) Satu mekanisme tanda tangan untuk semua audio; rotasi kunci memutus sesi putar sesaat (pulih otomatis).
 - (-) Hit cache bersama per jendela, bukan per tahun; byte origin sedikit naik (diukur lewat metrik sebelum `enforce`).
 - (-) Risiko sisa: tautan bisa dibagikan selama ≤ TTL sesi + 1 jendela; *stream ripping* oleh pengguna sah tetap mungkin. Ditutup di
   tahap "ketat" (HLS terenkripsi/DRM, token terikat pengguna, CDN dengan validasi token) — ADR terpisah.
