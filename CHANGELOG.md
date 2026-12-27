@@ -16,10 +16,13 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ### Chore
 
+- **E2E live: cek "publisher diputus" tidak lagi gagal palsu saat mesin lambat:** `exited()` kini mengenali proses ffmpeg yang sudah berakhir sebelum listener dipasang, dan cek memastikan publisher masih hidup sebelum siaran diakhiri.
 - **Backup off-site: volume `invoices` dipasang di `/invoices` (bukan mount bersarang di `/data/invoices`):** mount bersarang di dalam volume `storage` `:ro` butuh folder mountpoint manual (rapuh di instalasi baru). `offsite.sh` kini menyinkronkan `/invoices` ke `storage/current/invoices` (tujuan, `_trash/<stempel>/invoices/`, penjaga sumber-kosong, `--max-delete` dan pemulihan tidak berubah); sinkron storage mengecualikan `/invoices/**`. `backup-drill.sh` ikut menguji invoice. Folder kosong `invoices/` di volume storage aman dibiarkan/dihapus.
 - **Domain final `rave.dijiwa.web.id`:** sisa rujukan domain lama `rave.danantrex.my.id` di docs (GO-LIVE-VPS, DEPLOY-NEXT, DEPLOYMENT), contoh `RAVE_STATUS_URL` di workflow uptime, dan komentar HSTS nginx diganti ke domain final (hanya teks/komentar; tanpa perubahan perilaku). HSTS tetap 30 hari tanpa `includeSubDomains`/`preload`. Nilai nyata produksi tetap lewat env.
 
 ### Fitur
+
+- **Akses rendisi audio gratis bisa ditutup bertahap (backend, ADR-0009, Refs #166):** saklar Super Admin `streaming.free_rendition_access` (`public` bawaan → `sign` → `enforce`) dan `streaming.free_url_window_seconds`. Sesi playback menerbitkan URL AAC 64/160 bertanda tangan yang dibulatkan per jendela (ramah cache); verifikasi media kini punya batas umur 2 hari dan toleransi jam 60 dtk; rendisi gratis tanpa tanda tangan di-cache maksimal 1 jam (dulu 1 tahun); metrik `rave_media_requests_total{class,auth}`. Mode bawaan tidak mengubah perilaku pemutaran.
 
 - **Storage: kartu Invoice & Kontrak (Refs #38):** Infrastruktur → Storage kini menampilkan invoice PDF (statistik dari finance lewat `/internal/invoices/stats`, token service saja; dihitung dari metadata DB sehingga sama untuk driver local/s3) dan kontrak PDF booking (agregat direktori). Keduanya `browsable: false`: tidak dapat dijelajah, diunduh, atau dihapus dari tab Berkas (403); finance tak terjangkau → kartu "tidak terjangkau".
 
