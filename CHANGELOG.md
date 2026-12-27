@@ -5,6 +5,11 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ## [Unreleased]
 
+### Keamanan
+
+- **Akses baca admin mengikuti izin peran:** admin tidak lagi bisa membaca booking/kontrak, order tiket, event & pendapatan org, detail org, dan analitik artis hanya karena berperan `admin`; perlu izin terkait di Peran & Akses (tabel di docs/API.md). Playlist privat hanya untuk pemiliknya.
+- **Anggota yang dikeluarkan dari org langsung kehilangan akses wallet org dan paket check-in** (sebelumnya sampai token akses habis, ≤ 15 menit): keanggotaan dibaca ulang dari IAM.
+
 ### UX
 
 - **Dasbor fan: quick win audit UI/UX 2026-12-25 (F-1, F-3, F-6, F-10, F-15, F-16, F-19, F-21):** banner pembaruan S&K kini strip dalam alur layout (di atas PlayerBar di desktop, di antara mini-player dan navigasi bawah di ponsel) sehingga tidak lagi menutupi nav/pemutar; area sentuh 44x44 px untuk tombol header, ikon aksi Playlist/Album, dan panah Shelf (ukuran visual tetap), tombol hapus Playlist dipisah dari ikon edit; `DarkError` tidak menampilkan pesan mentah server (hanya `detail` 4xx / teks ramah ID-EN, offline dibedakan) dengan tombol coba lagi 48 px; `Shelf` tidak lagi mengukur ulang tiap render; `FanLayout` memakai selector Zustand sempit; `release_date` kosong tidak lagi menghasilkan "Invalid Date"/"undefined ·"; label panah Shelf dan teks loader boot lewat locales ID/EN; kartu Disukai & Hasil Teratas bisa difokus keyboard dan tombol putar terlihat saat fokus/layar sentuh.

@@ -12,6 +12,7 @@ import {
   notFound,
   publicJwks,
   publish,
+  hasPermission,
   requireAuth,
   sendEmail,
   sendWhatsApp,
@@ -633,13 +634,13 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const { id } = req.params as { id: string };
       const o = await db.one(`SELECT * FROM orgs WHERE id = $1`, [id]);
       if (!o) throw notFound('Organisasi');
-      const isAdmin = req.user!.roles.includes('admin');
+      const viewer = hasPermission(req.user, 'users.view');
       const role = await dbOrgRole(pool, id, req.user!.sub);
       const managed = await db.one(
         `SELECT 1 FROM management_artists ma JOIN memberships m ON m.org_id = ma.management_org_id WHERE ma.artist_org_id = $1 AND m.user_id = $2`,
         [id, req.user!.sub],
       );
-      if (!isAdmin && !role && !managed) throw forbidden('Bukan anggota organisasi ini');
+      if (!viewer && !role && !managed) throw forbidden('Bukan anggota organisasi ini');
       const members = await db.query(
         `SELECT u.id AS user_id, u.display_name, u.email, m.role, m.created_at FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 ORDER BY m.created_at`,
         [id],

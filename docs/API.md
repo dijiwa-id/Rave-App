@@ -65,7 +65,7 @@ Endpoint internal antar-service memakai prefix `/internal/...` (TIDAK diekspos g
 | `GET /v1/me/devices` | ✓ | | `{ data: Device[], limit, active }` — perangkat unduhan offline aktif (§12) |
 | `POST /v1/me/devices` | ✓ | `{ platform: "desktop"\|"android"\|"ios"\|"web", name (1–80), public_key, app_version? }` | `201 Device` baru · `200 Device` kunci sama sudah terdaftar (upsert) · `403 offline_disabled` / `rollout_not_included` / `premium_required` / `tier_not_allowed` / `account_suspended` (hak unduhan sama dengan penerbitan lisensi) · `403 device_revoked` `{ retry_after_s }` kunci ini baru dicabut (< `download.device_reregister_block_days`) · `409 device_limit` `{ limit, devices: Device[] }` · `422 invalid_public_key` · `429 device_rate_limited` `{ retry_after_s }` > `download.devices_per_day` pendaftaran baru / 24 jam (§12) |
 | `DELETE /v1/me/devices/:id` | ✓ pemilik | | `Device` (dengan `revoked_at`; idempoten) — milik orang lain `404`. Semua lisensi offline perangkat dicabut |
-| `GET /v1/orgs/:id` | anggota | | `Org & { members: Member[] }` |
+| `GET /v1/orgs/:id` | anggota / izin `users.view` | | `Org & { members: Member[] }` |
 | `POST /v1/orgs/:id/members` | OWNER/ADMIN | `{ email, role: "ADMIN"\|"FINANCE"\|"MEMBER"\|"VIEWER" }` | `Member` |
 | `POST /v1/orgs/:id/manage-artist` | MANAGEMENT OWNER | `{ artist_org_id }` | relasi manajemen↔artis |
 | `POST /v1/waitlist` | – | `{ email, name?, segment:"fan"\|"artist"\|"management"\|"label"\|"promotor", city?, consent_marketing: bool, referral_code? }` | `{ position, referral_code }` |
@@ -270,7 +270,7 @@ Audit: `podcast.show.create|update|delete|hide|unhide`, `podcast.episode.create|
 | `GET /v1/playback/stream/:sessionId` | – (URL bertanda tangan `?exp&sig`) | | 302 ke sumber media |
 | `POST /v1/events/play` | opsional | `{ events: { session_id, track_id?, episode_id?, type: "start"\|"progress"\|"complete"\|"skip", position_ms, played_ms, at }[] }` | `{ accepted: n, qualified: n }` (qualified ≥ 30 dtk → event `playback.stream.qualified`) |
 | `POST /v1/events/offline-plays` | ✓ | putar dari unduhan offline (Premium) — lihat §12 | `{ results: { seq, status: "accepted"\|"duplicate"\|"rejected" }[] }` |
-| `GET /v1/analytics/artists/:artistId/summary` | pemilik/admin | `days=28` | `ArtistAnalytics` |
+| `GET /v1/analytics/artists/:artistId/summary` | pemilik / izin `users.view` | `days=28` | `ArtistAnalytics` |
 | `GET /v1/analytics/artists/:artistId/export.csv` | pemilik/admin | `days` | CSV |
 
 ```ts
@@ -379,7 +379,7 @@ Satu aturan pusat (`canActForArtist` / `assertActForArtist` / `managedArtistIds(
 | `POST /v1/finance/invoices/:id/simulate-pay` | pemilik (**dev sandbox**) **Idempotency-Key** | `{ method: "VA"\|"QRIS"\|"EWALLET"\|"CARD" }` | `Invoice` (memanggil webhook PG bertanda tangan HMAC) |
 | `POST /v1/webhooks/pg/:provider` | PG (HMAC `x-pg-signature`) | `{ event_id, intent_id, status: "PAID"\|"FAILED", amount, paid_at }` | `{ ok }` idempoten per `event_id` |
 | `GET /v1/finance/escrow/:referenceId` | pihak terkait | | `EscrowStatus` |
-| `GET /v1/finance/wallets/:partyId` | anggota org/user | | `Wallet` (+`bank_account?: { bank, number_masked, holder, review_status, review_reason, reviewed_at }`; `payouts[].bank_review`) |
+| `GET /v1/finance/wallets/:partyId` | anggota org (keanggotaan dibaca ulang dari IAM; IAM mati → 503) / user / izin `finance.view` | | `Wallet` (+`bank_account?: { bank, number_masked, holder, review_status, review_reason, reviewed_at }`; `payouts[].bank_review`) |
 | `POST /v1/finance/payouts` | OWNER/FINANCE **Idempotency-Key** | `{ party_id, amount, bank_account: { bank, number, holder } }` | `Payout` (+`bank_review`: `matched`\|`approved`\|`legacy`\|`needs_review` ⇒ payout dibuat tetapi **ditahan**: approve/reveal/complete → 409, job melewati). Rekening `rejected` → **422**. Nama pemilik rekening dicocokkan dengan nama KYC (gelar di ujung nama, tanda baca & urutan diabaikan); rekening org selalu `needs_review` |
 | `GET /v1/admin/finance/bank-accounts` | izin `finance.view`\|`finance.payout` | `status?` (`needs_review` bawaan) | `{ data: { party_id, bank, number (tersamar), holder, version, review_status, review_reason: "name_mismatch"\|"organization"\|"kyc_name_unavailable", kyc_name (hanya `finance.payout`; tiap daftar dicatat di audit), open_payouts, ... }[] }` |
 | `POST /v1/admin/finance/bank-accounts/:partyId/decision` | izin `finance.payout` (tidak boleh rekening milik sendiri/orgnya) | `{ decision: "approve"\|"reject", version, note? }` (`note` ≥5 karakter bila reject) | `{ party_id, review_status, payouts_affected }`; `version` basi / sudah diputus → 409. Payout tertahan untuk rekening yang ditolak dibatalkan manual lewat `/payouts/:id/reject` |
@@ -600,7 +600,7 @@ Izin baru: **`membership.verify`** (area Pengguna) — Super Admin otomatis; per
 
 > **Persetujuan line-up (B3b, #12):** `artist_ids` pada `POST`/`PATCH` event adalah daftar yang *diminta*. Artis yang dikelola pembuat langsung masuk; selebihnya `PENDING` sampai artis/manajemen menyetujui (event `ticketing.event.artist_requested` → notifikasi ke pengelola artis). `EventDetail.artists`, filter `artist_id`, dan notifikasi follower hanya memuat artis yang **sudah menyetujui**. Menghapus artis dari daftar membatalkan permintaannya; menambahkan kembali setelah ditolak = permintaan baru. Event yang sudah ada sebelum migrasi `007_artist_consent` menganggap line-up-nya sudah disetujui.
 | `POST /v1/ticketing/orders` | ✓ **Idempotency-Key** | `{ event_id, items: { ticket_type_id, quantity }[] }` | `{ order: Order, invoice: Invoice \| null }` — kuota ditahan 10 menit, atomik (tanpa oversell). Order **gratis** (total Rp 0): `order.status = "PAID"`, tiket langsung terbit, `invoice: null` (tanpa pembayaran) |
-| `GET /v1/ticketing/orders/:id` | pemilik | | `Order` |
+| `GET /v1/ticketing/orders/:id` | pemilik / izin `finance.view` | | `Order` |
 | `POST /v1/ticketing/events/:id/queue` | ✓ | | `QueueState` — gabung antrean ruang tunggu, idempoten per akun (akun ditangguhkan 403; event tak dikenal 404; event bukan PUBLISHED → 404; event sudah dimulai → 422; ruang tunggu tak aktif → `status: 'inactive'` tanpa baris). Bucket rate limit `tix` |
 | `GET /v1/ticketing/events/:id/queue` | ✓ | | `QueueState { status: 'waiting'\|'admitted'\|'expired'\|'sold_out'\|'inactive'\|'not_joined', position: number\|null, retry_after_s: number, admitted_until: ISO\|null }` — `position` persis ≤ 1.000, di atasnya estimasi (kelipatan 100); poll tiap `retry_after_s` (5–30 dtk; ≥ 15 bila posisi > 5.000). Event bukan PUBLISHED → 404. Bucket umum |
 | `GET /v1/admin/ticketing/events` | admin (`ticketing.manage`) | `q?, scope?: 'upcoming'\|'all' (bawaan upcoming = PUBLISHED & belum lewat), limit? (1–100, bawaan 20), cursor?` | `{ data: { id, slug, title, org_id, starts_at, status, total_quota, sold, reserved, waiting_room, waiting_room_active, queue_waiting }[], next_cursor }` — urut `starts_at` terdekat; `queue_waiting` = entri belum diizinkan. Nama penyelenggara tidak tersedia di ticketing (hanya `org_id`) |
@@ -711,6 +711,8 @@ Peran: klaim JWT `roles` memuat `superadmin` (dan `admin`) untuk Super Admin; `a
 Seluruh `/v1/admin/platform/*` (baca maupun tulis; kecuali `/v1/admin/platform/news*` yang memakai izin `news.publish`) dan `GET /v1/admin/iam/admins` **khusus Super Admin** (`requireSuperAdmin`); admin lain mendapat `403`. Semua perubahan tercatat di audit log.
 
 **Peran & Akses (izin back office).** Endpoint back office lain dijaga `requirePermission(<izin>)` (service-kit). Matriks peran → izin disimpan sebagai pengaturan `access.role.<PERAN>` (grup `access`, daftar dengan pilihan tetap) sehingga berlaku seketika tanpa login ulang; Super Admin selalu memegang semua izin, akun non-admin tidak memegang izin apa pun. `GET /v1/me` mengembalikan `admin_permissions` (izin efektif) untuk menu web.
+
+Admin **membaca** data milik orang lain lewat endpoint pengguna juga per izin (`staffCan`), bukan sekadar peran `admin`: booking & kontrak `dispute.resolve`; order tiket `finance.view`; event org & draf `ticketing.manage`; org & analitik artis `users.view`. Playlist privat hanya untuk pemiliknya.
 
 | Izin | Endpoint | Default peran |
 |---|---|---|
