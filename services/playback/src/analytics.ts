@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { kSafe } from '@rave/domain';
-import { callService, forbidden, isAdmin, managedArtistIds, requireAuth, settings, unauthorized, z, type Db, type Job, type ServiceContext } from '@rave/service-kit';
+import { callService, forbidden, managedArtistIds, requireAuth, settings, staffCan, unauthorized, z, type Db, type Job, type ServiceContext } from '@rave/service-kit';
 import { todayWib, UNKNOWN } from './util.js';
 
 const OTHERS = 'Lainnya';
@@ -203,7 +203,7 @@ export async function analyticsRoutes(app: FastifyInstance, ctx: ServiceContext)
   app.register(async (s) => {
     s.addHook('preHandler', requireAuth);
     const assertArtist = (req: any, artistId: string) => {
-      if (!isAdmin(req.user) && !managedArtistIds(req.user).includes(artistId)) throw forbidden('Anda tidak mengelola artis ini');
+      if (!staffCan(req.user, 'users.view') && !managedArtistIds(req.user).includes(artistId)) throw forbidden('Anda tidak mengelola artis ini');
     };
 
     // REQ-STU-03: analitik artis (data agregat; diperbarui real-time untuk hari ini).

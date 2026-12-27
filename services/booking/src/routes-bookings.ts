@@ -15,7 +15,7 @@ import {
   conflict,
   forbidden,
   idempotent,
-  isAdmin,
+  staffCan,
   managedArtistIds,
   notFound,
   publish,
@@ -258,7 +258,7 @@ export async function bookingRoutes(app: FastifyInstance, { db }: ServiceContext
       params.push(v);
       where.push(sql.replace('$?', `$${params.length}`));
     };
-    if (!isAdmin(u)) {
+    if (!staffCan(u, 'dispute.resolve')) {
       const artistIds = managedArtistIds(u);
       const orgIds = u.orgs.filter((o) => o.type === 'PROMOTOR').map((o) => o.id);
       if (q.side === 'artist') add('b.artist_id = ANY($?)', q.artist_id ? artistIds.filter((x) => x === q.artist_id) : artistIds);

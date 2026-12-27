@@ -14,6 +14,11 @@ export function hasPermission(u: AuthUser | null | undefined, perm: AdminPermiss
   return adminPermissions(u.admin_role ?? 'OPS', (k) => settings.get(k)).includes(perm);
 }
 
+/** Baca lintas-kepemilikan di endpoint pengguna: token service, atau admin yang perannya memegang `perm` (bukan sekadar `isAdmin`). */
+export function staffCan(u: AuthUser | null | undefined, perm: AdminPermission): boolean {
+  return !!u?.roles.includes('service') || hasPermission(u, perm);
+}
+
 /** preHandler: admin dengan izin `perm` (atau token service antar-service). */
 /** Izin back office; array = cukup salah satu (mis. melihat ATAU memutuskan antrean). */
 export function requirePermission(perm: AdminPermission | AdminPermission[]) {

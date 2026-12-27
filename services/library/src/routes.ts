@@ -55,7 +55,7 @@ export async function routes(app: FastifyInstance, { db, log }: ServiceContext) 
   function canView(p: any, req: FastifyRequest) {
     if (p.is_editorial) return p.published !== false || hasPermission(req.user, 'library.curate');
     if (p.visibility !== 'PRIVATE') return true;
-    return req.user?.sub === p.owner_id || req.user?.roles.includes('admin');
+    return req.user?.sub === p.owner_id;
   }
 
   // ---------- Publik ----------
