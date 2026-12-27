@@ -10,6 +10,7 @@ import {
   decryptField,
   forbidden,
   hasPermission,
+  staffCan,
   HttpError,
   idempotent,
   managedArtistIds,
@@ -62,7 +63,7 @@ const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 const orgIds = (u: AuthUser) => u.orgs.map((o) => o.id);
 
 /** Membaca data keuangan pihak lain: token service atau admin dengan izin finance.view (bukan sekadar admin). */
-const financeViewer = (u: AuthUser) => u.roles.includes('service') || hasPermission(u, 'finance.view');
+const financeViewer = (u: AuthUser) => staffCan(u, 'finance.view');
 
 function canSeeHold(u: AuthUser, h: any): boolean {
   if (financeViewer(u)) return true;
@@ -336,7 +337,10 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
 
     s.get('/v1/finance/wallets/:partyId', async (req) => {
       const { partyId } = req.params as { partyId: string };
-      if (!canSeeWallet(req.user!, partyId)) throw forbidden('Bukan wallet Anda');
+      const u = req.user!;
+      // Wallet org: keanggotaan dibaca ulang dari IAM (token bisa basi ≤ 15 mnt setelah anggota dikeluarkan).
+      const seen = canSeeWallet(u, partyId) && (u.sub === partyId || financeViewer(u) || canSeeWallet(await freshAuthUser('finance', u), partyId));
+      if (!seen) throw forbidden('Bukan wallet Anda');
       const balances = await walletBalances(db, partyId);
       const tx = await db.query(
         `SELECT e.id, split_part(e.account, ':', 4) AS source, CASE e.side WHEN 'CREDIT' THEN e.amount ELSE -e.amount END AS amount,

@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { commissionFor, type CommissionPolicy } from '@rave/domain';
-import { assertActForArtist, canActForArtist, config, forbidden, isAdmin, orgRoleAllows, settings, type ArtistAction, type AuthUser } from '@rave/service-kit';
+import { assertActForArtist, canActForArtist, config, forbidden, orgRoleAllows, settings, staffCan, type ArtistAction, type AuthUser } from '@rave/service-kit';
 
 // Kolom DATE dikembalikan sebagai string 'YYYY-MM-DD' (bukan Date lokal yang bergeser zona).
 pg.types.setTypeParser(1082, (v) => v);
@@ -147,7 +147,7 @@ export function partyOf(u: AuthUser | null, b: Pick<BookingRow, 'artist_id' | 'p
   // Anggota org promotor booking ini diputuskan di sini saja: peran kurang → null (tidak jatuh ke management/admin lewat klaim lain).
   if (isPromotorMember(u, b.promotor_org_id)) return canActForPromotor(u, b.promotor_org_id, action) ? 'promotor' : null;
   if (canActForArtist(u, b.artist_id, action)) return 'management';
-  if (isAdmin(u)) return 'admin';
+  if (staffCan(u, 'dispute.resolve')) return 'admin';
   return null;
 }
 /** `action` default 'write' (aksi mengubah); pakai 'read' untuk GET. Pihak artis/manajemen berperan VIEWER/FINANCE ditolak menulis. */

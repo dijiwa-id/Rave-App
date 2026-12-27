@@ -757,7 +757,7 @@ for (const role of CONFIGURABLE_ADMIN_ROLES)
     type: 'list',
     default: DEFAULT_ROLE_PERMISSIONS[role],
     options: ADMIN_PERMISSION_KEYS.map((k) => ({ value: k, label: ADMIN_PERMISSIONS[k].label })),
-    consumers: ['iam', 'catalog', 'library', 'booking', 'finance', 'ticketing', 'live', 'ads', 'platform', 'web'],
+    consumers: ['iam', 'catalog', 'playback', 'library', 'booking', 'finance', 'ticketing', 'live', 'ads', 'platform', 'web'],
     dangerous: true,
   });
 

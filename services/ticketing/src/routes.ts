@@ -15,7 +15,8 @@ import {
   callService,
   forbidden,
   HttpError,
-  isAdmin,
+  freshAuthUser,
+  staffCan,
   notFound,
   publish,
   requireAuth,
@@ -88,13 +89,13 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
    * mengubah, menerbitkan, dan check-in hanya anggota (audit go-live A1).
    */
   function assertStaff(req: FastifyRequest, e: any, readOnly = false) {
-    if (readOnly && isAdmin(req.user)) return;
+    if (readOnly && staffCan(req.user, 'ticketing.manage')) return;
     assertOrg(req.user, e.org_id);
   }
   /** Admin atau anggota org pemilik event → boleh melihat mode ruang tunggu (bukan info publik). */
   function isStaffOf(req: FastifyRequest, e: any) {
     if (!req.user) return false;
-    if (isAdmin(req.user)) return true;
+    if (staffCan(req.user, 'ticketing.manage')) return true;
     try {
       assertOrg(req.user, e.org_id);
       return true;
@@ -163,7 +164,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
     // ---- Promotor: kelola event ----
     a.get('/v1/ticketing/orgs/:orgId/events', async (req) => {
       const { orgId } = req.params as { orgId: string };
-      if (!isAdmin(req.user)) assertOrg(req.user, orgId);
+      if (!staffCan(req.user, 'ticketing.manage')) assertOrg(req.user, orgId);
       const rows = await db.query(
         `${SUMMARY_SQL} WHERE e.org_id = $1 ORDER BY e.starts_at DESC`,
         [orgId],
@@ -648,7 +649,7 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
 
     a.get('/v1/ticketing/orders/:id', async (req) => {
       const o = await db.one(`SELECT * FROM orders WHERE id = $1`, [(req.params as any).id]);
-      if (!o || (o.user_id !== req.user!.sub && !isAdmin(req.user))) throw notFound('Order');
+      if (!o || (o.user_id !== req.user!.sub && !staffCan(req.user, 'finance.view'))) throw notFound('Order');
       return orderOut(pool, o);
     });
 
@@ -778,6 +779,8 @@ export async function routes(app: FastifyInstance, { db }: ServiceContext) {
       const e = await findEvent((req.params as any).id);
       if (!e) throw notFound('Event');
       assertStaff(req, e);
+      // Nama pemegang & kunci gerbang seluruh tiket: keanggotaan dibaca ulang dari IAM (token bisa basi ≤ 15 mnt setelah dikeluarkan).
+      assertOrg(await freshAuthUser('ticketing', req.user!), e.org_id);
       if (e.status !== 'PUBLISHED') throw conflict(`Event berstatus ${e.status}`);
       const rows = (
         await db.query(
