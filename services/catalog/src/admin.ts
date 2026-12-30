@@ -6,7 +6,7 @@ import { open as fsOpen } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureLocal, imageSize, UPLOAD_DIR } from './storage.js';
 import { requestLossless } from './audio.js';
-import { loudnessGain } from '@rave/domain/audio-qc';
+import { loudnessGain, renditionGains } from '@rave/domain/audio-qc';
 import { queueReleaseSpectra } from './spectrum.js';
 import { publishOfflineRevoked } from './offline.js';
 
@@ -506,7 +506,10 @@ export async function adminRoutes(app: FastifyInstance, { db }: ServiceContext) 
       // Gain normalisasi dari pengukuran EBU R128 (bila ada) memakai target terkini di pengaturan; selain itu nilai tersimpan (seed/lama).
       const lm = t.audio_meta?.loudness;
       if (lm && Number.isFinite(Number(lm.integrated_lufs))) {
-        t.loudness_gain_db = loudnessGain(lm, settings.num('transcoding.loudness_target_lufs'), settings.num('transcoding.true_peak_dbtp'));
+        const target = settings.num('transcoding.loudness_target_lufs');
+        const tpLimit = settings.num('transcoding.true_peak_dbtp');
+        t.loudness_gain_db = loudnessGain(lm, target, tpLimit);
+        t.rendition_gains_db = renditionGains(lm, t.renditions, target, tpLimit);
       }
       return t;
     });

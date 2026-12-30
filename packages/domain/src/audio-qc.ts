@@ -2,6 +2,7 @@
 // bit-depth efektif, dan estimasi egress per kualitas. Pengukuran mentah (ffmpeg) dilakukan catalog; keputusan ada di sini
 // agar bisa diuji unit. Tujuan ekonomi: tidak menyimpan/mengirim resolusi "palsu" (hi-res yang sebenarnya CD, atau lossy yang
 // dibungkus FLAC) dan menormalkan kenyaringan tanpa mengubah sampel.
+import type { RenditionQuality, Renditions } from './audio.js';
 import { fft } from './spectrum.js';
 
 export const QC_VERSION = 1;
@@ -66,6 +67,18 @@ export function loudnessGain(
   if (g > 0) g = tp == null ? 0 : Math.min(g, maxBoost, limit - tp);
   g = Math.max(maxCut, g);
   return Math.round(g * 100) / 100 || 0;
+}
+
+/** Gain per rendisi: penguatan dibatasi true peak rendisi itu sendiri. Terukur gagal (null) → tanpa penguatan; belum diukur → puncak master. */
+export function renditionGains(
+  m: Pick<LoudnessMeasure, 'integrated_lufs' | 'true_peak_dbtp'>,
+  renditions: Renditions,
+  targetLufs?: number,
+  tpLimit?: number,
+): Partial<Record<RenditionQuality, number>> {
+  return Object.fromEntries(
+    Object.entries(renditions).map(([q, r]) => [q, loudnessGain(m, targetLufs, tpLimit, undefined, undefined, r.true_peak_dbtp === null ? Number.NaN : r.true_peak_dbtp)]),
+  );
 }
 
 // ───────────────────────── Bandwidth & jejak upsampling ─────────────────────────

@@ -77,7 +77,10 @@ describe.skipIf(!PG_URL)('catalog: transcode + QC (Postgres & ffmpeg asli)', () 
     expect(r.audio_meta.effective_sample_rate).toBeLessThanOrEqual(48_000);
     expect(Number.isFinite(r.audio_meta.loudness.integrated_lufs)).toBe(true);
     expect(Object.keys(r.renditions).sort()).toEqual(['high', 'low', 'normal']);
-    for (const q of Object.values<any>(r.renditions)) expect(existsSync(join(DIR, q.url.split('/').pop()))).toBe(true);
+    for (const q of Object.values<any>(r.renditions)) {
+      expect(existsSync(join(DIR, q.url.split('/').pop()))).toBe(true);
+      expect(Number.isFinite(q.true_peak_dbtp)).toBe(true);
+    }
   }, 120_000);
 
   it('lossless on-demand dibuat pada resolusi efektif (≤ 16/44,1 sesuai plafon default), bukan 24/96', async () => {
@@ -105,5 +108,22 @@ describe.skipIf(!PG_URL)('catalog: transcode + QC (Postgres & ffmpeg asli)', () 
     await mod.qcBackfillJob.run({ db, log } as any);
     expect((await row(U3)).audio_meta.qc.flags).toContain('analysis_partial');
     await mod.qcBackfillJob.run({ db, log } as any); // tidak ada lagi yang perlu dianalisis → tanpa galat
+  }, 120_000);
+
+  it('backfill true peak: hanya mengisi yang belum diukur, berkas hilang → null dan tidak diulang', async () => {
+    const before = (await row(U1)).renditions;
+    await pool.query(
+      `UPDATE uploads SET renditions = (renditions #- '{low,true_peak_dbtp}' #- '{normal,true_peak_dbtp}') || '{"high":{"url":"/v1/catalog/media/tidak-ada.high.m4a","codec_label":"AAC 320"}}' WHERE id=$1`,
+      [U1],
+    );
+    await mod.renditionPeakBackfillJob.run({ db, log } as any);
+    const r = (await row(U1)).renditions;
+    expect(r.low).toEqual(before.low);
+    expect(r.normal).toEqual(before.normal);
+    expect(r.lossless).toEqual(before.lossless);
+    expect(r.high).toEqual({ url: '/v1/catalog/media/tidak-ada.high.m4a', codec_label: 'AAC 320', true_peak_dbtp: null });
+    const logged: unknown[] = [];
+    await mod.renditionPeakBackfillJob.run({ db, log: { ...log, info: (o: unknown) => logged.push(o) } } as any);
+    expect(logged).toEqual([]); // antrean kosong
   }, 120_000);
 });

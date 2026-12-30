@@ -7,6 +7,7 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ### Perbaikan
 
+- **Normalisasi volume tidak lagi membuat rendisi clip (#167):** true peak tiap rendisi diukur setelah encode (`renditions.<q>.true_peak_dbtp`, JSONB, tanpa migrasi) dan penguatan dibatasi puncak rendisi yang diputar, bukan hanya puncak master. Rendisi lama diukur bertahap oleh job `audio-rendition-peak-backfill` (satu upload per 2 menit); gagal diukur → tanpa penguatan.
 - **Unggah langsung dari Studio ke bucket S3 tidak lagi diblokir CSP (#38):** origin bucket diizinkan di `connect-src` lewat `RAVE_CSP_CONNECT_SRC` (bawaan kosong = tidak berubah).
 
 ### Keamanan

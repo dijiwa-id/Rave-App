@@ -1196,6 +1196,7 @@ Indeks: playback `008_offline_report` (BRIN `created_at`/`received_at`, parsial 
 ### Audio: QC master & loudness (catatan perubahan)
 - `uploads.audio_meta` (dan `GET /v1/studio/uploads/:id`) kini dapat memuat (aditif): `loudness { integrated_lufs, lra, true_peak_dbtp }`, `qc { version, flags[], bandwidth_hz, slope_db, analyzed_s, effective_sample_rate?, effective_bit_depth? }`, serta `effective_sample_rate` / `effective_bit_depth` di tingkat atas. `flags`: `upsampled_rate`, `padded_bit_depth`, `lossy_origin_suspect`, `true_peak_over`, `too_quiet`, `analysis_partial`. Hanya informasi — master tidak ditolak.
 - `GET /internal/tracks/:id/media` → `loudness_gain_db` dihitung dari `loudness` + `transcoding.loudness_target_lufs` / `transcoding.true_peak_dbtp` bila ada pengukuran (selain itu nilai kolom `tracks.loudness_gain_db`).
+- `uploads.renditions.<kualitas>.true_peak_dbtp` (internal, aditif): puncak berkas rendisi; tidak ada = belum diukur, `null` = tidak bisa diukur. `GET /internal/tracks/:id/media` menambah `rendition_gains_db { <kualitas>: dB }`; `loudness_gain_db` di `POST /v1/playback/sessions` memakai gain rendisi yang diputar.
 - `streaming.lossless_max_resolution` default `16_44`. Rendisi FLAC dibuat pada min(plafon, resolusi efektif hasil QC).
 - `GET /v1/admin/reports/streaming` menambah KPI egress (`bytes`) dan `extra_tables[0]` "Estimasi egress per kualitas".
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeBandwidth, AvgSpectrum, effectiveSampleRate, estimateKbps, gbFor, loudnessGain, paddedBitDepth, parseEbur128, qcVerdict } from './audio-qc.js';
+import { analyzeBandwidth, AvgSpectrum, effectiveSampleRate, estimateKbps, gbFor, loudnessGain, paddedBitDepth, parseEbur128, qcVerdict, renditionGains } from './audio-qc.js';
 import { losslessTarget, masterReusableAsLossless, type AudioMeta } from './audio.js';
 
 const SUMMARY = `
@@ -16,6 +16,20 @@ const SUMMARY = `
   True peak:
     Peak:        0.7 dBFS
 `;
+
+describe('renditionGains', () => {
+  it('membatasi penguatan dengan puncak rendisi masing-masing; puncak efektif tidak pernah > batas', () => {
+    const r = (tp?: number | null) => ({ url: 'x', codec_label: 'x', ...(tp === undefined ? {} : { true_peak_dbtp: tp }) });
+    const peaks = { low: -2.4, normal: -5.5, high: -6 };
+    const g = renditionGains({ integrated_lufs: -20, true_peak_dbtp: -6 }, { low: r(peaks.low), normal: r(peaks.normal), high: r(peaks.high) }, -14, -1);
+    expect(g).toEqual({ low: 1.4, normal: 4.5, high: 5 });
+    for (const q of ['low', 'normal', 'high'] as const) expect(peaks[q] + g[q]!).toBeLessThanOrEqual(-1);
+    // null = gagal diukur → tanpa penguatan; belum diukur → puncak master.
+    expect(renditionGains({ integrated_lufs: -20, true_peak_dbtp: -6 }, { low: r(null), normal: r() }, -14, -1)).toEqual({ low: 0, normal: 5 });
+    // Pelemahan lagu keras tidak berubah.
+    expect(renditionGains({ integrated_lufs: -9, true_peak_dbtp: 0 }, { low: r(3) }, -14, -1)).toEqual({ low: -5 });
+  });
+});
 
 describe('parseEbur128 & loudnessGain', () => {
   it('membaca ringkasan akhir', () => {

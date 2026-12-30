@@ -252,7 +252,9 @@ async function encode(src: string, stored: string, q: RenditionQuality, m: Audio
     throw e;
   }
   const ver = await ffmpegVersion();
-  return { url: `/v1/catalog/media/${name}`, codec_label: label, bytes: (await stat(out)).size, ...(ver ? { encoder: `ffmpeg ${ver}` } : {}) };
+  // Encode lossy bisa menaikkan puncak di atas master → ukur berkas hasilnya. Gagal = dibiarkan kosong, diisi renditionPeakBackfillJob.
+  const peak = settings.bool('transcoding.qc_enabled') ? await measureTruePeak(out, timeoutMs).catch(() => undefined) : undefined;
+  return { url: `/v1/catalog/media/${name}`, codec_label: label, bytes: (await stat(out)).size, ...(ver ? { encoder: `ffmpeg ${ver}` } : {}), ...(peak !== undefined ? { true_peak_dbtp: peak } : {}) };
 }
 
 // ───────────────────────── QC teknis & loudness (analisa: docs/ANALISA-AUDIO-PIPELINE.md §4.1–4.2) ─────────────────────────
@@ -262,6 +264,12 @@ const QC_WINDOW_S = 60;
 export async function measureLoudness(src: string, timeoutMs: number): Promise<LoudnessMeasure | null> {
   const r = await runFfmpeg(['-nostats', '-i', src, '-map', '0:a:0', '-vn', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], timeoutMs, { background: true });
   return parseEbur128(r.stderr);
+}
+
+/** True peak (dBTP) satu berkas; null bila senyap/tak terbaca. */
+async function measureTruePeak(src: string, timeoutMs: number): Promise<number | null> {
+  const tp = (await measureLoudness(src, timeoutMs))?.true_peak_dbtp;
+  return tp != null && Number.isFinite(tp) ? tp : null;
 }
 
 /** Sampel kanal kiri 32-bit rata-kiri (24-bit → byte terendah = bit 8–15) selama `seconds` dari `start`. */
@@ -368,6 +376,38 @@ export const qcBackfillJob: Job = {
       : { loudness: null, qc: { version: QC_VERSION, analyzed_s: 0, flags: ['analysis_partial'] } as AudioQc };
     await saveQc(db, u.id, r);
     log.info({ uploadId: u.id, flags: r.qc.flags }, 'QC audio (backfill) selesai');
+  },
+};
+
+/**
+ * Backfill true peak rendisi lama: satu upload per putaran (VPS kecil). Berkas hilang/tak terbaca disimpan null → tidak diulang;
+ * galat bucket melempar → dicoba lagi putaran berikutnya.
+ */
+export const renditionPeakBackfillJob: Job = {
+  name: 'audio-rendition-peak-backfill',
+  everyMs: 2 * 60_000,
+  async run({ db, log }) {
+    if (!settings.bool('transcoding.qc_enabled') || !ffmpegPath()) return;
+    const u = await db.one<{ id: string; duration_ms: number | null; renditions: Renditions }>(
+      `SELECT id, (audio_meta->>'duration_ms')::float8 AS duration_ms, renditions FROM uploads
+        WHERE kind = 'audio' AND completed_at IS NOT NULL AND transcode_status IN ('done', 'skipped', 'failed')
+          AND EXISTS (SELECT 1 FROM jsonb_each(coalesce(renditions, '{}'::jsonb)) r WHERE r.value ? 'url' AND NOT (r.value ? 'true_peak_dbtp'))
+        ORDER BY created_at DESC LIMIT 1`,
+    );
+    if (!u) return;
+    const timeoutMs = Math.min(MAX_RENDITION_TIMEOUT_MS, Math.max(120_000, (u.duration_ms || 0) * 4));
+    const peaks: Record<string, number | null> = {};
+    for (const [q, r] of Object.entries(u.renditions)) {
+      if (!r.url || r.true_peak_dbtp !== undefined) continue;
+      const name = r.url.split('/').pop()!;
+      peaks[q] = (await ensureLocal(name)) ? await measureTruePeak(join(UPLOAD_DIR, name), timeoutMs).catch(() => null) : null;
+      // Hanya menambah satu kunci pada rendisi yang sama (url cocok): tidak menimpa hasil transcode yang selesai bersamaan.
+      await db.query(
+        `UPDATE uploads SET renditions = jsonb_set(renditions, ARRAY[$2::text, 'true_peak_dbtp'], $3::jsonb) WHERE id = $1 AND renditions->$2::text->>'url' = $4`,
+        [u.id, q, JSON.stringify(peaks[q]), r.url],
+      );
+    }
+    log.info({ uploadId: u.id, peaks }, 'true peak rendisi (backfill) selesai');
   },
 };
 

@@ -67,6 +67,8 @@ export interface Rendition {
   bytes?: number;
   /** Encoder yang membuat berkas ini, mis. "ffmpeg 8.1.4" (internal; tidak dikirim ke klien). Rendisi lama: tidak ada. */
   encoder?: string;
+  /** True peak berkas rendisi (dBTP). Tidak ada = belum diukur; null = tidak bisa diukur (berkas hilang/rusak/senyap) → tanpa penguatan. */
+  true_peak_dbtp?: number | null;
 }
 export type Renditions = Partial<Record<RenditionQuality, Rendition>>;
 

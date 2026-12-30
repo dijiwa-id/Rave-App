@@ -25,6 +25,7 @@ export async function sessionRoutes(app: FastifyInstance, { db, name }: ServiceC
       duration_ms: number;
       artist_id?: string;
       loudness_gain_db?: number;
+      rendition_gains_db?: Partial<Record<string, number>>;
       audio_meta?: AudioMeta | null;
       renditions?: Renditions | null;
     };
@@ -114,7 +115,7 @@ export async function sessionRoutes(app: FastifyInstance, { db, name }: ServiceC
       quality_capped: choice.capped,
       /** Versi Lossless sedang disiapkan (on-demand) — klien bisa memberi tahu pengguna Premium. */
       lossless_pending: losslessPending,
-      loudness_gain_db: Number(media.loudness_gain_db ?? 0),
+      loudness_gain_db: Number((choice.url === media.renditions?.[quality]?.url ? media.rendition_gains_db?.[quality] : null) ?? media.loudness_gain_db ?? 0),
       preview_only: previewOnly,
       preview_ms: previewOnly ? settings.num('streaming.preview_seconds') * 1000 : null,
       duration_ms: media.duration_ms,
