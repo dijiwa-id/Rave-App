@@ -37,7 +37,7 @@ USER root
 RUN apk upgrade --no-cache
 USER nginx
 # Template diproses envsubst oleh entrypoint nginx (hanya variabel berawalan RAVE_ — aman untuk $uri dkk).
-ENV RAVE_GATEWAY_UPSTREAM=gateway:8080 RAVE_MAX_UPLOAD=2g NGINX_ENVSUBST_FILTER=^RAVE_
+ENV RAVE_GATEWAY_UPSTREAM=gateway:8080 RAVE_MAX_UPLOAD=2g RAVE_CSP_CONNECT_SRC= NGINX_ENVSUBST_FILTER=^RAVE_
 COPY infra/docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /repo/rave-csp-hash.conf /etc/nginx/rave-csp-hash.conf
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html

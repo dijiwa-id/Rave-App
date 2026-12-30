@@ -182,7 +182,7 @@ services:
     stop_grace_period: 15s
     depends_on:
       gateway: { condition: service_healthy }
-    environment: { RAVE_GATEWAY_UPSTREAM: 'gateway:8080', RAVE_MAX_UPLOAD: '${RAVE_MAX_UPLOAD:-2g}' }
+    environment: { RAVE_GATEWAY_UPSTREAM: 'gateway:8080', RAVE_MAX_UPLOAD: '${RAVE_MAX_UPLOAD:-2g}', RAVE_CSP_CONNECT_SRC: '${RAVE_CSP_CONNECT_SRC:-}' }
     # Installer desktop & APK Android untuk tombol unduh (/downloads/) — isi lewat `npm run apps:publish`.
     volumes: ['./downloads:/srv/downloads:ro']
     # Tanpa profil tls: web melayani HTTP langsung (pasang TLS di LB/Cloudflare). Dengan profil tls: set WEB_BIND=127.0.0.1:8081.

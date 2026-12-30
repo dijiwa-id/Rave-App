@@ -202,8 +202,8 @@ Sitemap: $rave_seo_scheme://$host/sitemap.xml
     # CSP DITEGAKKAN (issue #15). Diverifikasi tanpa pelanggaran di halaman publik/app; satu-satunya skrip inline adalah
     # skrip preload dari plugin vite (di-hash saat build). Login sosial & checkout Midtrans = redirect tingkat atas (tidak
     # tersentuh CSP). `https:` pada img/media karena sampul/poster/HLS bisa dari CDN/objek-storage (#38). Style inline
-    # diperlukan atribut style React. Turunkan/ubah hanya setelah memeriksa konsol (lihat docs/DEPLOYMENT.md).
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' $rave_csp_inline; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://api.github.com; frame-src https://www.youtube-nocookie.com https://open.spotify.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+    # diperlukan atribut style React. RAVE_CSP_CONNECT_SRC = origin bucket S3 untuk unggah langsung dari Studio (#38); kosong = tidak ada. Turunkan/ubah hanya setelah memeriksa konsol (lihat docs/DEPLOYMENT.md).
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' $rave_csp_inline; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://api.github.com ${RAVE_CSP_CONNECT_SRC}; frame-src https://www.youtube-nocookie.com https://open.spotify.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
     try_files $uri $uri/ $rave_spa_fallback;
   }
 

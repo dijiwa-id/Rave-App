@@ -5,6 +5,10 @@ Bagian rilis dibuat otomatis oleh `npm run release` (docs/VERSIONING.md); tulis 
 
 ## [Unreleased]
 
+### Perbaikan
+
+- **Unggah langsung dari Studio ke bucket S3 tidak lagi diblokir CSP (#38):** origin bucket diizinkan di `connect-src` lewat `RAVE_CSP_CONNECT_SRC` (bawaan kosong = tidak berubah).
+
 ### Keamanan
 
 - **Akses baca admin mengikuti izin peran:** admin tidak lagi bisa membaca booking/kontrak, order tiket, event & pendapatan org, detail org, dan analitik artis hanya karena berperan `admin`; perlu izin terkait di Peran & Akses (tabel di docs/API.md). Playlist privat hanya untuk pemiliknya.
